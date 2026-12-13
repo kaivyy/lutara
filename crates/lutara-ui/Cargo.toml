@@ -1,0 +1,17 @@
+[package]
+name = "lutara-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "UI components, flex layout, input dispatch, text editing, semantics, and optional text shaping for Lutara"
+
+[features]
+default = []
+text = ["dep:cosmic-text"]
+
+[dependencies]
+lutara-core.workspace = true
+taffy.workspace = true
+unicode-segmentation.workspace = true
+cosmic-text = { workspace = true, optional = true }

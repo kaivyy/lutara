@@ -1,33 +1,62 @@
-[package]
-name = "lutara"
+[workspace]
+members = [
+    ".",
+    "crates/lutara-core",
+    "crates/lutara-ui",
+    "crates/lutara-render-cpu",
+    "crates/lutara-render-gpu",
+    "crates/lutara-platform",
+]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0-dev.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "General-purpose native Rust GUI framework and 2D rendering engine by KaivyLabs"
 repository = "https://github.com/kaivyy/lutara"
+
+[workspace.dependencies]
+lutara-core = { path = "crates/lutara-core", version = "0.1.0-dev.1" }
+lutara-ui = { path = "crates/lutara-ui", version = "0.1.0-dev.1" }
+lutara-render-cpu = { path = "crates/lutara-render-cpu", version = "0.1.0-dev.1" }
+lutara-render-gpu = { path = "crates/lutara-render-gpu", version = "0.1.0-dev.1" }
+lutara-platform = { path = "crates/lutara-platform", version = "0.1.0-dev.1" }
+taffy = { version = "=0.15.1", default-features = false, features = ["std", "flexbox"] }
+unicode-segmentation = "=1.14.0"
+cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }
+tiny-skia = { version = "=0.12.0", default-features = false, features = ["std"] }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "vulkan"] }
+softbuffer = { version = "=0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+arboard = { version = "=3.7.0", default-features = false }
+accesskit = { version = "=0.25.2", default-features = false }
+accesskit_unix = { version = "=0.24.2", default-features = false, features = ["async-io"] }
+
+[package]
+name = "lutara"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "General-purpose native Rust GUI framework and 2D rendering engine by KaivyLabs"
+repository.workspace = true
 readme = "README.md"
 
 [features]
 default = []
-cpu-headless = ["dep:cosmic-text", "dep:tiny-skia"]
-desktop-gpu = ["dep:cosmic-text", "dep:winit", "dep:wgpu"]
-desktop-cpu = ["cpu-headless", "dep:winit", "dep:softbuffer"]
-native-clipboard = ["dep:arboard"]
-accessibility = ["dep:accesskit", "dep:accesskit_unix"]
+cpu-headless = ["lutara-ui/text", "dep:lutara-render-cpu"]
+desktop-gpu = ["lutara-ui/text", "dep:lutara-render-gpu", "dep:lutara-platform", "lutara-platform/desktop-gpu"]
+desktop-cpu = ["cpu-headless", "dep:lutara-platform", "lutara-platform/desktop-cpu"]
+native-clipboard = ["dep:lutara-platform", "lutara-platform/native-clipboard"]
+accessibility = ["dep:lutara-platform", "lutara-platform/accessibility"]
 
 [dependencies]
-taffy = { version = "=0.15.1", default-features = false, features = ["std", "flexbox"] }
-unicode-segmentation = "=1.14.0"
-cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"], optional = true }
-tiny-skia = { version = "=0.12.0", default-features = false, features = ["std"], optional = true }
+lutara-core.workspace = true
+lutara-ui.workspace = true
+lutara-render-cpu = { workspace = true, optional = true }
+lutara-platform = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"], optional = true }
-wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "vulkan"], optional = true }
-softbuffer = { version = "=0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
-arboard = { version = "=3.7.0", default-features = false, optional = true }
-accesskit = { version = "=0.25.2", default-features = false, optional = true }
-accesskit_unix = { version = "=0.24.2", default-features = false, features = ["async-io"], optional = true }
+lutara-render-gpu = { workspace = true, optional = true }
 
 [[example]]
 name = "cpu_counter"

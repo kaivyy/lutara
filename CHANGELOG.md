@@ -3,6 +3,31 @@
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
 The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Foundation Checkpoint after Phase 3J Final Integration).
 
+## [Unreleased]
+
+### Changed
+
+- **6-crate Cargo workspace migration (Phase 4B.1):**
+  - Migrated monolithic `src/` into six acyclic `#![forbid(unsafe_code)]` crates while keeping `lutara` (`src/lib.rs`) as the single public developer facade and retaining exact external `Cargo.lock` pins (`327` external archives, `0` added or upgraded dependencies):
+    - `crates/lutara-core`: `0` external crates; shared `Rect`, `Color`, `Gradient`, `RgbaImage`, `Scene`, FX types, and `Theme` tokens.
+    - `crates/lutara-ui`: widgets, state, Taffy flex solver, text editing, overlays, semantics, and feature-gated `TextEngine` (`text`).
+    - `crates/lutara-render-cpu`: standalone `CpuSurface` and software backdrop glass renderer (`tiny-skia` only).
+    - `crates/lutara-render-gpu`: standalone Linux Vulkan quad/glass renderer (`wgpu`, optional `window` feature for `winit`, plus hidden `offscreen` test harness so root `lutara` needs no direct `wgpu` dev-dependency).
+    - `crates/lutara-platform`: optional Linux `winit` desktop loop, `softbuffer` CPU presenter, lazy `arboard` X11 clipboard, and opt-in `accesskit_unix` accessibility bridge.
+  - Updated `tools/verify-cpu-inputs.py` to enforce per-profile internal crate isolation alongside external archive verification across all `11` feature combinations.
+
+### Fixed
+
+- **Bounded FX resource lifecycle (Phase 4B closure):**
+  - Added automatic `CpuSurface::scratch` trimming on glass-free scenes and 4x shrink hysteresis on large region drops in `lutara-render-cpu`.
+  - Guarded `fn ramp` zero-extent division in `crates/lutara-render-gpu/src/quad.wgsl`.
+
+### Verified
+
+- Zero compiler warnings across all `11` `lutara` feature profiles, all `12` per-crate standalone checks, and `cargo fmt --all -- --check`.
+- `83` logic tests (+ `12` logic examples), `106` CPU headless tests (`63` gallery frames, `9` CPU FX captures), `100` GPU lib tests + `4/4` offscreen pixel suites reused identically across Intel UHD 630 and Lavapipe (`13/13` FX frames match pre-migration baseline with `0` RGB delta), standalone `lutara-platform` service suites (`desktop-cpu`, X11 clipboard under `xvfb-run`, `accessibility`), and `60.06 s` `0/0/0` quiet-idle Xvfb runs on both `desktop-gpu` (Lavapipe) and `desktop-cpu`.
+- Clean logic build time improved `18.4%` (`5.934 s -> 4.840 s`), sparse CPU renderer rebuilds improved `45.4%` (`1.583 s -> 0.865 s`), sparse GPU renderer rebuilds improved `41.3%` (`22.357 s -> 13.123 s`), UI edits skip `lutara-render-gpu` and `wgpu` recompilation, and stripped release binaries stay within `+5.8 KiB` (`< 0.1%`).
+
 ## [0.1.0-dev.1] - 2026-12-13 (GitHub Foundation Checkpoint)
 
 ### Added

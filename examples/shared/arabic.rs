@@ -89,8 +89,8 @@ pub fn prepare_scenes(text: &mut TextEngine) -> io::Result<ArabicFixtureResult> 
         .semantics()
         .find(|n| n.id.role() == lutara::Role::Card)
         .expect("card at 460px");
-    let prior_card_layout_bottom = prior_card.layout_bounds.bottom;
-    let prior_card_visible_bottom = prior_card.bounds.bottom;
+    let prior_card_layout_bottom = prior_card.layout_bounds.edges()[3];
+    let prior_card_visible_bottom = prior_card.bounds.edges()[3];
 
     let mut ui = Ui::default();
     ui.set_measured_view(build(Theme::light(), HEIGHT as i32, &title, notes), text);
@@ -98,8 +98,8 @@ pub fn prepare_scenes(text: &mut TextEngine) -> io::Result<ArabicFixtureResult> 
         .semantics()
         .find(|n| n.id.role() == lutara::Role::Card)
         .expect("card at 500px");
-    let fitted_card_layout_bottom = fitted_card.layout_bounds.bottom;
-    let fitted_card_visible_bottom = fitted_card.bounds.bottom;
+    let fitted_card_layout_bottom = fitted_card.layout_bounds.edges()[3];
+    let fitted_card_visible_bottom = fitted_card.bounds.edges()[3];
 
     // Exercise caret movement, Shift selection, Copy, logical Home/End, and Arabic text edit.
     press(&mut ui, Key::Tab);

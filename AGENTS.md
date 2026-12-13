@@ -91,15 +91,22 @@ lifetimes explicit. Apply SOLID pragmatically with KISS, YAGNI, and DRY. Share
 proven behavior without hiding it behind speculative abstractions. Keep Rust
 code testable, with predictable names and documented public behavior.
 
-Keep the single crate. Place components, layout, input, and scene assembly in
-`src/ui/`. Share resolved geometry and identity for drawing, dispatch, and
+Maintain the verified 6-crate workspace with strict acyclic boundaries: keep
+shared core types and the backend-neutral 2D scene in `crates/lutara-core/`,
+components, layout, input, semantics, and optional text in `crates/lutara-ui/`,
+CPU rasterization in `crates/lutara-render-cpu/`, Linux Vulkan/WGSL rendering in
+`crates/lutara-render-gpu/`, optional Linux window/clipboard/accessibility services
+in `crates/lutara-platform/`, and the public facade in `src/lib.rs`. Keep third-party
+backend types (`taffy`, `cosmic-text`, `tiny-skia`, `winit`, `wgpu`, `softbuffer`,
+`arboard`, `accesskit`) inside their owning crates and out of ordinary public UI
+APIs. Share resolved geometry and identity for drawing, dispatch, and
 semantic inspection. Keep editor, choice and Slider behavior renderer-free.
 Applications own committed values and can accept or decline proposals.
 During a Slider drag, retain only the grab offset and last sample alongside
 the existing pointer target. Keep the readout and thumb tied to the same
 committed snapshot. [Phase 3F interaction policy](docs/foundation-summary.md#phase-3f-interaction)
 Keep themes, text shaping and glyph resources, ordered
-scene commands, renderers, and native integration in their owner modules.
+scene commands, renderers, and native integration in their owner crates.
 
 ## Permanent anti-slop review
 
@@ -135,7 +142,7 @@ flexbox. Preserve the [MIT notice](research/provenance/taffy-0.15.1-LICENSE).
 Verify locked offline inputs and Cargo artifact features. Keep solver indices
 and the two measurement slots per measured leaf local to one solve. Preserve one
 committed layout and the public builders. Count local isolated trial outputs
-and local 3H/3I evidence directories alongside
+and all local phase evidence and fixture directories alongside
 the existing supervised scope in one inode-aware scan before more builds.
 The original supervisor alone omits these additions. The user permanently
 raised the scoped development storage ceiling to **50 GiB (`53,687,091,200 B`)**
@@ -158,9 +165,23 @@ packages (`desktop-cpu` `103` with `0` GPU crates, `native-clipboard` `18` / `+1
 over GPU, `accessibility` `88` / `+63` over GPU) across `80` logic, `99` CPU,
 `99` Intel UHD 630, and `99` Lavapipe tests (`63` gallery + `2` Arabic + `2`
 counter frames, `0` warnings). The GitHub Foundation Checkpoint (`v0.1.0-dev.1`,
-`main` baseline + `dev` branch, dual-licensed `MIT OR Apache-2.0`) is established
-ahead of a separately authorized Phase 4A read-only pinned Rune FX source audit;
-full Phase 1–3 cross-platform closure and Phase 4 implementation remain gated.
+`main` baseline + `dev` branch, dual-licensed `MIT OR Apache-2.0`) is established,
+and **Phase 4A** (read-only pinned Rune FX source audit at
+`e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0`) is complete (local report in
+gitignored `research/reports/phase-4a-rune-fx-audit.md`), recommending
+zero-new-dependency ordered multipass compositing with lazy `<= 16 MiB` GPU /
+`<= 4 MiB` CPU backdrop-blur pools for **Phase 4B**. Phase 4B implemented
+ordered backdrop effects and multi-stop gradients, and **Phase 4B.1** closed
+bounded CPU scratch auto-trim/shrink hysteresis and WGSL ramp zero-extent
+guards while migrating to the 6-crate workspace (`lutara`, `lutara-core`,
+`lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-platform`) with
+`0` new external crates (`327` external `Cargo.lock` pins preserved), `0` warnings
+across all `11` verified feature combinations, full CPU/Intel/Lavapipe/Xvfb
+parity, `-45.4%` CPU and `-41.3%` GPU sparse renderer rebuilds, and `< 6 KiB`
+stripped binary delta. Require
+[bounded FX storage](docs/architecture.md#ordered-backdrop-effects), exact
+repeat captures and separate optical and CPU fallback qualification.
+Phase 4C requires new approval. Full Phase 1–3 cross-platform closure remains gated.
 [Platform readiness and open gates](docs/platforms-and-features.md)
 
 ## Anti-bloat rules
@@ -223,7 +244,7 @@ loop asleep and stop animation scheduling at completion. Document CPU support
 or a lightweight fallback. Measure visual correctness, build and runtime
 costs before broad adoption. Future capabilities by themselves justify no
 effect dependencies, shader framework or offscreen render graph.
-Begin Phase 4 with the [pinned Rune FX source audit](ROADMAP.md#rune-fx-source-audit).
+Preserve the completed [pinned Rune FX source audit](ROADMAP.md#rune-fx-source-audit).
 Keep runnable examples, benchmark fixtures, Lab tooling and curated showcase
 assets separate from framework runtime and release packages.
 [Visual effects staging](ROADMAP.md#visual-effects-staging) · [Demos and showcases](ROADMAP.md#demos-and-showcases)

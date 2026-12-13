@@ -4,7 +4,7 @@
 
 Lutara is an independently authored, general-purpose native Rust GUI framework and 2D rendering engine developed by **KaivyLabs** in Indonesia (inspired by the Javan langur and Nusantara). It pairs typed Rust component composition and utility-inspired styling ergonomics with minimal dependencies, strict `#![forbid(unsafe_code)]`, backend-neutral UI code, and demand-driven semantic inspection.
 
-> **Development Status (`0.1.0-dev.1`, pre-release):** Lutara has completed its Phase 3J Linux foundation exit gate on CPU headless, Intel UHD Graphics 630 offscreen Vulkan, Lavapipe offscreen Vulkan, and virtual X11 (`Xvfb`) desktop profiles. Physical Linux X11 DRI3/Wayland desktop testing, Windows DX12 approval, macOS `dispatch 0.2.0` licensing closure, and Phase 4 premium visual effects remain ahead. Phase 4 opens next with a targeted read-only Rune FX source audit.
+> **Development Status (`0.1.0-dev.1`, pre-release):** Lutara has completed its Phase 3J Linux foundation exit gate on CPU headless, Intel UHD Graphics 630 offscreen Vulkan, Lavapipe offscreen Vulkan, and virtual X11 (`Xvfb`) desktop profiles, the Phase 4A read-only Rune FX architecture audit, scoped Phase 4B [surface effects](#frosted-cards-and-liquid-glass), and the Phase 4B.1 migration into an acyclic 6-crate Cargo workspace (`lutara` root facade + `crates/lutara-*`). Physical Linux X11 DRI3/Wayland desktop testing, Windows DX12 approval, macOS `dispatch 0.2.0` licensing closure, and Phase 4C onward remain gated.
 
 ---
 
@@ -14,7 +14,7 @@ Lutara is an independently authored, general-purpose native Rust GUI framework a
 - **Backend-independent UI code:** Application state, hit-testing, focus traversal, scrolling, and scene assembly never expose `winit`, `wgpu`, `tiny-skia`, `taffy`, `arboard`, or `accesskit` types in public UI APIs.
 - **Agent-friendly by design (without AI runtimes):** Inspect committed bounds, roles, labels, collection metadata, and states through `Ui::semantics()` or `Ui::export_hierarchy()`, drive interactions through `Ui::dispatch()` and `Ui::perform()`, and capture pixels on demand without screenshots, OCR, JSON servers, or background agents.
 - **Resource and energy disciplined:** Event-driven `ControlFlow::Wait` rendering keeps idle loops asleep (`0` self-scheduled redraws when static), viewport virtualization mounts only visible rows, caches enforce explicit byte/entry caps, and `PasswordInput` cleartext stays out of semantics and clipboard output.
-- **Single-crate, `#![forbid(unsafe_code)]`:** Clear internal modules (`src/ui/`, `src/text.rs`, `src/cpu.rs`, `src/gpu/`, `src/soft.rs`, `src/platform.rs`, `src/clipboard.rs`, `src/accessibility.rs`) keep dependency edges isolated behind Cargo features.
+- **Modular 6-crate workspace, `#![forbid(unsafe_code)]`:** Explicit crate boundaries (`crates/lutara-core/`, `crates/lutara-ui/`, `crates/lutara-render-cpu/`, `crates/lutara-render-gpu/`, `crates/lutara-platform/`, and the `lutara` facade at `src/lib.rs`) enforce dependency isolation behind Cargo features without changing the single public developer import.
 
 ---
 
@@ -22,9 +22,9 @@ Lutara is an independently authored, general-purpose native Rust GUI framework a
 
 | Status | Coverage |
 | --- | --- |
-| **Implemented (internal logic, CPU headless & Vulkan offscreen verified)** | Light/dark `Theme` tokens and local overrides; `Column` and `Row` with private low-level Taffy `0.15.1` flex/intrinsic/shrink/wrap layout; `Button`, `Label`, `Checkbox`, `RadioGroup`, `Switch`, horizontal integer `Slider`, `Card`, `Badge`, `Separator`, `Avatar`, geometric `Icon`, caller-supplied RGBA8 `Image` (`<= 512x512`, `<= 2 MiB`/scene), `ProgressBar`, `Skeleton`, `LoadingIndicator`; extended-grapheme `TextInput`, multiline scrollable `TextArea`, `NumericInput`, redacted `PasswordInput`, wrapped caret affinity, ligature stops, RTL/BiDi layout & Arabic fallback fixture, IME `PreeditRange` & `ime_cursor_area`; fixed-extent virtualized `List`/`Table`/`ScrollArea` (`100` vs `1,000,000` records, pinned column headers, O(1) reveal, roving `Tab`) and `SplitPane`; stacked `Overlay` (`Select`, `Dropdown`, `ContextMenu`, scrollable menus, rich `Dialog`, `Popover`, `Tooltip`) and modal dismissal; shell regions (`Column::shell`, `Row::tabs`, `Sidebar`, `Toolbar`, `MenuBar`, `Breadcrumb`, `StatusBar`, `Collapsible`, `Accordion`, dismissible `Toast`); basic axis-linear/radial `Gradient`, distance `Shadow` / `Card::elevation`, button fill transitions, active-only `Spinner`, and `Ui::set_reduced_motion`; demand-driven `Ui::export_hierarchy()` and revision-scoped `Action` dispatch. |
+| **Implemented (internal logic, CPU headless & Vulkan offscreen verified)** | Light/dark `Theme` tokens and local overrides; `Column` and `Row` with private low-level Taffy `0.15.1` flex/intrinsic/shrink/wrap layout; `Button`, `Label`, `Checkbox`, `RadioGroup`, `Switch`, horizontal integer `Slider`, `Card`, `Badge`, `Separator`, `Avatar`, geometric `Icon`, caller-supplied RGBA8 `Image` (`<= 512x512`, `<= 2 MiB`/scene), `ProgressBar`, `Skeleton`, `LoadingIndicator`; extended-grapheme `TextInput`, multiline scrollable `TextArea`, `NumericInput`, redacted `PasswordInput`, wrapped caret affinity, ligature stops, RTL/BiDi layout & Arabic fallback fixture, IME `PreeditRange` & `ime_cursor_area`; fixed-extent virtualized `List`/`Table`/`ScrollArea` (`100` vs `1,000,000` records, pinned column headers, O(1) reveal, roving `Tab`) and `SplitPane`; stacked `Overlay` (`Select`, `Dropdown`, `ContextMenu`, scrollable menus, rich `Dialog`, `Popover`, `Tooltip`) and modal dismissal; shell regions (`Column::shell`, `Row::tabs`, `Sidebar`, `Toolbar`, `MenuBar`, `Breadcrumb`, `StatusBar`, `Collapsible`, `Accordion`, dismissible `Toast`); axis-linear/radial `Gradient`, multi-stop and conic fills, in-window backdrop blur, frosted cards, liquid glass with CPU fallback, distance `Shadow` / `Card::elevation`, button fill transitions, active-only `Spinner`, and `Ui::set_reduced_motion`; demand-driven `Ui::export_hierarchy()` and revision-scoped `Action` dispatch. |
 | **Implemented & Xvfb-verified (optional Linux profiles)** | Native Linux CPU window (`desktop-cpu` via `softbuffer =0.4.8` + shared `CpuSurface`), Linux GPU window (`desktop-gpu` via `winit` + `wgpu` Vulkan), lazy Linux X11 text clipboard (`native-clipboard` via `arboard =3.7.0`), strictly opt-in AT-SPI accessibility bridge (`accessibility` via `accesskit =0.25.2` + `accesskit_unix =0.24.2`). |
-| **Planned (Phase 4 and later, not yet implemented)** | Glassmorphism, backdrop/Gaussian blur, frosted/liquid glass distortion, electric borders/glow/lighting, advanced custom shaders & 2D canvas, Lutara FX Gallery & Lutara Lab, variable-height & two-axis virtualization, frozen bands, editable grid cells, hex editor, charts/heatmaps/waveforms, multi-window docking, optional 3D surfaces, Phase 5 sparse-layout/memory/energy optimization, independent `kiviTuner` consumer integration, and future foreign bindings/mobile/web. |
+| **Planned (Phase 4 and later, not yet implemented)** | Foreground and Gaussian blur, electric borders/glow/lighting, advanced custom shaders & 2D canvas, Lutara FX Gallery & Lutara Lab, variable-height & two-axis virtualization, frozen bands, editable grid cells, hex editor, charts/heatmaps/waveforms, multi-window docking, optional 3D surfaces, Phase 5 sparse-layout/memory/energy optimization, independent `kiviTuner` consumer integration, and future foreign bindings/mobile/web. |
 | **Environment or gate blocked** | Physical Linux X11 DRI3 / Wayland / live IBus-Fcitx5 IME / live Orca screen-reader sessions (require physical desktop hardware); Wayland native clipboard (needs safe replacement for rejected `smithay-clipboard 0.7.3`); Windows x86_64 MSVC/DX12 (pending profile approvals & Windows host); macOS Metal (blocked on upstream `dispatch 0.2.0` MIT notice + Apple hardware); `NotoSansHebrew` & `NotoSansSC` fallback notices. |
 
 ---
@@ -32,16 +32,16 @@ Lutara is an independently authored, general-purpose native Rust GUI framework a
 ## Architecture and Execution Profiles
 
 ```text
-  Application State & Builders (Column, Row, Button, List, TextArea, Overlay, Theme)
-            │
-            ▼
-       Ui Core (src/ui/) ── private Taffy 0.15.1 flex solve, input, focus, semantics
-            │
-            ▼
-  Committed 2D Scene (src/scene.rs: solids, gradients/shadows, glyph masks, images, clips)
-      ├──▶ CPU Headless (src/cpu.rs: CpuSurface via tiny-skia)
-      ├──▶ Linux Desktop CPU Window (src/platform.rs + src/soft.rs via softbuffer)
-      └──▶ Linux Desktop GPU Window (src/platform.rs + src/gpu/ via wgpu Vulkan)
+  Application State & Builders (lutara facade -> crates/lutara-ui: Column, Row, Button, List, TextArea, Overlay, Theme)
+            |
+            v
+       Ui Core (crates/lutara-ui) -- private Taffy 0.15.1 flex solve, input, focus, semantics, optional TextEngine
+            |
+            v
+  Committed 2D Scene (crates/lutara-core: solids, gradients/shadows/FX, glyph masks, images, clips)
+      ├──▶ CPU Headless (crates/lutara-render-cpu: CpuSurface via tiny-skia)
+      ├──▶ Linux Desktop CPU Window (crates/lutara-platform + lutara-render-cpu via softbuffer)
+      └──▶ Linux Desktop GPU Window (crates/lutara-platform + lutara-render-gpu via wgpu Vulkan)
 ```
 
 For full module boundaries, cache limits, and ownership invariants, see [docs/architecture.md](docs/architecture.md).
@@ -125,20 +125,28 @@ Included runnable examples in `examples/`:
 
 ---
 
+### Frosted cards and liquid glass
+
+Use `Card::new("Recording", content).frosted()` for a theme-tinted card. The backdrop comes from earlier paint in the same window. Text and controls inside the card remain sharp. Try [the recording example](examples/glass.rs) with `cargo run --locked --features desktop-gpu --example glass` or substitute `desktop-cpu`.
+
+Use `.backdrop(BackdropBlur::new(10).saturation(115).contrast(105))` for custom filtering or `.liquid_glass(LiquidGlass::default().bevel(16).refraction(10))` for a lens. CPU renders a frosted, highlighted bevel without ray distortion. A GPU surface without copy support or outside the [effect budget](docs/architecture.md#ordered-backdrop-effects) uses the configured tint.
+
+`Card::multi_gradient` and `Scene::multi_gradient` accept `MultiGradient::new(Ramp::Conic, &stops)`. Provide 2–8 ordered `(percent, Color)` pairs. Horizontal, vertical and radial ramps use the same stops. Equal percentages make a hard edge. Colors interpolate in straight display RGBA before premultiplication. The original two-color `Gradient` API remains available.
+
 ## Build and Test Instructions
 
 ```sh
 # Format and logic-only tests (fastest development loop)
-cargo fmt -- --check
-cargo test --locked --no-default-features --lib
+cargo fmt --all -- --check
+cargo test --locked -p lutara-core -p lutara-ui -p lutara --no-default-features --lib
 
 # CPU headless pixel regression tests and example captures
-cargo test --locked --no-default-features --features cpu-headless --all-targets
+cargo test --locked -p lutara --no-default-features --features cpu-headless --all-targets
 
 # Verify desktop profiles compile cleanly
-cargo check --locked --no-default-features --features desktop-cpu --all-targets
-cargo check --locked --no-default-features --features desktop-gpu --all-targets
-cargo check --locked --no-default-features --features desktop-gpu,native-clipboard,accessibility --all-targets
+cargo check --locked -p lutara --no-default-features --features desktop-cpu --all-targets
+cargo check --locked -p lutara --no-default-features --features desktop-gpu --all-targets
+cargo check --locked -p lutara --no-default-features --features desktop-gpu,native-clipboard,accessibility --all-targets
 
 # Run an example (use --offline when CARGO_HOME points to a verified local cache)
 cargo run --locked --no-default-features --example collection
@@ -152,15 +160,15 @@ cargo run --locked --no-default-features --features desktop-gpu --release --exam
 
 Baseline graphs remain unchanged (`2` / `47` / `140`), and optional services stay isolated unless explicitly enabled:
 
-| Profile (`x86_64-unknown-linux-gnu`) | Active external crates | Proc-macros | GPU stack | Scope |
+| Profile (`x86_64-unknown-linux-gnu`) | Active external crates | Internal crates | GPU stack | Scope |
 | --- | ---: | ---: | --- | --- |
-| Logic-only (`--no-default-features`) | `2` | `0` | No | `taffy`, `unicode-segmentation` |
-| `cpu-headless` | `47` | `1` | No | Offscreen `CpuSurface` raster (`tiny-skia`, `cosmic-text`) |
-| `desktop-cpu` | `103` | `3` | No | Native Linux CPU window (`winit`, `softbuffer`) |
-| `desktop-gpu` | `140` | `8` | Yes | Native Linux Vulkan window (`winit`, `wgpu`) |
-| `native-clipboard` | `18` | `0` | No | Lazy Linux X11 clipboard (`arboard =3.7.0`) |
-| `accessibility` | `88` | `11` | No | Opt-in Linux AT-SPI bridge (`accesskit`, `accesskit_unix`) |
-| Combined (`desktop-gpu` + clipboard + a11y) | `204` | `19` | Yes | Full Linux desktop GPU + X11 clipboard + AT-SPI |
+| Logic-only (`--no-default-features`) | `2` | `2` | No | `taffy`, `unicode-segmentation` |
+| `cpu-headless` | `47` | `3` | No | Offscreen `CpuSurface` raster (`tiny-skia`, `cosmic-text`) |
+| `desktop-cpu` | `103` | `4` | No | Native Linux CPU window (`winit`, `softbuffer`) |
+| `desktop-gpu` | `140` | `4` | Yes | Native Linux Vulkan window (`winit`, `wgpu`) |
+| `native-clipboard` | `18` | `3` | No | Lazy Linux X11 clipboard (`arboard =3.7.0`) |
+| `accessibility` | `88` | `3` | No | Opt-in Linux AT-SPI bridge (`accesskit`, `accesskit_unix`) |
+| All Linux features combined | `211` | `5` | Yes | Full Linux desktop CPU + GPU + X11 clipboard + AT-SPI |
 
 See [docs/platforms-and-features.md](docs/platforms-and-features.md) for all `11` verified combinations and dependency isolation checks.
 
@@ -170,7 +178,7 @@ See [docs/platforms-and-features.md](docs/platforms-and-features.md) for all `11
 
 | Platform | Logic & CPU Headless | Native Window & GPU | Status |
 | --- | --- | --- | --- |
-| **Linux x86_64** | Qualified (`80` logic / `99` CPU tests) | Offscreen Intel UHD 630 & Lavapipe (`99` tests); Xvfb CPU/GPU windows & X11 clipboard (`0/0/0` idle) | **Physical desktop X11 DRI3, Wayland, live IME, and Orca still require physical host verification** |
+| **Linux x86_64** | Qualified (`83` logic / `106` CPU tests across workspace crates) | Offscreen Intel UHD 630 & Lavapipe (`100` GPU lib + `4` offscreen suites); Xvfb CPU & Lavapipe GPU windows + X11 clipboard (`0/0/0` idle) | **Physical desktop X11 DRI3, Wayland, live IME, and Orca still require physical host verification** |
 | **Windows x86_64 MSVC** | Source-compatible (`2` / `46` foundation crates audited) | Approval gated (`wgpu` DX12 + service audits pending) | **Not compiled or executed on Windows host** |
 | **macOS (Apple Silicon & Intel)** | Source-compatible | **Blocked** on upstream `dispatch 0.2.0` MIT notice + Metal approval | **License-blocked and not compiled/executed on macOS hardware** |
 
@@ -178,15 +186,16 @@ See [docs/platforms-and-features.md](docs/platforms-and-features.md) for all `11
 
 ## Selected Verified Measurements
 
-All measurements below were collected on a Linux x86_64 Intel Core i3-8100T host (`rustc 1.100.1`, `--locked --offline -j 1`, Intel UHD Graphics 630 GPU passthrough / Mesa Lavapipe under Xvfb) as part of Phase 3J Final Integration:
+All measurements below were collected on a Linux x86_64 Intel Core i3-8100T host (`rustc 1.100.1`, `--locked --offline -j 1`, Intel UHD Graphics 630 GPU passthrough / Mesa Lavapipe under Xvfb) as part of Phase 3J and Phase 4B.1:
 
-- **Regression & parity coverage:** `80` logic tests, `99` CPU headless tests, `99` Intel UHD 630 offscreen Vulkan tests, and `99` Lavapipe Vulkan tests pass with `0` warnings across `63` gallery frames, `2` Arabic fallback frames, and `2` Phase 2A counter goldens (`max RGB delta <= 2`, within `tolerance 3`).
-- **Binary footprint & idle behavior (Linux release, stripped):**
-  - `cpu_window_counter` (`desktop-cpu`): `6,119,216 B` (`5.84 MiB` stripped, `-42.2%` vs GPU), `Threads: 1`, `VmHWM 12,236 kB`, `492,800 B` buffer reused across `3` frames, **`0` redraw requests / `0` frames / `0` presents over `60.06 s` quiet idle** under Xvfb.
-  - `native_counter` (`desktop-gpu`): `10,581,560 B` (`10.09 MiB` stripped), `1` Vulkan render pipeline, `60 B` quad records, `0`-byte uploads on unchanged redraws.
-  - `cpu_window_counter` (`desktop-cpu,native-clipboard,accessibility`): `10,396,936 B` (`9.92 MiB` stripped, `+4.08 MiB` from opt-in AccessKit stack), `Threads: 4` (`accesskit_unix`/`async-io`/`zbus`), `0` clipboard threads until first Copy/Cut/Paste, `0` tree updates while AT-SPI is inactive.
+- **Regression & parity coverage (Phase 4B.1 workspace):** `83` logic tests (`+12` logic examples), `106` CPU headless tests (`63` gallery frames, `9` CPU FX captures `0`-delta vs Phase 4B), `100` GPU release lib tests + `4/4` offscreen Vulkan suites reused identically across Intel UHD 630 and Lavapipe (`counter` delta `1`, `gallery` verified, `arabic` delta `1` to `2 <= 3`, `13/13` FX frames `0` delta vs pre-migration baseline), standalone `lutara-platform` service suites, and `0` warnings across all `11` verified feature combinations (`327` external `Cargo.lock` pins unchanged).
+- **Binary footprint & idle behavior (Phase 4B.1 Linux release, stripped):**
+  - `cpu_window_counter` (`desktop-cpu`): `6,140,192 B` (`5.86 MiB` stripped, `+5,760 B` vs pre-migration) and `glass` (`desktop-cpu`): `6,144,984 B` (`5.86 MiB` stripped), **`0` redraw requests / `0` frames / `0` presents over `60.06 s` quiet idle** under Xvfb (`VmHWM 13,000 kB`, `Threads: 1`).
+  - `native_counter` (`desktop-gpu`): `10,647,168 B` (`10.15 MiB` stripped, `+5,248 B` vs pre-migration), `glass` (`desktop-gpu`): `10,652,832 B` (`10.16 MiB` stripped, `60.06 s` Lavapipe Xvfb quiet idle `0/0/0`), `1` ordinary Vulkan render pipeline, `60 B` quad records, `0`-byte uploads on unchanged redraws.
+  - `cpu_window_counter` (`desktop-cpu,native-clipboard,accessibility`, Phase 3J): `10,396,936 B` (`9.92 MiB` stripped, `+4.08 MiB` from opt-in AccessKit stack), `Threads: 4` (`accesskit_unix`/`async-io`/`zbus`), `0` clipboard threads until first Copy/Cut/Paste, `0` tree updates while AT-SPI is inactive.
+- **Workspace build isolation (Phase 4B.1 vs pre-migration single crate):** `clean_logic` improved `18.4%` (`5.934 s -> 4.840 s`, max RSS `-23.4%`); isolated CPU renderer edits dropped `45.4%` (`1.583 s -> 0.865 s`); isolated GPU renderer edits dropped `41.3%` (`22.357 s -> 13.123 s`); UI edits skip `lutara-render-gpu`, `wgpu`, and `lutara-render-cpu`.
 - **Virtualized scale:** Across `100` vs `1,000,000` logical rows in `examples/shared/collection.rs`, Lutara mounts only `5` rows plus viewport (`61` peak paint commands, bounded semantic nodes) with `O(1)` keyboard reveal arithmetic.
-- **Open Phase 5 performance item:** Replacing Lutara's earlier single-pass `Flow` with private Taffy `0.15.1` flex layout adds forced-rebuild latency when apps call `set_view` unconditionally in tight loops (`18.145 us` vs `4.581 us` median unchanged renderer-free); realistic sparse-update optimization and matched cross-framework benchmarks are deferred to Phase 5.
+- **Open Phase 5 performance items:** Replacing Lutara's earlier single-pass `Flow` with private Taffy `0.15.1` flex layout adds forced-rebuild latency when apps call `set_view` unconditionally in tight loops (`18.145 us` vs `4.581 us` median unchanged renderer-free); release UI-edit codegen/link time (`21.218 s` for `glass` GPU) and matched cross-framework benchmarks are deferred to Phase 5.
 
 ---
 

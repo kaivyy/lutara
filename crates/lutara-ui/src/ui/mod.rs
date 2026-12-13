@@ -1,0 +1,611 @@
+//! Application view replacement, scoped identity and redraw invalidation.
+#[cfg(feature = "text")]
+mod choice_paint;
+mod choices;
+mod components;
+mod flow;
+mod input;
+mod layout;
+mod motion;
+mod navigation;
+pub use flow::{Align, Justify, Width};
+pub use motion::Spinner;
+pub use navigation::Accordion;
+#[cfg(test)]
+mod batch_tests;
+mod forms;
+mod overlay;
+#[cfg(feature = "text")]
+mod paint;
+pub use overlay::{MenuChange, MenuItem, Overlay};
+mod semantics;
+pub use semantics::{Action, OverlayLayer, SemanticNode, SemanticTree, SemanticTreeNode, Target};
+mod scroll;
+pub use scroll::{
+    CollectionItem, CollectionNavigation, CollectionStep, List, ScrollArea, ScrollState, SplitPane,
+    SplitState,
+};
+mod slider;
+pub use forms::{NumericInput, PasswordInput, TextArea};
+mod text_input;
+mod visual;
+#[cfg(feature = "text")]
+mod visual_paint;
+
+pub use visual::{
+    Avatar, Badge, Card, Icon, IconKind, Image, LoadingIndicator, ProgressBar, Separator, Skeleton,
+};
+
+pub use crate::TextStyle;
+pub use choices::{RadioChange, RadioGroup, RadioOption, RadioState, Switch};
+pub use components::{Button, Checkbox, Label};
+pub use input::{Input, Key, KeyState};
+pub use layout::{Column, LayoutGroup, Row};
+pub use slider::{Slider, SliderState};
+pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
+
+use crate::Rect;
+#[cfg(feature = "text")]
+use crate::core::RectExt;
+use crate::core::TextStyleExt;
+use layout::Layout;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Semantic role of an inspectable component.
+pub enum Role {
+    Spinner,
+    Application,
+    TabList,
+    Tab,
+    Sidebar,
+    NavigationItem,
+    Toolbar,
+    MenuBar,
+    Breadcrumb,
+    Link,
+    StatusBar,
+    Collapsible,
+    Accordion,
+    Toast,
+    DismissButton,
+    Select,
+    Dropdown,
+    ContextMenu,
+    Dialog,
+    Popover,
+    Tooltip,
+    MenuItem,
+    Description,
+    ScrollArea,
+    List,
+    ListItem,
+    Table,
+    Row,
+    ColumnHeader,
+    Splitter,
+    ProgressBar,
+    Skeleton,
+    LoadingIndicator,
+    Avatar,
+    Icon,
+    Image,
+    Card,
+    Badge,
+    Separator,
+    Label,
+    Button,
+    Checkbox,
+    TextInput,
+    TextArea,
+    PasswordInput,
+    NumericInput,
+    RadioGroup,
+    RadioOption,
+    Switch,
+    Slider,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Identity from the containing group scope, leaf key and role.
+pub struct ElementId {
+    option: Option<u64>,
+    item: Option<u64>,
+    lineage: u64,
+    scope: &'static str,
+    key: &'static str,
+    role: Role,
+}
+
+impl ElementId {
+    fn editing(self) -> bool {
+        matches!(
+            self.role,
+            Role::TextInput | Role::TextArea | Role::PasswordInput | Role::NumericInput
+        )
+    }
+    /// Runtime key of a repeated group, independent of display order.
+    pub const fn item(self) -> Option<u64> {
+        self.item
+    }
+    pub const fn keyed(mut self, key: u64) -> Self {
+        self.item = Some(key);
+        self
+    }
+    fn in_item(mut self, id: ElementId) -> Self {
+        self.item = id.item;
+        self.lineage = id.lineage;
+        self
+    }
+
+    pub const fn slider(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::Slider,
+        }
+    }
+
+    pub const fn radio_group(scope: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key: scope,
+            role: Role::RadioGroup,
+        }
+    }
+
+    pub const fn radio_option(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::RadioOption,
+        }
+    }
+
+    pub const fn switch(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::Switch,
+        }
+    }
+
+    /// Identity of a text field in the specified group.
+    pub const fn text_input(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::TextInput,
+        }
+    }
+
+    pub const fn role(self) -> Role {
+        self.role
+    }
+
+    pub const fn list(scope: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key: scope,
+            role: Role::List,
+        }
+    }
+
+    pub const fn table(scope: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key: scope,
+            role: Role::Table,
+        }
+    }
+
+    pub const fn list_item(scope: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key: scope,
+            role: Role::ListItem,
+        }
+    }
+
+    pub const fn row(scope: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key: scope,
+            role: Role::Row,
+        }
+    }
+
+    pub const fn column_header(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::ColumnHeader,
+        }
+    }
+
+    pub const fn scope(self) -> &'static str {
+        self.scope
+    }
+
+    pub const fn key(self) -> &'static str {
+        self.key
+    }
+
+    pub const fn button(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::Button,
+        }
+    }
+
+    pub const fn checkbox(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::Checkbox,
+        }
+    }
+}
+
+/// The current layout, interaction state and coalesced redraw signal.
+/// Applications own their values and handle returned activations.
+#[derive(Default)]
+pub struct Ui {
+    motion: motion::Motion,
+    #[cfg(feature = "text")]
+    measured_by: std::sync::Weak<()>,
+    revision: u64,
+    open: Vec<overlay::Open>,
+    command: Option<MenuChange>,
+    resize: scroll::Resize,
+    collection: scroll::CollectionTracker,
+    layout: Layout,
+    focus: Option<ElementId>,
+    pointer: Option<ElementId>,
+    cursor: Option<(i32, i32)>,
+    hover: Option<ElementId>,
+    pressed_key: Option<(Key, ElementId)>,
+    pending: bool,
+    editor: text_input::Editor,
+    drag: slider::Drag,
+    slider_proposal: Option<i32>,
+}
+
+impl Ui {
+    pub(super) fn estimate_measure(text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
+        // Deterministic cell estimate for inspection without a font owner.
+        let cell = i32::from(style.size) / 2 + 1;
+        let columns = (width.unwrap_or(i32::MAX) / cell).max(1) as usize;
+        let mut lines = 0usize;
+        let mut longest = 0;
+        for line in text.split('\n') {
+            let count = line.chars().count();
+            longest = longest.max(count.min(columns));
+            lines = lines.saturating_add(count.div_ceil(columns).max(1));
+        }
+        (
+            (longest as i32).saturating_mul(cell),
+            i32::try_from(lines)
+                .unwrap_or(i32::MAX)
+                .saturating_mul(style.line_height()),
+        )
+    }
+
+    /// Replace the current view. Group scopes must be unique within the view
+    /// and leaf keys must be unique within each group.
+    ///
+    /// # Panics
+    /// Panics on a duplicate scope or sibling leaf key, or a root without bounds.
+    pub fn set_view(&mut self, view: Column) {
+        #[cfg(feature = "text")]
+        {
+            self.measured_by = std::sync::Weak::new();
+        }
+        self.install(Layout::resolve(view, &mut Self::estimate_measure));
+    }
+
+    #[cfg(feature = "text")]
+    fn measure_field_stops(
+        field: &mut text_input::Field,
+        bounds: Rect,
+        style: TextStyle,
+        text: &mut crate::TextEngine,
+    ) {
+        let content = text_input::Field::content(bounds, style);
+        let width = content.right().saturating_sub(content.left()).max(1);
+        let value = field.display();
+        let points = text.positions(
+            &value,
+            style,
+            matches!(field.kind, forms::Kind::Area(_)).then_some(width),
+        );
+        field.stops = points
+            .into_iter()
+            .map(|(byte, x, y, upstream)| text_input::Stop {
+                byte,
+                x,
+                y,
+                upstream,
+            })
+            .collect();
+        if field.kind == forms::Kind::Password {
+            use unicode_segmentation::UnicodeSegmentation;
+            let offsets: Vec<_> = field
+                .value
+                .grapheme_indices(true)
+                .map(|(i, _)| i)
+                .chain([field.value.len()])
+                .collect();
+            for p in &mut field.stops {
+                p.byte = offsets[p.byte];
+            }
+        }
+    }
+
+    #[cfg(feature = "text")]
+    pub fn set_measured_view(&mut self, view: Column, text: &mut crate::TextEngine) {
+        let mut layout =
+            Layout::resolve(view, &mut |s, style, width| text.measure(s, style, width));
+        let engine = std::sync::Arc::downgrade(&text.identity);
+        let reuse = self.measured_by.ptr_eq(&engine);
+        self.measured_by = engine;
+        for node in &mut layout.nodes {
+            if let components::Appearance::TextInput(field) = &mut node.leaf.appearance
+                && node.visible.is_some()
+            {
+                let style = node.leaf.text_style;
+                // Move only the previous matching field's positions. No document cache.
+                if reuse
+                    && let Some(old) = self
+                        .layout
+                        .nodes
+                        .iter_mut()
+                        .find(|n| n.leaf.id == node.leaf.id)
+                    && old.bounds == node.bounds
+                    && old.leaf.text_style.size == style.size
+                    && let components::Appearance::TextInput(prev) = &mut old.leaf.appearance
+                    && prev.kind == field.kind
+                    && prev.value == field.value
+                    && !prev.stops.is_empty()
+                {
+                    field.stops = std::mem::take(&mut prev.stops);
+                    continue;
+                }
+                Self::measure_field_stops(field, node.bounds, style, text);
+            }
+        }
+        self.install(layout);
+        if let Some(first) = self.open.first().map(|o| o.first) {
+            for node in &mut self.layout.nodes[first..] {
+                if let components::Appearance::TextInput(field) = &mut node.leaf.appearance
+                    && node.visible.is_some()
+                    && field.stops.is_empty()
+                {
+                    let style = node.leaf.text_style;
+                    Self::measure_field_stops(field, node.bounds, style, text);
+                }
+            }
+        }
+    }
+    fn install(&mut self, layout: Layout) {
+        self.motion.tooltip = None;
+        let before = self.motion_state();
+        self.advance_semantic_revision();
+        let open_stack = std::mem::take(&mut self.open);
+        let preferred = self.focus.and_then(|id| id.option);
+        let old_focus = self.focus;
+        let old_origin = old_focus.and_then(|id| self.collection_origin(&self.layout, id));
+        self.command = None;
+        self.collection.navigation = None;
+        let previous = std::mem::replace(&mut self.layout, layout);
+        for prev in open_stack {
+            if !self.reopen(prev) {
+                break;
+            }
+        }
+        let blocking_idx = self
+            .open
+            .iter()
+            .rposition(|o| o.owner.role != Role::Tooltip);
+        let blocking_first = blocking_idx.map_or(0, |i| self.open[i].first);
+        let revealed = if blocking_idx.is_none() {
+            self.resolve_pending_reveal()
+        } else {
+            self.collection.pending = None;
+            None
+        };
+        let old_live = old_focus.filter(|id| {
+            self.layout.nodes[blocking_first..]
+                .iter()
+                .any(|node| node.leaf.id == *id && node.available())
+        });
+        self.focus = if revealed.is_some() {
+            revealed
+        } else if let Some(id) = old_live {
+            Some(id)
+        } else if let Some(idx) = blocking_idx {
+            Some(self.default_overlay_focus(idx, preferred))
+        } else if let Some(origin) = old_origin {
+            self.collection_fallback(origin)
+        } else {
+            None
+        };
+        let proposed = self.editor.proposed_caret.take();
+        self.editor.change = None;
+        self.editor.caret = self
+            .focus
+            .and_then(|id| {
+                let value = self.text_value(id)?;
+                let old = previous
+                    .nodes
+                    .iter()
+                    .find(|node| node.leaf.id == id)?
+                    .leaf
+                    .field()?;
+                let offset = if value == old.value {
+                    self.editor.caret
+                } else {
+                    proposed.unwrap_or(self.editor.caret)
+                };
+                Some(text_input::boundary(value, offset))
+            })
+            .unwrap_or(0);
+        if proposed.is_some()
+            || self.focus.is_none()
+            || self.focus.is_some_and(|id| {
+                previous
+                    .nodes
+                    .iter()
+                    .find(|n| n.leaf.id == id)
+                    .and_then(|n| n.leaf.field())
+                    .map(|f| f.value.as_str())
+                    != self.text_value(id)
+            })
+        {
+            self.editor.anchor = None;
+            self.editor.affinity = false;
+            self.editor.preferred_x = None;
+            self.editor.preedit.clear();
+            self.editor.preedit_cursor = None;
+        }
+        self.resize.change = None;
+        self.editor.number = None;
+        self.editor.clipboard = None;
+        self.slider_proposal = None;
+        let live = |id| {
+            self.layout.nodes[blocking_first..]
+                .iter()
+                .any(|node| node.leaf.id == id && node.available())
+        };
+        self.pointer = self.pointer.filter(|id| {
+            live(*id)
+                && (!id.resizable() || scroll::compatible(&previous, &self.layout, *id))
+                && (id.role != Role::Slider || slider::compatible(&previous, &self.layout, *id))
+        });
+        self.pressed_key = self.pressed_key.filter(|(_, id)| live(*id));
+        if let Some(id) = self.focus.filter(|id| id.editing()) {
+            self.reveal_caret_scroll(id);
+        } else {
+            self.editor.scroll_y = 0;
+        }
+        self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
+        self.sync_motion(Some(&previous), before);
+        self.invalidate();
+    }
+
+    pub(crate) fn is_editing_text(&self) -> bool {
+        self.focus.is_some_and(|id| id.editing())
+    }
+
+    pub(crate) fn ime_allowed(&self) -> bool {
+        self.focus
+            .is_some_and(|id| id.editing() && id.role != Role::PasswordInput)
+    }
+
+    pub(crate) fn handles_escape(&self) -> bool {
+        !self.open.is_empty() || self.is_editing_text() || self.pointer.is_some()
+    }
+
+    pub(crate) fn is_focused_slider(&self) -> bool {
+        self.focus.is_some_and(|id| id.role == Role::Slider)
+    }
+
+    /// Layout groups in parent-first order, including completely clipped groups.
+    /// Match a leaf's `id.scope()` to its immediate group.
+    pub fn layout_groups(&self) -> impl Iterator<Item = LayoutGroup> + '_ {
+        self.layout
+            .groups
+            .iter()
+            .filter(|group| !group.internal)
+            .map(|group| group.geometry)
+    }
+
+    /// Resolve the next checked value from a freshly dispatched activation.
+    /// Store it in the application and rebuild the view with that value.
+    pub fn checkbox_change(&self, activation: ElementId) -> Option<bool> {
+        self.boolean_change(activation, Role::Checkbox)
+    }
+
+    fn boolean_change(&self, activation: ElementId, role: Role) -> Option<bool> {
+        if activation.role != role {
+            return None;
+        }
+        self.layout
+            .nodes
+            .iter()
+            .find(|node| node.leaf.id == activation && node.available())
+            .and_then(|node| node.leaf.checked())
+            .map(|checked| !checked)
+    }
+
+    /// Returns true only when work transitions from idle to pending.
+    pub fn invalidate(&mut self) -> bool {
+        self.motion.only_motion = false;
+        !std::mem::replace(&mut self.pending, true)
+    }
+
+    pub fn needs_redraw(&self) -> bool {
+        self.pending
+    }
+
+    pub fn take_redraw(&mut self) -> bool {
+        std::mem::take(&mut self.pending)
+    }
+}
+
+#[cfg(test)]
+mod layout_tests;
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod text_input_tests;
+
+#[cfg(test)]
+mod choice_tests;
+
+#[cfg(test)]
+mod slider_tests;
+
+#[cfg(test)]
+mod visual_tests;
+
+#[cfg(test)]
+mod collection_tests;

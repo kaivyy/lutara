@@ -1,0 +1,18 @@
+[package]
+name = "lutara-render-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Vulkan GPU quad and optical glass renderer for Lutara"
+
+[features]
+default = []
+window = ["dep:winit"]
+
+[dependencies]
+lutara-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu.workspace = true
+winit = { workspace = true, optional = true }

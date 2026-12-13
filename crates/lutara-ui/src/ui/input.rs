@@ -1,0 +1,468 @@
+use super::{ElementId, Role, Ui};
+use crate::core::Interaction;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+    Tab,
+    BackTab,
+    Enter,
+    Space,
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    ArrowDown,
+    Home,
+    End,
+    Backspace,
+    Delete,
+    SelectAll,
+    Copy,
+    Cut,
+    Escape,
+    PageUp,
+    PageDown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyState {
+    Down,
+    Repeat,
+    Up,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Input<'a> {
+    /// Committed single-line text, consumed during dispatch.
+    Text(&'a str),
+    Paste(&'a str),
+    Preedit(&'a str),
+    PreeditRange {
+        text: &'a str,
+        cursor: Option<(usize, usize)>,
+    },
+    Shift(Key),
+    Focus(super::Target),
+    Context {
+        x: i32,
+        y: i32,
+    },
+    Wheel {
+        x: i32,
+        y: i32,
+        delta: i32,
+    },
+    PointerMove {
+        x: i32,
+        y: i32,
+    },
+    /// Pointer left the window. End slider drags without a final sample.
+    PointerLeave,
+    PointerDown {
+        x: i32,
+        y: i32,
+    },
+    PointerUp {
+        x: i32,
+        y: i32,
+    },
+    Key(Key, KeyState),
+    /// Cancel gestures without rolling back committed values or moving focus.
+    Cancel,
+}
+
+// Preserve Debug for diagnostics while keeping borrowed text out of logs.
+impl std::fmt::Debug for Input<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(_) => f.write_str("Text(..)"),
+            Self::Paste(_) => f.write_str("Paste(..)"),
+            Self::Preedit(_) | Self::PreeditRange { .. } => f.write_str("Preedit(..)"),
+            Self::Key(k, s) => f.debug_tuple("Key").field(k).field(s).finish(),
+            Self::Shift(k) => f.debug_tuple("Shift").field(k).finish(),
+            Self::PointerMove { x, y } => write!(f, "PointerMove({x}, {y})"),
+            Self::PointerDown { x, y } => write!(f, "PointerDown({x}, {y})"),
+            Self::PointerUp { x, y } => write!(f, "PointerUp({x}, {y})"),
+            Self::Context { x, y } => write!(f, "Context({x}, {y})"),
+            Self::Wheel { x, y, delta } => write!(f, "Wheel({x}, {y}, {delta})"),
+            Self::Focus(t) => f.debug_tuple("Focus").field(t).finish(),
+            Self::Cancel => f.write_str("Cancel"),
+            Self::PointerLeave => f.write_str("PointerLeave"),
+        }
+    }
+}
+impl Ui {
+    /// Process one input and return the activated control, if any.
+    pub fn dispatch(&mut self, input: Input<'_>) -> Option<ElementId> {
+        self.command = None;
+        self.resize.change = None;
+        self.collection.navigation = None;
+        self.slider_proposal = None;
+        self.editor.clipboard = None;
+        self.editor.number = None;
+        self.editor.change = None;
+        self.editor.proposed_caret = None;
+        let before = self.visual_interaction();
+        let previous = self.motion_state();
+        let revision = self.revision;
+        let activation = if self.intercept(input) {
+            None
+        } else {
+            self.handle_input(input).and_then(|id| self.activate(id))
+        };
+        self.tooltip(input);
+        if revision != self.revision || previous != self.motion_state() {
+            self.sync_motion(None, previous);
+        }
+        if matches!(input, Input::Cancel) {
+            self.cancel_transitions()
+        }
+        if before != self.visual_interaction() {
+            self.invalidate();
+        }
+        activation
+    }
+
+    fn handle_input(&mut self, input: Input<'_>) -> Option<ElementId> {
+        let editing = self.focus.is_some_and(|id| id.editing());
+        if let Input::Key(key, KeyState::Down | KeyState::Repeat) = input
+            && self.navigate(key)
+        {
+            return None;
+        }
+        match input {
+            Input::Key(Key::Escape, KeyState::Down) if self.pointer.is_some() => {
+                self.pointer = None;
+                self.pressed_key = None;
+            }
+            Input::Focus(target) => {
+                let id = self
+                    .semantics()
+                    .find(|n| n.target == target && n.actions.contains(&super::Action::Focus))
+                    .map(|n| n.id);
+                if id.is_some() {
+                    self.set_focus(id)
+                }
+            }
+            Input::Context { x, y } => {
+                if let Some(id) = self.hit(x, y).filter(|id| id.role == Role::ContextMenu) {
+                    self.show(id, Some((x, y)), None)
+                }
+            }
+            Input::Key(Key::ArrowDown | Key::ArrowUp, KeyState::Down)
+                if self
+                    .focus
+                    .is_some_and(|id| matches!(id.role, Role::Select | Role::Dropdown)) =>
+            {
+                self.show(self.focus.unwrap(), None, None);
+            }
+            Input::Wheel { x, y, delta } => {
+                if self.text_wheel(x, y, delta) {
+                    return None;
+                }
+                return self.wheel(x, y, delta);
+            }
+            Input::Key(
+                key @ (Key::ArrowUp
+                | Key::ArrowDown
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End),
+                KeyState::Down | KeyState::Repeat,
+            ) if self.focus.is_some_and(ElementId::is_collection) => {
+                return self.collection_key(key);
+            }
+            Input::Key(key, KeyState::Down | KeyState::Repeat)
+                if self.focus.is_some_and(ElementId::resizable)
+                    && !matches!(key, Key::Tab | Key::BackTab) =>
+            {
+                return self.resize_key(key);
+            }
+            Input::Key(key, KeyState::Down | KeyState::Repeat)
+                if self.is_focused_slider() && !matches!(key, Key::Tab | Key::BackTab) =>
+            {
+                return self.slider_key(key);
+            }
+            Input::Key(
+                key @ (Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown),
+                KeyState::Down | KeyState::Repeat,
+            ) if self.focus.is_some_and(|id| id.role == Role::RadioOption) => {
+                return self.move_radio_focus(matches!(key, Key::ArrowLeft | Key::ArrowUp));
+            }
+            Input::Text(text) | Input::Paste(text) if editing => {
+                self.preedit("");
+                return self.insert_text(text);
+            }
+            Input::Preedit(text) if editing => self.preedit(text),
+            Input::PreeditRange { text, cursor } if editing => self.preedit_range(text, cursor),
+            Input::Shift(key) if editing => return self.edit_key(key, true),
+            Input::Key(key, KeyState::Down | KeyState::Repeat)
+                if editing && !matches!(key, Key::Tab | Key::BackTab) =>
+            {
+                return self.edit_key(key, false);
+            }
+            Input::Key(
+                key @ (Key::ArrowUp
+                | Key::ArrowDown
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End),
+                KeyState::Down | KeyState::Repeat,
+            ) => {
+                return self.collection_key(key);
+            }
+            Input::PointerMove { x, y } => {
+                if let Some(id) = self.pointer.filter(|id| id.editing()) {
+                    self.point_caret(id, x, y, true);
+                }
+                self.move_pointer(Some((x, y)));
+                if self.pointer.is_some_and(ElementId::resizable) {
+                    return self.resize_pointer(x, y, false);
+                }
+                if self.dragging_slider() {
+                    return self.slide(x, false);
+                }
+            }
+            Input::PointerLeave => {
+                self.move_pointer(None);
+                self.pointer = None;
+            }
+            Input::PointerDown { x, y } => {
+                self.move_pointer(Some((x, y)));
+                self.set_focus(self.hover);
+                self.pointer = self.hover;
+                if self.pointer.is_some_and(ElementId::resizable) {
+                    return self.resize_pointer(x, y, true);
+                }
+                if self.dragging_slider() {
+                    return self.slide(x, true);
+                }
+                if let Some(id) = self.pointer.filter(|id| id.editing()) {
+                    self.point_caret(id, x, y, false);
+                }
+            }
+            Input::PointerUp { x, y } => {
+                self.move_pointer(Some((x, y)));
+                if self.pointer.is_some_and(ElementId::resizable) {
+                    let change = self.resize_pointer(x, y, false);
+                    self.pointer = None;
+                    return change;
+                }
+                if self.dragging_slider() {
+                    let change = self.slide(x, false);
+                    self.pointer = None;
+                    return change;
+                }
+                return self
+                    .pointer
+                    .take()
+                    .filter(|id| !id.editing() && Some(*id) == self.hover);
+            }
+            Input::Key(key @ (Key::Tab | Key::BackTab), KeyState::Down) => {
+                let mut controls: Vec<ElementId> = Vec::new();
+                for node in self.layout.nodes.iter().filter(|node| node.available()) {
+                    if node.leaf.id.role == Role::Tab && !self.tab_entry(node) {
+                        continue;
+                    }
+                    if node.leaf.id.role == Role::RadioOption
+                        && self.layout.groups[node.group]
+                            .radio
+                            .as_ref()
+                            .and_then(|radio| radio.entry)
+                            != Some(node.leaf.id)
+                    {
+                        continue;
+                    }
+                    if node.leaf.id.is_collection()
+                        && self.collection_entry_row(node.group).is_some()
+                    {
+                        continue;
+                    }
+                    // Keep ordinary Tab traversal O(1) per collection: only the active
+                    // row (and its nested controls) participates in the Tab sequence.
+                    let mut excluded = false;
+                    let mut cursor = Some(node.group);
+                    let mut row_group = None;
+                    while let Some(g_idx) = cursor {
+                        let g = &self.layout.groups[g_idx];
+                        if row_group.is_none() && g.collection_row.is_some() {
+                            row_group = Some(g_idx);
+                        }
+                        if let Some(owner_idx) = g.owner
+                            && self.layout.nodes[owner_idx].leaf.id.is_collection()
+                        {
+                            if let Some(rg) = row_group
+                                && self.collection_entry_row(g_idx) != Some(rg)
+                            {
+                                excluded = true;
+                                break;
+                            }
+                            row_group = None;
+                        }
+                        cursor = g.parent;
+                    }
+                    if !excluded {
+                        controls.push(node.leaf.id);
+                    }
+                }
+                let focus_collection_entry = self.focus.and_then(|id| {
+                    if !id.is_collection() {
+                        return None;
+                    }
+                    let node = self.layout.nodes.iter().find(|n| n.leaf.id == id)?;
+                    let row_g = self.collection_entry_row(node.group)?;
+                    let owner = self.layout.groups[row_g].owner?;
+                    Some(self.layout.nodes[owner].leaf.id)
+                });
+                let next = if let Some(entry) = focus_collection_entry {
+                    if key == Key::Tab {
+                        Some(entry)
+                    } else {
+                        let pos = controls.iter().position(|&id| id == entry);
+                        pos.and_then(|i| i.checked_sub(1).map(|j| controls[j]))
+                            .or_else(|| controls.last().copied())
+                    }
+                } else {
+                    let current = self.focus.and_then(|id| {
+                        if id.role == Role::RadioOption {
+                            self.layout
+                                .groups
+                                .iter()
+                                .find(|group| group.matches(id))
+                                .and_then(|group| group.radio.as_ref()?.entry)
+                        } else {
+                            Some(id)
+                        }
+                    });
+                    if key == Key::Tab {
+                        let first = controls.first().copied();
+                        let mut iter = controls.into_iter();
+                        iter.find(|id| Some(*id) == current)
+                            .and_then(|_| iter.next())
+                            .or(first)
+                    } else {
+                        let last = controls.last().copied();
+                        let mut iter = controls.into_iter();
+                        iter.rfind(|id| Some(*id) == current)
+                            .and_then(|_| iter.next_back())
+                            .or(last)
+                    }
+                };
+                self.set_focus(next);
+            }
+            Input::Key(key @ (Key::Enter | Key::Space), KeyState::Down)
+                if self.pressed_key.is_none() =>
+            {
+                self.pressed_key = self
+                    .focus
+                    .filter(|focus| {
+                        key == Key::Space
+                            || matches!(
+                                focus.role,
+                                Role::Button
+                                    | Role::Tab
+                                    | Role::Link
+                                    | Role::NavigationItem
+                                    | Role::Collapsible
+                                    | Role::DismissButton
+                                    | Role::Select
+                                    | Role::Dropdown
+                                    | Role::ContextMenu
+                                    | Role::MenuItem
+                                    | Role::Dialog
+                                    | Role::Popover
+                                    | Role::Tooltip
+                                    | Role::ListItem
+                                    | Role::Row
+                            )
+                    })
+                    .map(|focus| (key, focus));
+            }
+            Input::Key(key @ (Key::Enter | Key::Space), KeyState::Up)
+                if self.pressed_key.is_some_and(|(pressed, _)| key == pressed) =>
+            {
+                return self
+                    .pressed_key
+                    .take()
+                    .map(|(_, id)| id)
+                    .filter(|id| Some(*id) == self.focus);
+            }
+            Input::Cancel => {
+                self.preedit("");
+                self.collection.pending = None;
+                self.move_pointer(None);
+                self.pointer = None;
+                self.pressed_key = None;
+            }
+            _ => {}
+        }
+        None
+    }
+
+    pub(super) fn hit(&self, x: i32, y: i32) -> Option<ElementId> {
+        let first = self.blocking_overlay().map_or(0, |open| open.first);
+        self.layout.nodes[first..]
+            .iter()
+            .rev()
+            .filter(|node| !node.leaf.passive_display())
+            .find(|node| node.hit_area().is_some_and(|bounds| bounds.contains(x, y)))
+            .filter(|node| node.leaf.actionable())
+            .map(|node| node.leaf.id)
+    }
+
+    pub(super) fn set_focus(&mut self, focus: Option<ElementId>) {
+        self.collection.pending = None;
+        if self.focus != focus {
+            self.pointer = None;
+            self.editor.anchor = None;
+            self.editor.affinity = false;
+            self.editor.preferred_x = None;
+            self.editor.scroll_y = 0;
+            self.editor.preedit.clear();
+            self.editor.preedit_cursor = None;
+            self.focus = focus;
+            self.editor.caret = focus.and_then(|id| self.text_value(id)).map_or(0, str::len);
+            self.pressed_key = None;
+            if let Some(id) = focus.filter(|id| id.editing()) {
+                self.reveal_caret_scroll(id);
+            }
+            self.invalidate();
+        }
+    }
+
+    fn move_pointer(&mut self, cursor: Option<(i32, i32)>) {
+        if self.cursor != cursor {
+            self.cursor = cursor;
+            self.hover = cursor.and_then(|(x, y)| self.hit(x, y));
+        }
+    }
+
+    pub(super) fn interaction(&self, id: ElementId) -> Interaction {
+        Interaction {
+            focused: self.focus == Some(id),
+            hovered: self.hover == Some(id),
+            pressed: (self.pointer == Some(id)
+                && (id.role == Role::Slider || self.hover == Some(id)))
+                || self.pressed_key.is_some_and(|(_, target)| target == id),
+        }
+    }
+
+    fn visual_interaction(&self) -> [Option<ElementId>; 3] {
+        let styled = |id: &ElementId| {
+            self.layout
+                .nodes
+                .iter()
+                .any(|node| node.leaf.id == *id && node.leaf.interactive_appearance())
+        };
+        [
+            self.hover
+                .filter(|id| Some(*id) != self.pointer || id.role != Role::Slider)
+                .filter(styled),
+            self.pointer
+                .filter(|id| id.role == Role::Slider || Some(*id) == self.hover)
+                .filter(styled),
+            self.pressed_key.map(|(_, id)| id).filter(styled),
+        ]
+    }
+}

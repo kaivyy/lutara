@@ -1,0 +1,798 @@
+//! Stacked transient surfaces: menus, oversized scrollable menus, rich popovers and dialogs.
+use super::{
+    Column, ElementId, Input, Key, KeyState, Label, Role, Ui,
+    components::{Appearance, Leaf},
+    layout::{Layout, Node},
+};
+use crate::Rect;
+use crate::core::{RectExt, TextStyleExt};
+
+pub struct MenuItem {
+    pub(super) key: u64,
+    pub(super) text: String,
+    disabled: bool,
+}
+
+impl MenuItem {
+    pub fn new(key: u64, text: impl Into<String>) -> Self {
+        Self {
+            key,
+            text: text.into(),
+            disabled: false,
+        }
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+pub struct Overlay {
+    pub(super) label: Label,
+    pub(super) spec: Spec,
+    pub(super) disabled: bool,
+}
+
+pub(super) struct Spec {
+    pub role: Role,
+    pub selected: Option<u64>,
+    pub items: Vec<MenuItem>,
+    body: Option<String>,
+    content: Option<Box<dyn Fn() -> Column>>,
+}
+
+impl Overlay {
+    fn new(key: &'static str, label: impl Into<String>, role: Role) -> Self {
+        Self {
+            label: Label::themed(key, label),
+            spec: Spec {
+                role,
+                selected: None,
+                items: Vec::new(),
+                body: None,
+                content: None,
+            },
+            disabled: false,
+        }
+    }
+    pub fn select(key: &'static str, label: impl Into<String>, selected: Option<u64>) -> Self {
+        let mut trigger = Self::new(key, label, Role::Select);
+        trigger.spec.selected = selected;
+        trigger
+    }
+    pub fn dropdown(key: &'static str, label: impl Into<String>) -> Self {
+        Self::new(key, label, Role::Dropdown)
+    }
+    pub fn context_menu(key: &'static str, label: impl Into<String>) -> Self {
+        Self::new(key, label, Role::ContextMenu)
+    }
+    pub fn tooltip(key: &'static str, label: impl Into<String>, hint: impl Into<String>) -> Self {
+        let mut trigger = Self::new(key, label, Role::Tooltip);
+        trigger.spec.body = Some(hint.into());
+        trigger
+    }
+    pub fn popover(key: &'static str, label: impl Into<String>, body: impl Into<String>) -> Self {
+        let mut trigger = Self::new(key, label, Role::Popover);
+        trigger.spec.body = Some(body.into());
+        trigger
+    }
+    pub fn dialog(key: &'static str, label: impl Into<String>, prompt: impl Into<String>) -> Self {
+        let mut trigger = Self::new(key, label, Role::Dialog);
+        trigger.spec.body = Some(prompt.into());
+        trigger
+    }
+    /// Attach lazily constructed rich component content to a Popover or Dialog.
+    /// Content is resolved with the shared layout solver only while the overlay is open.
+    pub fn content(mut self, build: impl Fn() -> Column + 'static) -> Self {
+        assert!(
+            matches!(self.spec.role, Role::Popover | Role::Dialog),
+            "rich content is supported on Popover and Dialog overlays"
+        );
+        self.spec.content = Some(Box::new(build));
+        self
+    }
+    pub fn option(mut self, item: MenuItem) -> Self {
+        assert!(
+            self.spec.role != Role::Tooltip,
+            "tooltips are noninteractive"
+        );
+        assert!(
+            !self.spec.items.iter().any(|i| i.key == item.key),
+            "duplicate option key"
+        );
+        self.spec.items.push(item);
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl Spec {
+    pub fn fits(&self, step: i32, viewport: Rect) -> bool {
+        let has_payload = self.body.is_some() || !self.items.is_empty() || self.content.is_some();
+        let vw = viewport.right().saturating_sub(viewport.left());
+        let vh = viewport.bottom().saturating_sub(viewport.top());
+        if !has_payload || vw < 24 {
+            return false;
+        }
+        // Menus with multiple options can scroll when taller than the viewport, as long
+        // as at least two rows (or one row for single-row surfaces) fit inside the panel.
+        if !self.items.is_empty() && self.content.is_none() && self.body.is_none() {
+            let min_rows = self.items.len().min(2) as i32;
+            vh >= step.saturating_mul(min_rows).saturating_add(10)
+        } else {
+            vh >= step.saturating_add(10)
+        }
+    }
+
+    pub fn height(&self, step: i32) -> i32 {
+        let rows = self.items.len() + usize::from(self.body.is_some());
+        step.saturating_mul(rows as i32).saturating_add(10)
+    }
+
+    pub fn current(&self) -> Option<&MenuItem> {
+        self.items.iter().find(|i| Some(i.key) == self.selected)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Open {
+    pub owner: ElementId,
+    pub first: usize,
+    pub first_group: usize,
+    pub panel: Rect,
+    pub anchor: Option<(i32, i32)>,
+    pub scroll: i32,
+    pub max_scroll: i32,
+    pub step: i32,
+    pub items_first: usize,
+    pub rich: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuChange {
+    pub owner: ElementId,
+    pub key: u64,
+}
+
+impl Ui {
+    /// Proposed selection or command from the most recent dispatch.
+    pub fn menu_change(&self, id: ElementId) -> Option<MenuChange> {
+        self.command.filter(|c| c.owner == id)
+    }
+
+    pub(super) fn top_overlay(&self) -> Option<Open> {
+        self.open.last().copied()
+    }
+
+    pub(super) fn blocking_overlay(&self) -> Option<Open> {
+        self.open
+            .iter()
+            .rev()
+            .find(|o| o.owner.role != Role::Tooltip)
+            .copied()
+    }
+
+    pub(super) fn overlay_at(&self, node_index: usize) -> Option<Open> {
+        self.open
+            .iter()
+            .rev()
+            .find(|o| node_index >= o.first)
+            .copied()
+    }
+
+    pub(super) fn close_top(&mut self) {
+        let Some(open) = self.open.pop() else { return };
+        self.advance_semantic_revision();
+        self.layout.nodes.truncate(open.first);
+        self.layout.groups.truncate(open.first_group);
+        self.pointer = None;
+        self.pressed_key = None;
+        if open.owner.role != Role::Tooltip {
+            let restore = self
+                .layout
+                .nodes
+                .iter()
+                .any(|n| n.leaf.id == open.owner && n.available())
+                .then_some(open.owner);
+            self.set_focus(restore);
+        }
+        self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
+        self.invalidate();
+    }
+
+    fn apply_menu_scroll(&mut self, stack_idx: usize, new_scroll: i32) {
+        let open = self.open[stack_idx];
+        let clamped = new_scroll.clamp(0, open.max_scroll);
+        if clamped == open.scroll {
+            return;
+        }
+        let delta = clamped - open.scroll;
+        self.open[stack_idx].scroll = clamped;
+        let inner = open.panel.inset(5);
+        let end = self
+            .open
+            .get(stack_idx + 1)
+            .map_or(self.layout.nodes.len(), |next| next.first);
+        for node in &mut self.layout.nodes[open.items_first..end] {
+            node.bounds.set_top(node.bounds.top() - delta);
+            node.bounds.set_bottom(node.bounds.bottom() - delta);
+            node.visible = inner.intersect(node.bounds);
+        }
+        self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
+        self.invalidate();
+    }
+
+    fn reveal_menu_item(&mut self, stack_idx: usize, node_idx: usize) {
+        let open = self.open[stack_idx];
+        if open.max_scroll == 0 {
+            return;
+        }
+        let inner = open.panel.inset(5);
+        let b = self.layout.nodes[node_idx].bounds;
+        let delta = if b.top() < inner.top() {
+            b.top() - inner.top()
+        } else if b.bottom() > inner.bottom() {
+            b.bottom() - inner.bottom()
+        } else {
+            0
+        };
+        if delta != 0 {
+            self.apply_menu_scroll(stack_idx, open.scroll + delta);
+        }
+    }
+
+    pub(super) fn show(
+        &mut self,
+        owner: ElementId,
+        anchor: Option<(i32, i32)>,
+        preferred_option: Option<u64>,
+    ) {
+        let Some(stack_idx) = self.mount_overlay(owner, anchor, 0) else {
+            return;
+        };
+        self.advance_semantic_revision();
+        if owner.role != Role::Tooltip {
+            let focus = self.default_overlay_focus(stack_idx, preferred_option);
+            self.set_focus(Some(focus));
+        }
+        self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
+        self.invalidate();
+    }
+
+    pub(super) fn reopen(&mut self, prev: Open) -> bool {
+        self.mount_overlay(prev.owner, prev.anchor, prev.scroll)
+            .is_some()
+    }
+
+    pub(super) fn default_overlay_focus(
+        &mut self,
+        stack_idx: usize,
+        preferred_option: Option<u64>,
+    ) -> ElementId {
+        let open = self.open[stack_idx];
+        let end = self
+            .open
+            .get(stack_idx + 1)
+            .map_or(self.layout.nodes.len(), |next| next.first);
+        let selected_key = self
+            .layout
+            .nodes
+            .iter()
+            .find(|n| n.leaf.id == open.owner)
+            .and_then(|n| match &n.leaf.appearance {
+                Appearance::Overlay(spec) => spec.selected,
+                _ => None,
+            });
+        let target_opt = preferred_option.or(selected_key);
+        if let Some(rel) = self.layout.nodes[open.items_first..end]
+            .iter()
+            .position(|n| !n.leaf.disabled && n.leaf.id.option == target_opt)
+        {
+            let idx = open.items_first + rel;
+            self.reveal_menu_item(stack_idx, idx);
+            return self.layout.nodes[idx].leaf.id;
+        }
+        if let Some(rel) = self.layout.nodes[open.first..end]
+            .iter()
+            .position(|n| n.available())
+        {
+            return self.layout.nodes[open.first + rel].leaf.id;
+        }
+        if let Some(rel) = self.layout.nodes[open.items_first..end]
+            .iter()
+            .position(|n| !n.leaf.disabled)
+        {
+            let idx = open.items_first + rel;
+            self.reveal_menu_item(stack_idx, idx);
+            return self.layout.nodes[idx].leaf.id;
+        }
+        open.owner
+    }
+
+    fn mount_overlay(
+        &mut self,
+        owner: ElementId,
+        anchor: Option<(i32, i32)>,
+        initial_scroll: i32,
+    ) -> Option<usize> {
+        // Already open on stack: ignore duplicate open.
+        if self.open.iter().any(|o| o.owner == owner) {
+            return None;
+        }
+        // Close any top Tooltip before opening another overlay.
+        if self
+            .open
+            .last()
+            .is_some_and(|o| o.owner.role == Role::Tooltip)
+        {
+            self.close_top();
+        }
+        let owner_idx = self
+            .layout
+            .nodes
+            .iter()
+            .position(|n| n.leaf.id == owner && n.available())?;
+        // Only allow nesting when the trigger belongs to the current top overlay (or no overlay is open).
+        if let Some(top) = self.open.last()
+            && owner_idx < top.first
+        {
+            return None;
+        }
+        let view = self.layout.groups[0].geometry.visible_bounds?;
+        let n = &self.layout.nodes[owner_idx];
+        let a = n.visible.unwrap();
+        let owner_group = n.group;
+        let owner_theme = n.leaf.theme;
+        let step = n.leaf.text_style.line_height() + 12;
+        let Appearance::Overlay(spec) = &n.leaf.appearance else {
+            return None;
+        };
+        if !spec.fits(step, view) {
+            return None;
+        }
+        let view_w = view.right().saturating_sub(view.left());
+        let view_h = view.bottom().saturating_sub(view.top());
+        let has_rich = spec.content.is_some();
+        let min_w = if has_rich { 260 } else { 210 };
+        let w = (a.right() - a.left()).max(min_w).min(view_w);
+
+        // Lazily resolve rich content using the shared private Taffy solver only when open.
+        let mut rich_layout = None;
+        let mut rich_h = 0i32;
+        if let Some(build) = &spec.content {
+            let max_rich_h = view_h
+                .saturating_sub(spec.height(step).saturating_add(16))
+                .max(step);
+            let inner_w = w.saturating_sub(16).max(16);
+            let col = build()
+                .inherit_theme(owner_theme)
+                .with_bounds(Rect::new(0, 0, inner_w, max_rich_h));
+            let sub = Layout::resolve(col, &mut Self::estimate_measure);
+            let content_bottom = sub
+                .nodes
+                .iter()
+                .map(|nd| nd.bounds.bottom())
+                .chain(
+                    sub.groups
+                        .iter()
+                        .skip(1)
+                        .map(|g| g.geometry.layout_bounds.bottom()),
+                )
+                .max()
+                .unwrap_or(0);
+            rich_h = content_bottom.clamp(0, max_rich_h);
+            rich_layout = Some(sub);
+        }
+
+        let body_rows = usize::from(spec.body.is_some());
+        let item_rows = spec.items.len();
+        let rows_h = step.saturating_mul((body_rows + item_rows) as i32);
+        let rich_pad = if rich_layout.is_some() && rich_h > 0 {
+            rich_h.saturating_add(8)
+        } else {
+            0
+        };
+        let full_h = rows_h.saturating_add(rich_pad).saturating_add(10);
+        let (ax, below) = anchor.unwrap_or((a.left(), a.bottom().saturating_add(4)));
+        let above = anchor.map_or(a.top().saturating_sub(4), |(_, py)| py);
+        let space_below = view.bottom().saturating_sub(below).max(0);
+        let space_above = above.saturating_sub(view.top()).max(0);
+        let best_anchor_h = space_below.max(space_above).min(view_h);
+        let max_h = if !has_rich
+            && body_rows == 0
+            && owner.role != Role::Dialog
+            && full_h > best_anchor_h
+            && best_anchor_h >= step.saturating_mul(3).saturating_add(10)
+        {
+            best_anchor_h
+        } else {
+            view_h
+        };
+        let h = full_h.min(max_h);
+        let max_scroll = if !has_rich && body_rows == 0 {
+            full_h.saturating_sub(h).max(0)
+        } else {
+            0
+        };
+        let scroll = initial_scroll.clamp(0, max_scroll);
+        let scroll_gutter = if max_scroll > 0 { 10 } else { 0 };
+
+        let (x, y) = if owner.role == Role::Dialog {
+            (
+                view.left() + (view_w - w) / 2,
+                view.top() + (view_h - h) / 2,
+            )
+        } else {
+            let py = if below >= view.top() && space_below >= h {
+                below
+            } else if space_above >= h {
+                above.saturating_sub(h)
+            } else if space_below >= space_above {
+                below.clamp(view.top(), view.bottom().saturating_sub(h))
+            } else {
+                above
+                    .saturating_sub(h)
+                    .clamp(view.top(), view.bottom().saturating_sub(h))
+            };
+            (ax.clamp(view.left(), view.right().saturating_sub(w)), py)
+        };
+        let panel = Rect::new(x, y, w, h);
+        let inner = panel.inset(5);
+
+        // Extract immutable description/item specs before mutating self.layout.
+        let body_text = spec.body.clone();
+        let selected_key = spec.selected;
+        let items: Vec<(u64, String, bool)> = spec
+            .items
+            .iter()
+            .map(|item| (item.key, item.text.clone(), item.disabled))
+            .collect();
+
+        let first = self.layout.nodes.len();
+        let first_group = self.layout.groups.len();
+        let mut cursor_y = y + 5;
+
+        // 1. Optional description/prompt header line.
+        if let Some(body) = body_text {
+            let mut leaf =
+                Leaf::Label(Label::themed(owner.key, body)).resolve(owner.scope, owner_theme);
+            leaf.id = ElementId {
+                role: Role::Description,
+                option: None,
+                ..owner
+            };
+            leaf.disabled = true;
+            leaf.appearance = Appearance::Entry(false);
+            let bounds = Rect::new(x + 5, cursor_y, w - 10, step);
+            self.layout.nodes.push(Node {
+                leaf,
+                bounds,
+                visible: inner.intersect(bounds),
+                group: owner_group,
+                column: None,
+            });
+            cursor_y += step;
+        }
+
+        // 2. Optional lazily resolved rich content (rebased into self.layout).
+        if let Some(mut sub) = rich_layout {
+            let dx = x + 8;
+            let dy = cursor_y + 2;
+            let rich_clip = Rect::new(dx, dy, (w - 16).max(0), rich_h.max(0)).intersect(inner);
+            let node_base = self.layout.nodes.len();
+            for (gi, g) in sub.groups.iter_mut().enumerate() {
+                g.parent = g.parent.map(|p| p + first_group).or(Some(owner_group));
+                if let Some(o) = &mut g.owner {
+                    *o += node_base;
+                } else if gi == 0 {
+                    g.owner = Some(owner_idx);
+                }
+                if let Some(r) = &mut g.radio {
+                    r.caption += node_base;
+                    r.options = (r.options.start + node_base)..(r.options.end + node_base);
+                }
+                g.geometry.layout_bounds = offset_rect(g.geometry.layout_bounds, dx, dy);
+                g.geometry.visible_bounds = g
+                    .geometry
+                    .visible_bounds
+                    .map(|r| offset_rect(r, dx, dy))
+                    .and_then(|r| rich_clip.and_then(|c| c.intersect(r)));
+            }
+            for nd in &mut sub.nodes {
+                nd.group += first_group;
+                if let Appearance::Visual(super::visual::Visual::Card { ancestor, .. }) =
+                    &mut nd.leaf.appearance
+                {
+                    *ancestor = ancestor
+                        .map(|r| offset_rect(r, dx, dy))
+                        .and_then(|r| rich_clip?.intersect(r));
+                }
+                nd.bounds = offset_rect(nd.bounds, dx, dy);
+                nd.visible = nd
+                    .visible
+                    .map(|r| offset_rect(r, dx, dy))
+                    .and_then(|r| rich_clip.and_then(|c| c.intersect(r)));
+            }
+            self.layout.groups.extend(sub.groups);
+            self.layout.nodes.extend(sub.nodes);
+            cursor_y += rich_pad;
+        }
+
+        // 3. Menu / dialog option entries (with scroll shift for oversized menus).
+        let items_first = self.layout.nodes.len();
+        let entry_w = (w - 10 - scroll_gutter).max(12);
+        for (i, (key, label, disabled)) in items.into_iter().enumerate() {
+            let mut leaf =
+                Leaf::Label(Label::themed(owner.key, label)).resolve(owner.scope, owner_theme);
+            leaf.id = ElementId {
+                role: Role::MenuItem,
+                option: Some(key),
+                ..owner
+            };
+            leaf.disabled = disabled;
+            leaf.appearance = Appearance::Entry(Some(key) == selected_key);
+            let bounds = Rect::new(x + 5, cursor_y + i as i32 * step - scroll, entry_w, step);
+            self.layout.nodes.push(Node {
+                leaf,
+                bounds,
+                visible: inner.intersect(bounds),
+                group: owner_group,
+                column: None,
+            });
+        }
+
+        let open = Open {
+            owner,
+            first,
+            first_group,
+            panel,
+            anchor,
+            scroll,
+            max_scroll,
+            step,
+            items_first,
+            rich: has_rich,
+        };
+        let stack_idx = self.open.len();
+        self.open.push(open);
+        Some(stack_idx)
+    }
+
+    pub(super) fn activate(&mut self, id: ElementId) -> Option<ElementId> {
+        if let Some(open) = self.top_overlay()
+            && let Some(key) = id.option
+            && self.layout.nodes[open.items_first..]
+                .iter()
+                .any(|n| n.leaf.id == id)
+        {
+            let owner = open.owner;
+            self.close_top();
+            if self.layout.nodes.iter().any(|n| {
+                n.leaf.id == owner
+                    && matches!(&n.leaf.appearance, Appearance::Overlay(spec) if spec.selected == Some(key))
+            }) {
+                return None;
+            }
+            self.command = Some(MenuChange { owner, key });
+            return Some(owner);
+        }
+        if self
+            .layout
+            .nodes
+            .iter()
+            .any(|n| n.leaf.id == id && matches!(n.leaf.appearance, Appearance::Overlay(_)))
+        {
+            self.show(id, None, None);
+            return None;
+        }
+        self.choice_activation(id)
+    }
+
+    pub(super) fn tooltip(&mut self, input: Input<'_>) {
+        if !matches!(input, Input::PointerMove { .. }) {
+            self.motion.tooltip = None;
+        } else if self
+            .motion
+            .tooltip
+            .is_some_and(|(id, _)| Some(id) != self.hover)
+        {
+            self.motion.tooltip = None;
+        }
+        if !matches!(
+            input,
+            Input::PointerMove { .. }
+                | Input::PointerLeave
+                | Input::Key(Key::Tab | Key::BackTab, _)
+        ) {
+            return;
+        }
+        let target = if matches!(input, Input::Key(..)) {
+            self.focus
+        } else {
+            self.hover
+        }
+        .filter(|id| id.role == Role::Tooltip);
+        if let Some(open) = self.top_overlay() {
+            if open.owner.role != Role::Tooltip || target == Some(open.owner) {
+                return;
+            }
+            self.close_top();
+        }
+        if let Some(id) = target {
+            if self.motion.tooltip_ms != 0 && matches!(input, Input::PointerMove { .. }) {
+                self.motion
+                    .tooltip
+                    .get_or_insert((id, u64::from(self.motion.tooltip_ms)));
+            } else {
+                self.show(id, None, None);
+            }
+        }
+    }
+
+    /// Return true to consume the event before background dispatch.
+    pub(super) fn intercept(&mut self, input: Input<'_>) -> bool {
+        let Some(open) = self.top_overlay() else {
+            return false;
+        };
+        let stack_idx = self.open.len() - 1;
+        let modal = open.owner.role == Role::Dialog;
+        if matches!(input, Input::Cancel) {
+            while !self.open.is_empty() {
+                self.close_top();
+            }
+            return false;
+        }
+        if matches!(input, Input::Key(Key::Escape, KeyState::Down)) {
+            if self.focus.is_some_and(|id| id.editing()) && !self.editor.preedit.is_empty() {
+                return false;
+            }
+            self.close_top();
+            return true;
+        }
+        if open.owner.role == Role::Tooltip {
+            if matches!(
+                input,
+                Input::PointerDown { .. } | Input::Key(Key::Tab | Key::BackTab, KeyState::Down)
+            ) {
+                self.close_top();
+            }
+            return false;
+        }
+        match input {
+            Input::PointerDown { x, y } => {
+                if !open.panel.contains(x, y) {
+                    if !modal {
+                        self.close_top();
+                        // Dismiss additional stacked non-modal overlays if click is outside them too.
+                        while let Some(next) = self.top_overlay() {
+                            if next.owner.role == Role::Dialog || next.panel.contains(x, y) {
+                                break;
+                            }
+                            self.close_top();
+                        }
+                    }
+                    return true;
+                }
+                if open.rich {
+                    return false;
+                }
+                self.hit(x, y).is_none()
+            }
+            Input::Wheel { x, y, delta } => {
+                if open.max_scroll > 0 && open.panel.contains(x, y) {
+                    self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(delta));
+                }
+                if open.rich && open.panel.contains(x, y) {
+                    return false;
+                }
+                true
+            }
+            Input::Context { .. } => true,
+            Input::Key(key, KeyState::Down | KeyState::Repeat) => {
+                if open.rich {
+                    if matches!(key, Key::Tab | Key::BackTab) {
+                        if !modal {
+                            // Cycle inside rich popover, or Tab past its controls cleanly.
+                            let ids: Vec<_> = self.layout.nodes[open.first..]
+                                .iter()
+                                .filter(|n| n.available())
+                                .map(|n| n.leaf.id)
+                                .collect();
+                            if ids.is_empty() {
+                                self.close_top();
+                                return false;
+                            }
+                            let pos = self.focus.and_then(|f| ids.iter().position(|&id| id == f));
+                            let next = if key == Key::Tab {
+                                pos.and_then(|i| ids.get(i + 1).copied())
+                            } else {
+                                pos.and_then(|i| i.checked_sub(1).map(|j| ids[j]))
+                            };
+                            if let Some(target) = next {
+                                self.set_focus(Some(target));
+                                return true;
+                            }
+                            self.close_top();
+                            return false;
+                        }
+                        // Modal Dialog focus trap across rich content + dialog option buttons.
+                        let ids: Vec<_> = self.layout.nodes[open.first..]
+                            .iter()
+                            .filter(|n| n.available())
+                            .map(|n| n.leaf.id)
+                            .collect();
+                        if !ids.is_empty() {
+                            let pos = self.focus.and_then(|f| ids.iter().position(|&id| id == f));
+                            let next = if key == Key::Tab {
+                                pos.map_or(ids[0], |i| ids[(i + 1) % ids.len()])
+                            } else {
+                                pos.map_or(*ids.last().unwrap(), |i| {
+                                    ids[(i + ids.len() - 1) % ids.len()]
+                                })
+                            };
+                            self.set_focus(Some(next));
+                        }
+                        return true;
+                    }
+                    // Route all other keys (text editing, checkboxes, sliders, nested Select triggers)
+                    // directly to the focused control inside the rich overlay.
+                    return false;
+                }
+                if matches!(key, Key::Tab | Key::BackTab) && !modal {
+                    self.close_top();
+                    return false;
+                }
+                if matches!(key, Key::Enter | Key::Space) {
+                    return self.focus == Some(open.owner);
+                }
+                let enabled: Vec<(usize, ElementId)> = self.layout.nodes[open.items_first..]
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| !n.leaf.disabled && n.leaf.id.role == Role::MenuItem)
+                    .map(|(rel, n)| (open.items_first + rel, n.leaf.id))
+                    .collect();
+                if enabled.is_empty() {
+                    return true;
+                }
+                let cur = self
+                    .focus
+                    .and_then(|f| enabled.iter().position(|(_, id)| *id == f));
+                let inner_h = open.panel.inset(5).bottom() - open.panel.inset(5).top();
+                let page = (inner_h / open.step.max(1)).max(1) as usize;
+                let picked = match key {
+                    Key::ArrowUp | Key::BackTab => Some(
+                        cur.and_then(|i| i.checked_sub(1))
+                            .unwrap_or(enabled.len() - 1),
+                    ),
+                    Key::ArrowDown | Key::Tab => {
+                        Some(cur.map_or(0, |i| if i + 1 < enabled.len() { i + 1 } else { 0 }))
+                    }
+                    Key::PageUp => Some(cur.map_or(0, |i| i.saturating_sub(page))),
+                    Key::PageDown => Some(cur.map_or(0, |i| (i + page).min(enabled.len() - 1))),
+                    Key::Home => Some(0),
+                    Key::End => Some(enabled.len() - 1),
+                    _ => None,
+                };
+                if let Some(pos) = picked {
+                    let (node_idx, id) = enabled[pos];
+                    self.reveal_menu_item(stack_idx, node_idx);
+                    self.set_focus(Some(id));
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+fn offset_rect(r: Rect, dx: i32, dy: i32) -> Rect {
+    crate::core::rect_from_edges(
+        r.left().saturating_add(dx),
+        r.top().saturating_add(dy),
+        r.right().saturating_add(dx),
+        r.bottom().saturating_add(dy),
+    )
+}

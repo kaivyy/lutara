@@ -13,11 +13,11 @@ Ordinary UI code stays identical across logic-only tests, CPU headless rendering
 
 | Profile | Command flag | Purpose |
 | --- | --- | --- |
-| Logic-only | `--no-default-features` | Layout, dispatch, focus, text editing, overlays, and demand-driven semantics with `2` external crates. |
-| CPU headless | `--no-default-features --features cpu-headless` | Pixel rendering via `tiny-skia` + `cosmic-text` (`47` external crates, no GPU or display server needed). |
-| Linux Desktop CPU | `--no-default-features --features desktop-cpu` | Native Linux X11/Wayland window via `winit` + `softbuffer` reusing `CpuSurface` (`103` external crates, `0` GPU crates). |
-| Linux Desktop GPU | `--no-default-features --features desktop-gpu` | Native Linux window via `winit` + `wgpu` Vulkan (`140` external crates). |
-| Optional services | Combine `native-clipboard`, `accessibility` | Adds lazy X11 clipboard (`arboard`) and strictly opt-in AT-SPI accessibility (`accesskit_unix`). |
+| Logic-only | `--no-default-features` | Layout, dispatch, focus, text editing, overlays, and semantics with `2` external crates (`2` internal: `core`, `ui`). |
+| CPU headless | `--no-default-features --features cpu-headless` | Pixel rendering via `tiny-skia` + `cosmic-text` (`47` external / `3` internal crates, no GPU or display server needed). |
+| Linux Desktop CPU | `--no-default-features --features desktop-cpu` | Native Linux X11/Wayland window via `winit` + `softbuffer` reusing `CpuSurface` (`103` external / `4` internal crates, `0` GPU crates). |
+| Linux Desktop GPU | `--no-default-features --features desktop-gpu` | Native Linux window via `winit` + `wgpu` Vulkan (`140` external / `4` internal crates). |
+| Optional services | Combine `native-clipboard`, `accessibility` | Adds lazy X11 clipboard (`arboard`) and strictly opt-in AT-SPI accessibility (`accesskit_unix`) via `lutara-platform`. |
 
 ## Your First Lutara UI
 
@@ -62,21 +62,22 @@ fn main() {
 With the verified offline cache active (or online crates.io fetch if on a clean developer environment):
 
 ```sh
-# Renderer-free logic examples (fastest iteration)
-cargo test --locked --no-default-features --lib
-cargo run --locked --no-default-features --example text_input
-cargo run --locked --no-default-features --example collection
-cargo run --locked --no-default-features --example semantics
-cargo run --locked --no-default-features --example overlays
+# Format and renderer-free logic tests (fastest development loop)
+cargo fmt --all -- --check
+cargo test --locked -p lutara-core -p lutara-ui -p lutara --no-default-features --lib
+cargo run --locked -p lutara --no-default-features --example text_input
+cargo run --locked -p lutara --no-default-features --example collection
+cargo run --locked -p lutara --no-default-features --example semantics
+cargo run --locked -p lutara --no-default-features --example overlays
 
 # CPU headless pixel tests and captures
-cargo test --locked --no-default-features --features cpu-headless --all-targets
-cargo run --locked --no-default-features --features cpu-headless --example cpu_counter
-cargo run --locked --no-default-features --features cpu-headless --example cpu_gallery
+cargo test --locked -p lutara --no-default-features --features cpu-headless --all-targets
+cargo run --locked -p lutara --no-default-features --features cpu-headless --example cpu_counter
+cargo run --locked -p lutara --no-default-features --features cpu-headless --example cpu_gallery
 
 # Native Linux desktop windows (requires X11 or Wayland display; GPU requires Vulkan)
-cargo run --locked --no-default-features --features desktop-cpu --release --example cpu_window_gallery -- --trace
-cargo run --locked --no-default-features --features desktop-gpu --release --example native_gallery -- --trace
+cargo run --locked -p lutara --no-default-features --features desktop-cpu --release --example cpu_window_gallery -- --trace
+cargo run --locked -p lutara --no-default-features --features desktop-gpu --release --example native_gallery -- --trace
 ```
 
 Use `--offline` alongside `--locked` whenever `CARGO_HOME` points to a pre-staged offline registry cache, and `-j 1` on constrained hosts. Pass `--features desktop-cpu,native-clipboard` or `--features desktop-gpu,native-clipboard,accessibility` to test optional native services.

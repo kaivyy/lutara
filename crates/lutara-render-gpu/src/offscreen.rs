@@ -1,0 +1,280 @@
+//! Hidden Vulkan offscreen readback harness so root qualification tests stay `wgpu`-free.
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
+use std::path::Path;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use lutara_core::Scene;
+
+use super::{SceneRenderer, gpu_instance, select_adapter, w};
+
+const FORMAT: w::TextureFormat = w::TextureFormat::Rgba8Unorm;
+pub const QUAD_BYTES: usize = super::QUAD_BYTES;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BufferSnapshot {
+    quads: Option<w::Buffer>,
+    masks: Option<w::Buffer>,
+}
+
+pub struct OffscreenRenderer(SceneRenderer);
+
+impl OffscreenRenderer {
+    pub fn qualification() -> Result<Self, Box<dyn std::error::Error>> {
+        let instance = gpu_instance();
+        let adapter = select_adapter(&instance, None)?;
+        let info = adapter.get_info();
+        eprintln!(
+            "adapter identity vendor={:#06x} device={:#06x} type={:?}",
+            info.vendor, info.device, info.device_type
+        );
+        assert_eq!(info.backend, w::Backend::Vulkan);
+        match std::env::var("LUTARA_EXPECT_VULKAN_ADAPTER").as_deref() {
+            Ok("intel-8086:3e91") => {
+                assert_eq!((info.vendor, info.device), (0x8086, 0x3e91));
+                assert_eq!(info.device_type, w::DeviceType::IntegratedGpu);
+            }
+            Ok("lavapipe") => {
+                assert_eq!(info.device_type, w::DeviceType::Cpu);
+                assert!(info.name.starts_with("llvmpipe"), "{info:?}");
+            }
+            Err(std::env::VarError::NotPresent) => {}
+            other => panic!("unknown qualification adapter selection: {other:?}"),
+        }
+        Ok(Self(SceneRenderer::new(
+            &adapter,
+            FORMAT,
+            |message| eprintln!("{message}"),
+            true,
+        )?))
+    }
+
+    pub fn capture(&self, width: u32, height: u32) -> OffscreenCapture {
+        OffscreenCapture::new(&self.0.device, width, height)
+    }
+
+    pub fn has_buffers(&self) -> bool {
+        self.0.quads.is_some() || self.0.masks.is_some()
+    }
+
+    pub fn buffer_snapshot(&self) -> BufferSnapshot {
+        BufferSnapshot {
+            quads: self.0.quads.clone(),
+            masks: self.0.masks.clone(),
+        }
+    }
+
+    pub fn invalidate_scene(&mut self) {
+        self.0.uploaded_viewport = None;
+    }
+
+    pub fn update_colors(&mut self, scene: &Scene) -> usize {
+        self.0.update_colors(scene)
+    }
+
+    pub fn fx_allocations(&self) -> Option<u64> {
+        self.0.fx.as_ref().map(|f| f.allocations)
+    }
+
+    pub fn fx_bytes(&self) -> Option<u64> {
+        self.0.fx.as_ref().map(|f| f.bytes())
+    }
+
+    pub fn fx_fallback_count(&self) -> usize {
+        self.0.batch.plan.fallback()
+    }
+
+    pub fn trim_fx(&mut self) {
+        self.0.fx = None;
+    }
+}
+
+pub struct OffscreenCapture {
+    scale: f32,
+    alpha: Option<u8>,
+    texture: w::Texture,
+    view: w::TextureView,
+    rgb: Vec<u8>,
+    buffer: w::Buffer,
+    size: w::Extent3d,
+    padded_row: u32,
+}
+
+impl OffscreenCapture {
+    fn new(device: &w::Device, width: u32, height: u32) -> Self {
+        let size = w::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let row_bytes = width * 4;
+        let padded_row = row_bytes.next_multiple_of(w::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let texture = device.create_texture(&w::TextureDescriptor {
+            label: Some("Lutara offscreen color"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: w::TextureDimension::D2,
+            texture_binding_view_dimension: None,
+            format: FORMAT,
+            usage: w::TextureUsages::RENDER_ATTACHMENT | w::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let buffer = device.create_buffer(&w::BufferDescriptor {
+            label: Some("Lutara pixel readback"),
+            size: u64::from(padded_row) * u64::from(height),
+            usage: w::BufferUsages::COPY_DST | w::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        eprintln!(
+            "capture allocated texture_bytes={} readback_bytes={} row_bytes={row_bytes} padded_row={padded_row}",
+            u64::from(row_bytes) * u64::from(height),
+            buffer.size(),
+        );
+        let view = texture.create_view(&Default::default());
+        Self {
+            alpha: None,
+            scale: 1.,
+            texture,
+            view,
+            rgb: vec![0; width as usize * 3],
+            buffer,
+            size,
+            padded_row,
+        }
+    }
+
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale;
+    }
+
+    pub fn set_alpha_check(&mut self, alpha: Option<u8>) {
+        self.alpha = alpha;
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.size.width, self.size.height)
+    }
+
+    pub fn write_ppm(
+        &mut self,
+        renderer: &mut OffscreenRenderer,
+        scene: &Scene,
+        path: &Path,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.ppm(&mut renderer.0, scene, path, || {
+            File::create(path).map(BufWriter::new)
+        })
+    }
+
+    pub fn write_ppm_vec(
+        &mut self,
+        renderer: &mut OffscreenRenderer,
+        scene: &Scene,
+        label: &Path,
+        out: &mut Vec<u8>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.ppm(&mut renderer.0, scene, label, || Ok(out))
+    }
+
+    fn ppm<W: Write>(
+        &mut self,
+        scene_renderer: &mut SceneRenderer,
+        scene: &Scene,
+        label: &Path,
+        writer: impl FnOnce() -> std::io::Result<W>,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let w::Extent3d { width, height, .. } = self.size;
+        let mut encoder = scene_renderer
+            .device
+            .create_command_encoder(&Default::default());
+        scene_renderer.record(
+            scene,
+            (width, height, self.scale),
+            &self.texture,
+            &self.view,
+            &mut encoder,
+        )?;
+        encoder.copy_texture_to_buffer(
+            self.texture.as_image_copy(),
+            w::TexelCopyBufferInfo {
+                buffer: &self.buffer,
+                layout: w::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_row),
+                    rows_per_image: None,
+                },
+            },
+            self.size,
+        );
+        let started = Instant::now();
+        let submission = scene_renderer
+            .queue
+            .submit([encoder.finish()])
+            .ok_or("offscreen Vulkan submission failed")?;
+        let (send, recv) = mpsc::channel();
+        let slice = self.buffer.slice(..);
+        slice.map_async(w::MapMode::Read, move |result| {
+            let _ = send.send(result);
+        });
+        scene_renderer.device.poll(w::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(Duration::from_secs(10)),
+        })?;
+        recv.try_recv()??;
+        let ready = started.elapsed();
+        let mapped = Instant::now();
+        let write = (|| -> std::io::Result<Duration> {
+            let bytes = slice.get_mapped_range().map_err(std::io::Error::other)?;
+            let ppm_started = Instant::now();
+            let mut writer = writer()?;
+            write!(writer, "P6\n{} {}\n255\n", width, height)?;
+            for padded_row in bytes.chunks_exact(self.padded_row as usize) {
+                for (rgba, rgb) in padded_row[..width as usize * 4]
+                    .chunks_exact(4)
+                    .zip(self.rgb.chunks_exact_mut(3))
+                {
+                    if let Some(a) = self.alpha {
+                        assert_eq!(rgba[3], a);
+                    }
+                    rgb.copy_from_slice(&rgba[..3]);
+                }
+                writer.write_all(&self.rgb)?;
+            }
+            writer.flush()?;
+            Ok(ppm_started.elapsed())
+        })();
+        self.buffer.unmap();
+        eprintln!(
+            "capture {} ready_us={} mapped_us={} ppm_us={} unmapped=true",
+            label.display(),
+            ready.as_micros(),
+            mapped.elapsed().as_micros(),
+            write?.as_micros(),
+        );
+        Ok(())
+    }
+}
+
+pub fn process_cpu_ticks() -> Result<u64, Box<dyn std::error::Error>> {
+    let stat = fs::read_to_string("/proc/self/stat")?;
+    let (_, fields) = stat.rsplit_once(')').ok_or("missing process command")?;
+    let mut ticks = fields.split_whitespace().skip(11);
+    let user: u64 = ticks.next().ok_or("missing user ticks")?.parse()?;
+    let system: u64 = ticks.next().ok_or("missing system ticks")?.parse()?;
+    Ok(user + system)
+}
+
+pub fn report_process_usage(cpu_ticks: u64) -> Result<(), Box<dyn std::error::Error>> {
+    eprintln!(
+        "test_process cpu_ticks_delta={}",
+        process_cpu_ticks()? - cpu_ticks
+    );
+    for line in fs::read_to_string("/proc/self/status")?.lines() {
+        if line.starts_with("VmRSS:") || line.starts_with("VmHWM:") {
+            eprintln!("test_process {line}");
+        }
+    }
+    Ok(())
+}

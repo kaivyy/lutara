@@ -91,7 +91,7 @@ The approved order groups the remaining work into three tasks with internal acce
 | Status and phase | Planned coverage |
 | --- | --- |
 | Phase 3I, internal qualification passed | Two-stop axis-linear and radial gradients, distance-based shadows, elevation, button fill transitions, app-controlled reduced motion, active-only Spinner and fill opacity in the existing ordered compositor. |
-| Phase 4 or separately approved future work | Advanced clipping and masking, more complex opacity and compositing, Gaussian and backdrop blur, and glassmorphism and translucent materials. |
+| Phase 4 or separately approved future work | Advanced clipping and masking, more complex opacity and compositing, foreground and Gaussian blur, and additional translucent materials. Phase 4B covers in-window backdrop filtering. |
 | Phase 5 | Measure visual correctness, passes and uploads, latency, compilation, artifact size, CPU/RAM, GPU/VRAM and energy. Optimize demonstrated bottlenecks and validate idle behavior and the CPU capability limits or fallback. |
 | Future, separately approved per platform | Optional native materials such as Acrylic and Mica. |
 
@@ -117,23 +117,19 @@ demo media outside mandatory runtime dependencies and release package payloads.
 
 ### Rune FX source audit
 
-**Phase 4A (opening gate, not yet started):** At the start of Phase 4, before advanced FX implementation, perform the approved targeted read-only audit at Rune revision `e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0`.
-Start with the local Phase 0 Rune audit (`research/reports/04-rune-audit.md`) and [foundation summary](docs/foundation-summary.md#phase-0-research-synthesis). Trace FX,
-Lab, demo and showreel structure. Investigate glassmorphism, backdrop sampling,
-Gaussian and backdrop blur, liquid glass and refraction or distortion,
-electric borders, procedural noise and glow, lighting and spotlight,
-holographic and iridescent materials, aurora, mesh and procedural gradients,
-and shadows and elevation. Trace shader composition and render passes,
-clipping, masking and compositing, texture, shader and pipeline reuse, intermediate
-texture lifetimes, springs, easing and transitions. Evaluate active-only
-scheduling, visibility, cancellation, idle behavior, CPU support and fallback,
-GPU budgets and energy implications.
+**Phase 4A (opening gate, complete — research only):** Completed the targeted read-only source audit at pinned Rune revision `e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0` (`MIT`, `Copyright (c) 2026 Anomaly`; local audit report in gitignored `research/reports/phase-4a-rune-fx-audit.md` and task record in `research/reports/phase-4a-task-record.md`). Verified all target effect mechanisms (`rune-render` dual-filter backdrop blur & CPU parity, `rune-fx` thin-surface liquid glass / CPU-table electric borders / analytic glow & procedural fills, `rune-light` thick optical glass & 2D GI trade-offs, `rune-motion` analytic springs & `Gate::QuietTimer` idle scheduling, and `examples/lab` / `examples/showreel` isolation), shader/asset/binary provenance, and intermediate texture memory bounds. Existing Lutara dependencies (`wgpu =31.0.1`, `tiny-skia =0.12.0`, `cosmic-text =0.19.0`, `taffy =0.15.1`) require **zero new crates** for Phases 4B–4D; generic render graphs, precompiled `.metallib`/`.dxbc` blobs, `wgpu`/`naga` forks, Eulerian fluid fire sim, and 14-texture 2D GI are rejected/deferred from core UI. The user subsequently approved 4B only.
 
-Treat these as investigation targets. For each topic record the exact revision, source paths, mechanisms and verified
-status. Check relevant licenses, forks and asset provenance before considering
-reuse. Favor independent implementations of optional effects with simple typed
-Rust APIs and lazy, bounded resources. Ordinary 2D apps should allocate no
-unused FX resources or schedule inactive FX work.
+### Phase 4 consolidated milestones
+
+Execution sequence following completed Phase 4A, preserving every premium FX, showcase, data visualization, asset, and optional 3D requirement:
+
+1. **Phase 4B · Ordered multipass compositing (Linux scope qualified).** [Surface effects](docs/architecture.md#ordered-backdrop-effects) preserve the one-pass ordinary path, use cropped dual filtering with strip capture, and add frosted cards, thin liquid glass, CPU fallback and multi-stop linear/radial/conic ramps. Keep the 16 MiB GPU and 4 MiB CPU scratch limits and all original profile gates.
+2. **Phase 4B.1 · Foundation closure, modular workspace migration & hardening (Linux scope qualified).** Close the glass-free `CpuSurface::scratch` trim/release and `quad.wgsl` zero-extent gradient guard, and establish the acyclic 6-crate Cargo workspace (`lutara`, `lutara-core`, `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-platform`) with zero new external dependencies and verified per-profile isolation.
+3. **Phase 4C · Electric Borders, Glow, Analytic Lighting, Procedural Gradients & Closed-Form Springs (separate approval):** Zero new dependencies. Add analytic `Glow` (`Soft`/`Neon`/`Aura`), CPU-precomputed `ElectricBorder` / arcs (0 WGSL noise loops), analytic 2D `Spotlight` / pointer rim lighting, procedural mesh/grain gradients, closed-form analytic `Spring`, pulse/ripple and finite one-shot tracks in `crates/lutara-ui/src/ui/motion.rs`, visibility-gated FX clock + uniform-only upload fast-path, and deterministic `reduced_motion` calm poses with `0/0/0` static idle.
+4. **Phase 4D · Lutara FX Gallery, Interactive Parameter Lab & Visual Qualification (Awaiting 4C):** Zero new dependencies. Deliver `examples/fx_gallery.rs` and `examples/fx_lab.rs` built with real Lutara components (`Sidebar`, `Tabs`, `Slider`, `Switch`, `Select`), CPU vs GPU comparison, reproducible light/dark/reduced-motion captures, and opt-in non-redrawing resource/frame telemetry kept strictly outside the production runtime.
+5. **Phase 4E · Advanced Data Visualization, Rich Assets & Optional Embedded 3D Foundation (Preserves full Phase 4 scope):** Two-axis virtualized tables (variable row indexing, lazy data providers, frozen rows/columns, multi-cell selection, editable cells, resizing/sorting/filtering), virtualized hex viewer, custom 2D `Canvas`, charts, waveforms, heatmaps, pan/zoom, docking and multi-window support, separately approved image decoding (PNG/JPEG/WebP) and bounded SVG/vector icon evaluation, plus strictly opt-in `viewport-3d` (camera, mesh, depth, lighting, picking, 2D overlay composition omitted from ordinary 2D builds) and semantic/accessibility coverage.
+
+At 4C design review evaluate foreground/layer blur, fluted glass, liquid metal, additional procedural fills and advanced materials for a separately authorized implementation. Retain Gaussian blur, advanced clipping, masking and compositing. Global illumination and fluid/fire simulation remain outside core. OS materials remain future platform work. At Phase 5 measure sparse Taffy rebuilds, collection metadata, allocator retention, UI release codegen/link costs and forced redraw costs before changing caches or [crate boundaries](docs/architecture.md#crate-boundaries).
 
 | Gate | Definition |
 | --- | --- |

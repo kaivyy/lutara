@@ -5,36 +5,6 @@
 #[cfg(test)]
 extern crate self as lutara;
 
-mod image;
-pub use image::RgbaImage;
-mod scene;
-mod style;
-mod ui;
-
-#[cfg(all(feature = "accessibility", target_os = "linux"))]
-mod accessibility;
-#[cfg(feature = "native-clipboard")]
-mod clipboard;
-#[cfg(feature = "cpu-headless")]
-mod cpu;
-#[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
-mod gpu;
-#[cfg(all(
-    any(feature = "desktop-gpu", feature = "desktop-cpu"),
-    target_os = "linux"
-))]
-mod platform;
-#[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
-mod soft;
-#[cfg(any(
-    feature = "cpu-headless",
-    all(
-        any(feature = "desktop-gpu", feature = "desktop-cpu"),
-        target_os = "linux"
-    )
-))]
-mod text;
-
 #[cfg(all(feature = "desktop-gpu", not(target_os = "linux")))]
 compile_error!("The desktop-gpu profile is approved for Linux only.");
 #[cfg(all(feature = "desktop-cpu", not(target_os = "linux")))]
@@ -42,25 +12,35 @@ compile_error!("The desktop-cpu profile is approved for Linux only.");
 #[cfg(all(feature = "accessibility", not(target_os = "linux")))]
 compile_error!("The accessibility profile is approved for Linux only.");
 
-pub use scene::{Color, Gradient, Rect, Scene};
-pub use style::{ButtonStyle, ButtonVariant, LabelTone, Palette, Spacing, Theme, Typography};
-pub use ui::{
+pub use lutara_core::{
+    BackdropBlur, ButtonStyle, ButtonVariant, Color, Gradient, LabelTone, LiquidGlass,
+    MultiGradient, Palette, Ramp, Rect, RgbaImage, Scene, Spacing, TextStyle, Theme, Typography,
+};
+pub use lutara_ui::{
     Accordion, Action, Align, Avatar, Badge, Button, Card, Checkbox, CollectionItem,
     CollectionNavigation, CollectionStep, Column, EditableText, ElementId, Icon, IconKind, Image,
     Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar,
     RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState,
     SemanticNode, SemanticTree, SemanticTreeNode, Separator, Skeleton, Slider, SliderState,
-    Spinner, SplitPane, SplitState, Switch, Target, TextArea, TextChange, TextInput, TextStyle, Ui,
-    Width,
+    Spinner, SplitPane, SplitState, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
-#[cfg(feature = "cpu-headless")]
-pub use cpu::CpuSurface;
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
-pub use platform::{run_cpu_window, run_responsive_cpu_window};
+pub use lutara_platform::{run_cpu_window, run_responsive_cpu_window};
 #[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
-pub use platform::{run_responsive_window, run_window};
+pub use lutara_platform::{run_responsive_window, run_window};
+// Forwarding clipboard/a11y flags activates `lutara-platform` for desktop consumers even when built alone.
+#[cfg(all(
+    any(feature = "native-clipboard", feature = "accessibility"),
+    not(all(
+        any(feature = "desktop-gpu", feature = "desktop-cpu"),
+        target_os = "linux"
+    ))
+))]
+use lutara_platform as _;
+#[cfg(feature = "cpu-headless")]
+pub use lutara_render_cpu::CpuSurface;
 #[cfg(any(
     feature = "cpu-headless",
     all(
@@ -68,4 +48,180 @@ pub use platform::{run_responsive_window, run_window};
         target_os = "linux"
     )
 ))]
-pub use text::TextEngine;
+pub use lutara_ui::TextEngine;
+
+#[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
+#[path = "../examples/shared/fx_cases.rs"]
+mod fx_cases;
+
+#[cfg(all(
+    test,
+    any(
+        feature = "cpu-headless",
+        all(
+            any(feature = "desktop-gpu", feature = "desktop-cpu"),
+            target_os = "linux"
+        )
+    )
+))]
+#[path = "../examples/shared/arabic.rs"]
+mod arabic_fixture;
+
+#[cfg(all(test, feature = "desktop-gpu", target_os = "linux"))]
+mod gpu {
+    mod offscreen;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn facade_exports_logic_api() {
+        let mut ui = Ui::default();
+        ui.set_view(
+            Column::new("root", Rect::new(0, 0, 200, 120))
+                .label(Label::themed("title", "Lutara"))
+                .button(Button::themed("go", "Go")),
+        );
+        let tree = ui.export_hierarchy();
+        assert!(!tree.roots.is_empty());
+        assert_eq!(ui.dispatch(Input::Key(Key::Tab, KeyState::Down)), None);
+        assert_eq!(ui.dispatch(Input::Key(Key::Enter, KeyState::Down)), None);
+        assert_eq!(
+            ui.dispatch(Input::Key(Key::Enter, KeyState::Up)),
+            Some(ElementId::button("root", "go"))
+        );
+    }
+
+    #[cfg(feature = "cpu-headless")]
+    #[test]
+    fn fx_cases() {
+        let output = std::env::var_os("LUTARA_FX_DIR").map(std::path::PathBuf::from);
+        if let Some(p) = &output {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        crate::fx_cases::cases(|name, w, h, scene| {
+            let mut surface = CpuSurface::new(w, h).unwrap();
+            let start = std::time::Instant::now();
+            surface.render(scene);
+            let initial = start.elapsed();
+            let bytes = surface.blur_scratch_bytes();
+            assert!(bytes <= 4 * 1024 * 1024);
+            let mut ppm = vec![];
+            surface.write_ppm(&mut ppm).unwrap();
+            if let Some(p) = &output {
+                std::fs::write(p.join(format!("{name}.ppm")), &ppm).unwrap();
+            }
+            let start = std::time::Instant::now();
+            surface.render(scene);
+            let repeat = start.elapsed();
+            assert_eq!(bytes, surface.blur_scratch_bytes());
+            let mut second = vec![];
+            surface.write_ppm(&mut second).unwrap();
+            assert!(ppm == second);
+            eprintln!(
+                "fx_case={name} scratch={bytes} initial_us={} repeat_us={}",
+                initial.as_micros(),
+                repeat.as_micros()
+            );
+        });
+    }
+
+    #[cfg(any(
+        feature = "cpu-headless",
+        all(
+            any(feature = "desktop-gpu", feature = "desktop-cpu"),
+            target_os = "linux"
+        )
+    ))]
+    #[test]
+    fn arabic_fallback_shaping_clipping_audit_and_memory_accounting() {
+        use super::arabic_fixture as arabic;
+
+        let proc_mem = || -> String {
+            #[cfg(target_os = "linux")]
+            {
+                std::fs::read_to_string("/proc/self/status")
+                    .unwrap_or_default()
+                    .lines()
+                    .filter(|l| l.starts_with("VmHWM:") || l.starts_with("VmRSS:"))
+                    .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                String::from("n/a")
+            }
+        };
+
+        let mem_before = proc_mem();
+        let (mut text, font_bytes) = arabic::text_engine().expect("external Arabic fixture font");
+        assert_eq!(font_bytes, 844_676);
+        let mem_loaded = proc_mem();
+
+        let res = arabic::prepare_scenes(&mut text).expect("prepare Arabic fixture scenes");
+        let (mask_entries, mask_bytes) = lutara_ui::__platform::text_mask_usage(&text);
+        let (max_entries, max_bytes) = lutara_ui::__platform::text_mask_limits();
+        assert!(mask_entries > 0 && mask_entries <= max_entries);
+        assert!(mask_bytes > 0 && mask_bytes <= max_bytes);
+
+        assert!(
+            res.prior_card_layout_bottom > res.prior_card_visible_bottom,
+            "expected prior 460px viewport content clip ({}) to clip Card bottom ({})",
+            res.prior_card_visible_bottom,
+            res.prior_card_layout_bottom
+        );
+        assert_eq!(res.prior_card_visible_bottom, arabic::PRIOR_HEIGHT - 20);
+        assert!(
+            res.fitted_card_layout_bottom <= arabic::HEIGHT as i32 - 20,
+            "expected Card layout bottom ({}) to fit cleanly inside 500px padded content",
+            res.fitted_card_layout_bottom
+        );
+        assert_eq!(
+            res.fitted_card_visible_bottom,
+            res.fitted_card_layout_bottom
+        );
+
+        #[cfg(feature = "cpu-headless")]
+        {
+            let mut surface = CpuSurface::new(arabic::WIDTH, arabic::HEIGHT).unwrap();
+            surface.render(&res.light);
+            let mut light_ppm = Vec::new();
+            surface.write_ppm(&mut light_ppm).unwrap();
+
+            surface.render(&res.light);
+            let mut repeat_ppm = Vec::new();
+            surface.write_ppm(&mut repeat_ppm).unwrap();
+            assert_eq!(
+                light_ppm, repeat_ppm,
+                "Arabic CPU capture must be byte-deterministic"
+            );
+
+            surface.render(&res.dark);
+            let mut dark_ppm = Vec::new();
+            surface.write_ppm(&mut dark_ppm).unwrap();
+            assert_ne!(light_ppm, dark_ppm);
+
+            if let Some(dir) = std::env::var_os("LUTARA_ARABIC_CAPTURE_DIR") {
+                let dir = std::path::Path::new(&dir);
+                std::fs::create_dir_all(dir).unwrap();
+                std::fs::write(dir.join("arabic-fallback-light.ppm"), &light_ppm).unwrap();
+                std::fs::write(dir.join("arabic-fallback-dark.ppm"), &dark_ppm).unwrap();
+            }
+        }
+
+        let prior_bottom = res.prior_card_layout_bottom;
+        let fitted_bottom = res.fitted_card_layout_bottom;
+        let mem_rendered = proc_mem();
+        drop((res, text));
+        let mem_dropped = proc_mem();
+        eprintln!(
+            "arabic_audit font_bytes={font_bytes} glyph_entries={mask_entries} glyph_bytes={mask_bytes} prior_card_layout_bottom={prior_bottom} fitted_card_layout_bottom={fitted_bottom}"
+        );
+        eprintln!(
+            "arabic_mem before=[{mem_before}] loaded=[{mem_loaded}] rendered=[{mem_rendered}] dropped=[{mem_dropped}]"
+        );
+    }
+}

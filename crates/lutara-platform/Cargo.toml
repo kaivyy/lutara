@@ -1,0 +1,27 @@
+[package]
+name = "lutara-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Linux desktop window lifecycle, softbuffer CPU presenter, clipboard, and accessibility integration for Lutara"
+
+[features]
+default = []
+desktop-gpu = ["dep:lutara-core", "dep:lutara-ui", "lutara-ui/text", "dep:lutara-render-gpu", "dep:winit"]
+desktop-cpu = ["dep:lutara-core", "dep:lutara-ui", "lutara-ui/text", "dep:lutara-render-cpu", "dep:winit", "dep:softbuffer"]
+native-clipboard = ["dep:arboard", "dep:lutara-ui"]
+accessibility = ["dep:lutara-ui", "dep:accesskit", "dep:accesskit_unix"]
+
+[dependencies]
+lutara-core = { workspace = true, optional = true }
+lutara-ui = { workspace = true, optional = true }
+lutara-render-cpu = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+lutara-render-gpu = { workspace = true, features = ["window"], optional = true }
+winit = { workspace = true, optional = true }
+softbuffer = { workspace = true, optional = true }
+arboard = { workspace = true, optional = true }
+accesskit = { workspace = true, optional = true }
+accesskit_unix = { workspace = true, optional = true }

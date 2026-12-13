@@ -1,0 +1,10 @@
+[package]
+name = "lutara-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Backend-independent core types, geometry, styling tokens, and 2D scene representation for Lutara"
+
+[features]
+default = []

@@ -23,8 +23,8 @@ Font fixtures live outside Lutara library binaries or are explicitly scoped to e
 
 The following repository assets were authored independently for Lutara under `MIT OR Apache-2.0`:
 
-- GPU quad shader: `src/gpu/quad.wgsl`
-- Vector-free geometric UI icons rendered via `src/ui/` (`src/ui/visual_paint.rs`)
+- GPU shaders: `crates/lutara-render-gpu/src/quad.wgsl` and `crates/lutara-render-gpu/src/glass.wgsl`
+- Vector-free geometric UI icons rendered via `crates/lutara-ui/src/ui/` (`crates/lutara-ui/src/ui/visual_paint.rs`)
 - Procedural example illustration pixel array: `examples/shared/landscape.rs`
 - Phase 2A counter golden captures (`research/benchmarks/lutara-cpu-foundation/screenshots/{before,after}.{ppm,png}`)
 - Curated showcase PNG captures (`docs/assets/*.png`)

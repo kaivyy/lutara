@@ -22,6 +22,8 @@ def cargo_prefix():
     return ["cargo", "+stable"] if probe.returncode == 0 else ["cargo"]
 
 offline = [
+    "-p",
+    "lutara",
     "--locked",
     "--offline",
     "--target",
@@ -38,11 +40,24 @@ graph = subprocess.check_output(
     text=True,
     timeout=100,
 )
-actual = {
-    line.removesuffix(" (*)")
-    for line in graph.splitlines()[1:]
-    if line and not line.startswith("[")
-}
+lock_data = tomllib.loads(Path("Cargo.lock").read_text())
+workspace_names = {p["name"] for p in lock_data["package"] if "source" not in p}
+
+actual = set()
+internal_selected = set()
+internal_features = set()
+for raw in graph.splitlines()[1:]:
+    if not raw or raw.startswith("["):
+        continue
+    line = raw.removesuffix(" (*)")
+    left, feat = line.split("|", 1)
+    pkg_base = left.removesuffix(" (proc-macro)")
+    pkg_name = pkg_base.split(" v", 1)[0]
+    if pkg_name in workspace_names:
+        internal_selected.add(pkg_name)
+        internal_features.add(f"{pkg_name}|{feat}")
+    else:
+        actual.add(line)
 
 # Exact expected feature closure for the two original Phase 1/3H baseline profiles.
 baseline_map = {"cpu-headless": "cpu", "desktop-gpu": "linux"}
@@ -58,10 +73,10 @@ if profile in baseline_map:
             f"{profile} feature graph differs: missing {expected - actual}; extra {actual - expected}"
         )
 
-def packages(path):
+def packages(data):
     return {
         (p["name"], p["version"]): p
-        for p in tomllib.loads(path.read_text())["package"]
+        for p in data["package"]
         if "source" in p
     }
 
@@ -72,8 +87,8 @@ def rows(path):
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-root = packages(Path("Cargo.lock"))
-approved = packages(provenance / "phase1-review.Cargo.lock")
+root = packages(lock_data)
+approved = packages(tomllib.loads((provenance / "phase1-review.Cargo.lock").read_text()))
 archives = rows(provenance / "verified-archives.tsv")
 notices = rows(provenance / "license-provenance.tsv")
 phase3j_pins = provenance / "approved-phase3j-pins.tsv"
@@ -130,10 +145,21 @@ if any(
     sys.exit("production lock has drifted from the approved pins")
 if "dispatch" in selected_names:
     sys.exit("macOS dispatch dependency is outside approved Linux profiles")
-if "desktop-gpu" not in features and (
-    selected_names & {"wgpu", "wgpu-core", "wgpu-hal", "naga", "ash"}
-):
-    sys.exit(f"GPU dependencies leaked into non-GPU profile: {profile}")
+if "desktop-gpu" not in features:
+    if "lutara-render-gpu" in internal_selected or (
+        selected_names & {"wgpu", "wgpu-core", "wgpu-hal", "naga", "ash"}
+    ):
+        sys.exit(f"GPU dependencies leaked into non-GPU profile: {profile}")
+if not ({"cpu-headless", "desktop-cpu"} & set(features)):
+    if "lutara-render-cpu" in internal_selected or "tiny-skia" in selected_names:
+        sys.exit(f"CPU raster dependencies leaked into non-CPU profile: {profile}")
+if not ({"desktop-gpu", "desktop-cpu", "native-clipboard", "accessibility"} & set(features)):
+    if "lutara-platform" in internal_selected:
+        sys.exit(f"Platform crate leaked into non-platform profile: {profile}")
+if not ({"desktop-gpu", "desktop-cpu"} & set(features)) and "winit" in selected_names:
+    sys.exit(f"Winit leaked into headless profile: {profile}")
+if not ({"cpu-headless", "desktop-gpu", "desktop-cpu"} & set(features)) and "cosmic-text" in selected_names:
+    sys.exit(f"Text shaping crate leaked into text-free profile: {profile}")
 if "accessibility" not in features and (
     selected_names & {"accesskit", "accesskit_unix", "zbus", "async-io"}
 ):
@@ -179,4 +205,6 @@ for manifest_dir in [ibm_font, arabic_fixture]:
             print(asset, expected_digest)
 
 print("Production lock SHA-256:", digest(Path("Cargo.lock")))
-print(f"Verified {len(selected)} locked registry archives, feature records and license records.")
+print(
+    f"Verified {len(selected)} locked registry archives (+ {len(internal_selected)} internal workspace crates), feature records and license records."
+)

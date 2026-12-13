@@ -1,0 +1,112 @@
+//! Backend-independent shared geometry, styling, surface effects, images, and ordered 2D scene.
+#![forbid(unsafe_code)]
+
+mod fx;
+mod image;
+mod scene;
+mod style;
+
+pub use fx::{BackdropBlur, LiquidGlass, MultiGradient, Ramp};
+pub use image::RgbaImage;
+pub use scene::{Color, Gradient, Rect, Scene};
+pub use style::{
+    ButtonStyle, ButtonVariant, LabelTone, Palette, Spacing, TextStyle, Theme, Typography,
+};
+
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::fx::Optics;
+    pub use crate::fx::crop::Crop;
+    pub use crate::scene::{Effect, Paint};
+    pub use crate::style::{ButtonPaint, Interaction, interaction_fill};
+
+    pub const fn rect_from_edges(left: i32, top: i32, right: i32, bottom: i32) -> crate::Rect {
+        crate::Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    pub fn rect_inset(rect: crate::Rect, padding: i32) -> crate::Rect {
+        rect.inset(padding)
+    }
+
+    pub fn image_pixels(image: &crate::RgbaImage) -> &[u8] {
+        &image.pixels
+    }
+
+    pub fn image_pixels_arc(image: &crate::RgbaImage) -> &std::sync::Arc<[u8]> {
+        &image.pixels
+    }
+
+    pub fn text_line_height(style: crate::TextStyle) -> i32 {
+        style.line_height()
+    }
+
+    pub fn backdrop_parts(blur: crate::BackdropBlur) -> (u8, crate::Color, u8, u8) {
+        (blur.radius, blur.tint, blur.saturation, blur.contrast)
+    }
+
+    pub fn liquid_parts(glass: &crate::LiquidGlass) -> (crate::BackdropBlur, Optics) {
+        (glass.frost, glass.optics)
+    }
+
+    pub fn gradient_stops(gradient: &crate::MultiGradient) -> &[(u8, crate::Color)] {
+        gradient.stops()
+    }
+
+    pub fn gradient_kind(gradient: &crate::MultiGradient) -> crate::Ramp {
+        gradient.kind()
+    }
+
+    pub fn gradient_sample(gradient: &crate::MultiGradient, t: f32) -> crate::Color {
+        gradient.sample(t)
+    }
+
+    pub fn scene_paint(scene: &crate::Scene) -> &[Paint] {
+        &scene.paint
+    }
+
+    pub fn scene_paint_mut(scene: &mut crate::Scene) -> &mut Vec<Paint> {
+        &mut scene.paint
+    }
+
+    pub fn scene_motion(scene: &crate::Scene) -> &[(usize, usize, Option<u8>)] {
+        &scene.motion
+    }
+
+    pub fn scene_paint_capacity_bytes(scene: &crate::Scene) -> usize {
+        scene.paint.capacity() * std::mem::size_of::<Paint>()
+    }
+
+    pub fn scene_push_motion(
+        scene: &mut crate::Scene,
+        node_index: usize,
+        paint_index: usize,
+        dot: Option<u8>,
+    ) {
+        scene.motion.push((node_index, paint_index, dot));
+    }
+
+    pub fn scene_mask(
+        scene: &mut crate::Scene,
+        bounds: crate::Rect,
+        clip: crate::Rect,
+        color: crate::Color,
+        coverage: std::sync::Arc<[u8]>,
+    ) {
+        scene.mask(bounds, clip, color, coverage);
+    }
+
+    pub fn resolve_button(
+        style: crate::ButtonStyle,
+        theme: crate::Theme,
+        variant: crate::ButtonVariant,
+        disabled: bool,
+        state: Interaction,
+    ) -> ButtonPaint {
+        style.resolve(theme, variant, disabled, state)
+    }
+}
