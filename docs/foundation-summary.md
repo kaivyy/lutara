@@ -93,9 +93,42 @@ The [local accent path](architecture.md#local-accents-and-motion) passed 89 logi
 
 The [radiance example](../examples/radiance.rs) returned to zero self-requests, frames and presents over 60.06 seconds on both Xvfb presenters after stopping motion. Existing galleries retained one pipeline and one draw per ordinary pass. At 640 × 400 the active card took about 56 ms to rasterize on the measured CPU in release mode. Full-area effects are expensive in software. Use static or smaller regions where practical. This test measures neither physical desktop latency nor power. The gallery and Lab remain separately gated.
 
+## Phase 4C.1 qualification
+
+**Phase 4C.1 (premium visual excellence, universal customization, design system refinement & efficiency hardening)** built on local Phase 4C checkpoint `200545e` (`.gitignore` `core.*` narrowed to `core.[0-9]*`) after a targeted read-only Rune visual/theme/FX/material audit (`e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0`) with `0` new external crates (`327` `Cargo.lock` pins byte-identical, SHA-256 `7a2d6a1347583585a081a682fa57e6076799b3646ca3838c195bc89895bfac13`), `#![forbid(unsafe_code)]`, and `0` warnings across all `11` verified feature profiles and `12` per-crate checks.
+
+- **Design system & standard components:** Independently authored WCAG AA-verified light and dark `Palette` (17 semantic tokens, verified `>= 4.5:1` for text/all 5 badge variants and `>= 3.0:1` for borders/focus/status), `Typography` (`Subheading`), `Spacing`, `Theme` const builders, `ButtonVariant` (`Primary`/`Secondary`/`Outline`/`Ghost`/`Destructive`), `ButtonSize` (`Compact`/`Medium`/`Large`), `ButtonStyle`, `CardStyle`, and `BadgeVariant`, demonstrated in [examples/customize.rs](../examples/customize.rs). Refined default controls (centered buttons, transparent rest Ghost buttons, cached 10x10 chevron on `Select`/`Dropdown`, elevated modal shadow & scrim, crisp Switch/Slider knobs, pill badges) while preserving `ButtonAppearance::Explicit` so Phase 2A counter goldens remain 100% byte-identical.
+- **Native HiDPI typography:** Added `TextEngine::set_scale` / `mask_stats`, `Paint::Mask { scale }`, `CpuSurface::render_scaled`, `SoftPresenter` scale forwarding, and 1:1 physical GPU glyph quads verified at `100%`, `125%`, `150%`, `175%`, and `200%` within the `512`-entry / `256 KiB` glyph mask cap (`<= 3` RGB across CPU, Intel UHD 630, and Lavapipe).
+- **Upgraded glass, electric, lighting, materials, foreground blur & motion:** Upgraded `LiquidGlass` to C1 superellipse Snell refraction + symmetric RGB dispersion + magnification/dual specular (`clear`/`frosted`/`lens`), added `FlutedGlass` (`reeded`/`fine`/`frosted`/`wide`, C0 rib seams, non-refractive CPU fallback), upgraded `Electric` to slope-corrected 3-pass-halo multi-strand (`1..=3`) + tapering forks (`0..=4`) (`calm`/`charged`/`storm`, eliminating Phase 4C comb artifacts), added C1 smooth-interior SDF (`soft_interior_d`) to `Glow`/`Light::rim` and 3-color cyclic `Glow::aura` (`4 B` GPU delta patches), upgraded `Mesh` to `2..=6` OKLab points + warp/drift + TPDF grain, added zero-texture analytic `Material` presets (`LiquidMetal`, `Iridescent`, `Plastic`), added bounded single-level `Card::foreground_blur` strictly reusing the `16 MiB` GPU pool (`0` extra textures, `261,700 B` on fixture) and `4 MiB` CPU scratch (`4,100 B`), generalized spring/eased control motion (`Switch`, `Slider`, `Card` lift, `Overlay` fade, `Easing`), and added zero-allocation `EffectDiagnostic` (`12 B`).
+- **Regression, parity & performance:** Passed `93` logic (`+14` logic examples), `119` CPU, `110` GPU release lib + `6/6` explicit Vulkan offscreen suites on both Intel UHD 630 and Lavapipe (`counter` delta `1`, `gallery` `63/63 <= 2`, `arabic` `1` to `2`, `fx` `13/13 <= 2`, `4c1` `31/31 <= 3` Intel vs Lavapipe; `26/26` analytic/ordinary/HiDPI/material/foreground-blur scenes `<= 3` CPU vs GPU; `5/5` optical glass scenes use documented non-refractive CPU fallback), `8` platform service tests (incl. live Xvfb clipboard), and `60.06 s` `0/0/0` quiet-idle Xvfb runs on both `desktop-cpu` (`VmRSS 11,956 kB`, `1` thread, `0` CPU ticks) and Lavapipe `desktop-gpu` (`VmRSS 120,312 kB`, `11` threads, `0` CPU ticks). Hoisted CPU FX optimizations cut matched `640x400` release raster cost by `41%` to `48%` (`single` `23.2 -> 12.0 ms`, `arc` `18.5 -> 10.8 ms`, `soft` `21.1 -> 12.3 ms`; `components-compare` `1.05 ms`; `ordinary-light` `7.7 ms`). Stripped release binaries grew `+0.67%` to `+0.68%` on GPU (`10.25` to `10.33 MiB`) and `+1.37%` to `+1.39%` on CPU (`5.96 MiB`). Full local evidence lives in gitignored `research/reports/phase-4c1-qualification.md`.
+
+## Phase 4C.2 qualification
+
+The 2026-12-14 Linux run exercised the [updated theme, scene admission
+and optical model](architecture.md#design-system-and-progressive-customization).
+Logic passed 97 tests. CPU passed 123 plus three example tests. GPU coverage
+combines 114 tests across the facade, core, UI and renderer with six explicit
+offscreen suites per adapter. Eight service tests include an X11 clipboard
+round trip. All 14 renderer-free examples ran. No external pin changed.
+
+The 35-scene suite repeats exactly per renderer. Intel UHD 630 and Lavapipe
+differ by at most three RGB levels. CPU optical approximations are separate
+references. Both counter goldens remain byte-identical. Default styling
+intentionally changes 62 of the 63 gallery images. Review the differences
+before accepting replacement goldens. The supervised radiance windows each
+recorded zero requests, frames and presents over 60.06 seconds after settling.
+
+Technical checks passed locally. Visual acceptance is pending. The tested
+developer path includes scoped overrides and compact density. The resource
+limits held, with measurable metadata cost. The 640×400 CPU combined scene
+still took a median 114.7 ms forced raster and the first Intel capture was
+variable. Defer broader performance conclusions. See the ignored local
+`research/reports/phase-4c2-qualification.md` for the raw evidence index.
+Phase 4D has not started.
+
 ## Open Gates
 
-The GitHub Foundation Checkpoint (`v0.1.0-dev.1`) concludes internal Linux foundation work, and **Phase 4A** (targeted read-only source audit of pinned Rune at `e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0`, local report in gitignored `research/reports/phase-4a-rune-fx-audit.md`) is complete. **Phase 4B** implemented ordered multipass compositing, cropped dual-filter backdrop blur, frosted/thin liquid glass, and multi-stop gradients, and **Phase 4B.1** hardened `CpuSurface::scratch` auto-trim/4x shrink hysteresis and WGSL `ramp` zero-extent guards while migrating the monolithic crate into six acyclic `#![forbid(unsafe_code)]` workspace crates (`lutara` root facade + `crates/lutara-{core,ui,render-cpu,render-gpu,platform}`) with `0` new external dependencies (`327` external `Cargo.lock` pins unchanged), `0` warnings across all `11` feature checks and `12` per-crate checks, full CPU/Intel/Lavapipe/Xvfb parity (`83` logic, `106` CPU, `100 + 4` GPU offscreen, `60.06 s` quiet idle `0/0/0`), `-18.4%` clean logic builds, `-45.4%` CPU and `-41.3%` GPU sparse renderer rebuilds, and `< 6 KiB` stripped binary size delta ([architecture overview](architecture.md#crate-boundaries)). Remaining release gates outside the current Linux test environment follow.
+The GitHub Foundation Checkpoint (`v0.1.0-dev.1`) concludes internal Linux foundation work, followed by completed **Phase 4A** (pinned Rune audit), **Phase 4B** (ordered backdrop effects), **Phase 4B.1** (6-crate workspace migration), **Phase 4C** (local accents and motion), and **Phase 4C.1** (premium visual refinement, progressive customization, HiDPI typography, procedural materials, bounded foreground blur, and CPU FX speedups) on scoped Linux profiles ([architecture overview](architecture.md#crate-boundaries)). Phase 4D requires separate approval. Remaining release gates outside the current Linux test environment follow.
 
 1. Physical Linux X11 (DRI3) and Wayland desktop presentation, DPI scale changes, minimize/restore, live IBus/Fcitx5 IME delivery, and live AT-SPI/Orca screen-reader testing ([five-target qualification handoff](platforms-and-features.md#five-target-native-qualification-handoff)).
 2. Safe Wayland native clipboard design (replacing rejected `smithay-clipboard 0.7.3`) and `NotoSansHebrew`/`NotoSansSC` license notice reconciliation.

@@ -73,34 +73,96 @@ fn backdrop(point:vec2f,size:vec2u,stride:u32)->vec4f {
     if coverage==0. {discard;}
     let original=textureLoad(snapshot,vec2u(local)-vec2u(0,v.row),0);
     let tint=unpack4x8unorm(words[b+10u]);
-    let bevel=scalar(b+13u);
+    let mode=words[b+13u];
+    let p0=scalar(b+14u);
+    let p1=scalar(b+15u);
+    let spread=f32(words[b+16u])*0.01;
+    let p3=scalar(b+17u);
+    let p4=scalar(b+18u);
+    let p5=scalar(b+19u);
     var ray=vec2f(0);
     var shine=0.;
     var attenuation=1.;
-    if bevel>0. {
-        var normal=select(vec2f(0,1),vec2f(1,0),d.x>d.y);
-        if corner>0. {normal=max(d,vec2f(0))/corner;}
-        normal*=sign(uv);
-        // Circular bevel, air to glass at an effective index of 1.46.
-        let sine=0.96*clamp(1.+dist/bevel,0.,1.);
-        let cosine=sqrt(1.-sine*sine);
-        let transmitted=sine/1.46;
-        let ct=sqrt(1.-transmitted*transmitted);
-        ray=normal*scalar(b+14u)*(sine*ct-cosine*transmitted);
-        attenuation=exp(-0.09*(1./ct-1.));
-        let fresnel=0.035+0.965*pow(1.-cosine,5.);
-        let spec=pow(max(0.,dot(normal,vec2f(-0.6,-0.8))),6.);
-        shine=clamp(sine*sine*(fresnel+0.6*spec),0.,1.);
+    if mode==1u && p0>0. {
+        // Blend the two side gradients across the medial diagonal instead of
+        // abruptly changing refraction direction inside a rounded corner.
+        let band=max(1.,min(p0*0.4,r*0.6));
+        let axis=smoothstep(-band,band,d.x-d.y);
+        var normal=normalize(vec2f(axis,1.-axis));
+        if corner>0. {
+            normal=normalize(mix(normal,max(d,vec2f(0))/corner,smoothstep(0.,band,corner)));
+        }
+        normal*=clamp(uv/max(vec2f(1.),0.12*halfsize),vec2f(-1.),vec2f(1.));
+        let u=1.-clamp(-dist/max(p0,1.),0.,1.);
+        // Rounded shoulder and shallow crown. Compute tan(i-t) without inverse trig.
+        let slope=u*u*(1.4+3.1*u);
+        let ci=inverseSqrt(1.+slope*slope);
+        let si=slope*ci;
+        let ior=max(p4,1.05);
+        let st=si/ior;
+        let ct=sqrt(max(1.-st*st,0.04));
+        let bend=clamp((si*ct-ci*st)/(ci*ct+si*st),0.,1.);
+        var mag_shift=vec2f(0);
+        if p3>1.001 {
+            mag_shift=uv*(1.-1./p3);
+            let mlen=length(mag_shift);
+            if mlen>20. {mag_shift*=20./mlen;}
+        }
+        let crown=uv/max(halfsize,vec2f(1.));
+        let raw_ray=p1*(normal*bend+crown*0.13*(1.-bend))+mag_shift;
+        let rlen=length(raw_ray);
+        let cap=min(p1+20.,64.);
+        ray=select(raw_ray,raw_ray*(cap/max(rlen,0.0001)),rlen>cap);
+        let f0=(ior-1.)/(ior+1.);
+        let reflectance=mix(f0*f0,1.,pow(1.-ci,5.));
+        let key=dot(normal,vec2f(-0.6,-0.8));
+        let glint=pow(max(key,0.),4.)+0.46*pow(max(-key,0.),6.);
+        let shoulder=1.-smoothstep(0.,0.42,abs(si-0.73));
+        let rim=1.-smoothstep(0.,1.7,-dist);
+        attenuation=exp(-0.19*(1./ct-1.))*(1.-0.14*u*(1.-glint));
+        shine=clamp((reflectance*u+glint*shoulder*0.35+rim*(0.25+0.5*glint))*p5,0.,0.84);
+    } else if mode==2u && p0>0. {
+        // Cylindrical fluted glass ribs along angle p3.
+        let ca=cos(p3);
+        let sa=sin(p3);
+        let coord=uv.x*ca-uv.y*sa;
+        // The derivative of a cosine rib vanishes at crest and groove.
+        let angle=6.2831853*(fract(coord/max(p0,2.))-0.5);
+        let relief=p5*smoothstep(2.,6.,p0);
+        let slope=sin(angle);
+        let rib_dir=vec2f(ca,-sa);
+        ray=rib_dir*(-slope*p1*relief);
+        let hl=p4*relief;
+        attenuation=1.-hl*(0.065*(1.-cos(angle))+0.11*max(slope,0.));
+        let sheen=hl*0.33*pow(max(0.,-slope),4.);
+        let rim=(1.-smoothstep(0.,1.8,-dist))*0.25*hl;
+        shine=clamp(sheen+rim,0.,0.75);
     }
     var sample=backdrop(local-ray,size,stride);
-    let spread=f32(words[b+15u])*0.01;
-    if spread>0. {
-        let second=backdrop(local-ray*(1.+spread),size,stride);
-        sample.b=min(second.b,sample.a);
+    if spread>0. && (mode==1u || mode==2u) {
+        let sr=backdrop(local-ray*(1.-spread),size,stride);
+        let sb=backdrop(local-ray*(1.+spread),size,stride);
+        sample=vec4f(min(sr.r,sample.a),sample.g,min(sb.b,sample.a),sample.a);
     }
     let luma=dot(sample.rgb,vec3f(0.2126,0.7152,0.0722));
     let chroma=mix(vec3f(luma),sample.rgb,f32(words[b+11u])*0.01);
     let color=clamp((chroma-sample.a*0.5)*(f32(words[b+12u])*0.01)+sample.a*0.5,vec3f(0),vec3f(sample.a));
     let tinted=mix(vec4f(color*attenuation,sample.a),vec4f(tint.rgb,1.),tint.a);
     return mix(original,mix(tinted,vec4f(1.),shine),coverage);
+}
+
+@fragment fn fg_blur(v:Vertex)->@location(0) vec4f {
+    let b=v.base;
+    let local=v.pos.xy-vec2f(pair(b));
+    let size=pair(b+2u);
+    let stride=words[b+4u];
+    let uv=v.pos.xy-bitcast<vec2f>(pair(b+5u));
+    let halfsize=bitcast<vec2f>(pair(b+7u));
+    let r=min(scalar(b+9u),min(halfsize.x,halfsize.y));
+    let d=abs(uv)-halfsize+r;
+    let dist=length(max(d,vec2f(0)))+min(0.,max(d.x,d.y))-r;
+    let coverage=clamp(0.5-dist,0.,1.);
+    if coverage==0. {discard;}
+    let sample=backdrop(local,size,stride);
+    return sample*coverage;
 }

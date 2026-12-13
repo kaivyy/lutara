@@ -108,6 +108,14 @@ pub(crate) trait SceneExt {
         color: crate::Color,
         coverage: Arc<[u8]>,
     );
+    fn scaled_mask(
+        &mut self,
+        bounds: crate::Rect,
+        clip: crate::Rect,
+        scale: f32,
+        color: crate::Color,
+        coverage: Arc<[u8]>,
+    );
 }
 
 #[cfg(feature = "text")]
@@ -120,5 +128,16 @@ impl SceneExt for crate::Scene {
         coverage: Arc<[u8]>,
     ) {
         scene_mask(self, bounds, clip, color, coverage);
+    }
+
+    fn scaled_mask(
+        &mut self,
+        bounds: crate::Rect,
+        clip: crate::Rect,
+        scale: f32,
+        color: crate::Color,
+        coverage: Arc<[u8]>,
+    ) {
+        scene_scaled_mask(self, bounds, clip, scale, color, coverage);
     }
 }

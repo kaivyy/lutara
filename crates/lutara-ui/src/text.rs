@@ -27,6 +27,8 @@ struct Masks {
     scaler: SwashCache,
     entries: HashMap<CacheKey, Option<Mask>>,
     bytes: usize,
+    rasterizations: u64,
+    evictions: u64,
 }
 
 /// Shared shaping and grayscale rasterization for explicitly loaded fonts.
@@ -35,8 +37,10 @@ pub struct TextEngine {
     fonts: FontSystem,
     family: String,
     buffer: Buffer,
+    scale: f32,
     masks: Masks,
     pub(crate) checkmark: Option<Arc<[u8]>>,
+    pub(crate) chevron: Option<Arc<[u8]>>,
 }
 
 enum LineKind {
@@ -47,6 +51,31 @@ enum LineKind {
 }
 
 impl TextEngine {
+    /// Set the physical glyph rasterization scale (clamped to `0.5..=4.0`).
+    /// Logical layout, wrapping, and caret geometry remain invariant at scale 1.0.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = if scale.is_finite() && scale > 0.0 {
+            scale.clamp(0.5, 4.0)
+        } else {
+            1.0
+        };
+    }
+
+    /// Current physical glyph rasterization scale.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Current glyph mask cache usage: `(entries, payload_bytes, rasterizations, evictions)`.
+    pub fn mask_stats(&self) -> (usize, usize, u64, u64) {
+        (
+            self.masks.entries.len(),
+            self.masks.bytes,
+            self.masks.rasterizations,
+            self.masks.evictions,
+        )
+    }
+
     pub(crate) fn mask_usage(&self) -> (usize, usize) {
         (self.masks.entries.len(), self.masks.bytes)
     }
@@ -248,8 +277,17 @@ impl TextEngine {
                     );
                 }
             }
-            self.masks
-                .draw(&mut self.fonts, scene, &line, left, top, style, clip, false)?;
+            self.masks.draw(
+                &mut self.fonts,
+                scene,
+                &line,
+                left,
+                top,
+                self.scale,
+                style,
+                clip,
+                false,
+            )?;
         }
         Ok(())
     }
@@ -303,11 +341,15 @@ impl TextEngine {
             fonts: FontSystem::new_with_locale_and_db("en-US".into(), db),
             family: family.into(),
             buffer: Buffer::new_empty(Metrics::new(16.0, 24.0)),
+            scale: 1.0,
             checkmark: None,
+            chevron: None,
             masks: Masks {
                 scaler: SwashCache::new(),
                 entries: HashMap::new(),
                 bytes: 0,
+                rasterizations: 0,
+                evictions: 0,
             },
         })
     }
@@ -412,6 +454,7 @@ impl TextEngine {
                 &line,
                 origin,
                 content.top(),
+                self.scale,
                 style,
                 clip,
                 !matches!(kind, LineKind::Field(_)),
@@ -431,6 +474,7 @@ impl TextEngine {
 }
 
 impl Masks {
+    #[allow(clippy::too_many_arguments)]
     fn draw(
         &mut self,
         fonts: &mut FontSystem,
@@ -438,10 +482,12 @@ impl Masks {
         line: &cosmic_text::LayoutRun<'_>,
         origin: i32,
         top: i32,
+        scale: f32,
         style: TextStyle,
         clip: Rect,
         strict: bool,
     ) -> io::Result<()> {
+        let native = (scale - 1.0).abs() > f32::EPSILON;
         for glyph in line.glyphs {
             if glyph.glyph_id == 0 && strict {
                 return Err(io::Error::new(
@@ -449,7 +495,8 @@ impl Masks {
                     "font is missing a glyph",
                 ));
             }
-            let glyph = glyph.physical((origin as f32, top as f32 + line.line_y), 1.0);
+            let s = if native { scale } else { 1.0 };
+            let glyph = glyph.physical((origin as f32 * s, (top as f32 + line.line_y) * s), s);
             if let Some(mask) = self.get(fonts, glyph.cache_key)? {
                 let bounds = Rect::new(
                     glyph.x.saturating_add(mask.left),
@@ -457,7 +504,11 @@ impl Masks {
                     mask.width as i32,
                     mask.height as i32,
                 );
-                scene.mask(bounds, clip, style.color, mask.coverage);
+                if native {
+                    scene.scaled_mask(bounds, clip, scale, style.color, mask.coverage);
+                } else {
+                    scene.mask(bounds, clip, style.color, mask.coverage);
+                }
             }
         }
         Ok(())
@@ -467,6 +518,7 @@ impl Masks {
         if let Some(mask) = self.entries.get(&key) {
             return Ok(mask.clone());
         }
+        self.rasterizations += 1;
         let mask = if let Some(image) = self.scaler.get_image_uncached(fonts, key) {
             if image.content != SwashContent::Mask {
                 return Err(io::Error::new(
@@ -490,6 +542,7 @@ impl Masks {
             if self.entries.len() >= MASK_ENTRIES || self.bytes + bytes > MASK_BYTES {
                 self.entries.clear();
                 self.bytes = 0;
+                self.evictions += 1;
             }
             self.entries.insert(key, mask.clone());
             self.bytes += bytes;
@@ -749,6 +802,76 @@ mod tests {
         assert!(
             weak.upgrade().is_none(),
             "scene released the last reference"
+        );
+    }
+
+    #[test]
+    fn hidpi_scale_rasterizes_native_masks_while_keeping_layout_and_cache_bounded() {
+        let font = include_bytes!(
+            "../../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+        );
+        let mut text = TextEngine::new(font, "IBM Plex Sans").unwrap();
+        let mut ui = Ui::default();
+        ui.set_view(
+            Column::new("dpi", Rect::new(0, 0, 320, 140))
+                .label(Label::themed("head", "Lutara Typography").tone(crate::LabelTone::Heading))
+                .password_input(crate::PasswordInput::new("pw", "Secret", "hunter2")),
+        );
+        let logical_bounds: Vec<_> = ui.semantics().map(|n| n.bounds).collect();
+        let mut prev_height = 0i32;
+        let mut baseline_count = 0usize;
+        let mut baseline_left = 0i32;
+        for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+            text.set_scale(scale);
+            assert!((text.scale() - scale).abs() <= f32::EPSILON);
+            let mut scene = Scene::default();
+            text.append_ui(&mut scene, &ui).unwrap();
+            let masks: Vec<_> = scene_paint(&scene)
+                .iter()
+                .filter_map(|p| match p {
+                    Paint::Mask {
+                        bounds, scale: ms, ..
+                    } if (*ms - scale).abs() <= 1e-4 => Some(*bounds),
+                    _ => None,
+                })
+                .collect();
+            let max_h = masks
+                .iter()
+                .map(|b| b.edges()[3] - b.edges()[1])
+                .max()
+                .unwrap_or(0);
+            let min_l = masks.iter().map(|b| b.edges()[0]).min().unwrap_or(0);
+            if scale == 1.0 {
+                baseline_count = masks.len();
+                baseline_left = min_l;
+            } else {
+                assert_eq!(
+                    masks.len(),
+                    baseline_count,
+                    "glyph count must stay stable at scale {scale}"
+                );
+                let expected = (baseline_left as f32 * scale).round() as i32;
+                assert!(
+                    (min_l - expected).abs() <= 3,
+                    "glyph left {min_l} drifted from scaled {expected} at scale {scale}"
+                );
+            }
+            assert!(
+                max_h > prev_height,
+                "expected physical glyph height at scale {scale} ({max_h}) > previous ({prev_height})"
+            );
+            prev_height = max_h;
+            let (entries, bytes, rasterizations, _) = text.mask_stats();
+            assert!(entries <= MASK_ENTRIES && bytes <= MASK_BYTES && rasterizations > 0);
+        }
+        // Logical layout never shifts when raster scale changes, and secrets stay redacted.
+        let after_bounds: Vec<_> = ui.semantics().map(|n| n.bounds).collect();
+        assert_eq!(logical_bounds, after_bounds);
+        assert!(
+            ui.export_hierarchy().roots[0]
+                .children
+                .iter()
+                .all(|n| n.value.as_deref() != Some("hunter2"))
         );
     }
 }

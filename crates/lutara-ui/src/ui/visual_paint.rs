@@ -10,6 +10,7 @@ impl TextEngine {
         node: &Node,
         clip: Rect,
         visual: &Visual,
+        lift: f32,
     ) -> io::Result<()> {
         let bounds = node.bounds;
         let theme = node.leaf.theme;
@@ -18,7 +19,14 @@ impl TextEngine {
         match visual {
             Visual::Region(role) => {
                 if *role == super::Role::Toast {
-                    scene.rounded_rect(bounds, clip, theme.button_radius, colors.secondary);
+                    let r = theme.overlay_radius;
+                    scene.rounded_rect(bounds, clip, r, colors.border_subtle);
+                    scene.rounded_rect(
+                        bounds.inset(1),
+                        clip,
+                        r.saturating_sub(1),
+                        colors.surface_elevated,
+                    );
                 }
             }
             Visual::Progress(percent) => {
@@ -30,14 +38,16 @@ impl TextEngine {
                 self.append_text(scene, &node.leaf.text, style, caption, clip)?;
                 let width = bounds.right().saturating_sub(bounds.left());
                 let filled = ((i64::from(width) * i64::from(*percent) + 50) / 100) as i32;
-                let track = Rect::new(bounds.left(), bounds.bottom().saturating_sub(8), width, 8);
-                scene.rounded_rect(track, clip, 4, colors.border);
-                scene.rounded_rect(
-                    Rect::new(track.left(), track.top(), filled, 8),
-                    clip,
-                    4,
-                    colors.primary,
-                );
+                let track = Rect::new(bounds.left(), bounds.bottom().saturating_sub(7), width, 6);
+                scene.rounded_rect(track, clip, 3, colors.secondary);
+                if filled > 0 {
+                    scene.rounded_rect(
+                        Rect::new(track.left(), track.top(), filled.max(6).min(width), 6),
+                        clip,
+                        3,
+                        colors.accent,
+                    );
+                }
             }
             Visual::Skeleton(_) => {
                 scene.rounded_rect(bounds, clip, theme.button_radius, colors.secondary)
@@ -74,7 +84,14 @@ impl TextEngine {
                         scene.image(mark.left(), mark.top(), clip, image)?
                     }
                     Visual::Avatar(None) => {
-                        scene.rounded_rect(mark, clip, theme.button_radius, colors.secondary);
+                        let r = (Avatar::SIZE / 2) as u8;
+                        scene.rounded_rect(mark, clip, r, colors.border_subtle);
+                        scene.rounded_rect(
+                            mark.inset(1),
+                            clip,
+                            r.saturating_sub(1),
+                            colors.secondary,
+                        );
                         let mut line = mark;
                         line.set_top(top.saturating_add((side - style.line_height()) / 2));
                         self.append_centered(
@@ -101,65 +118,73 @@ impl TextEngine {
             Visual::Card {
                 fill,
                 elevation,
+                style: local,
                 ancestor,
                 ..
             } => {
-                let radius = theme.button_radius.saturating_mul(2);
-                if *elevation > 0
+                let radius = local.radius.unwrap_or(theme.card_radius);
+                let base_elev = local.elevation.unwrap_or(*elevation).min(32);
+                let elev = if base_elev > 0 {
+                    (f32::from(base_elev) + lift * 4.0).round().clamp(0.0, 32.0) as u8
+                } else {
+                    0
+                };
+                if elev > 0
                     && let Some(outer) = ancestor
                 {
-                    let offset = i32::from(*elevation) / 3;
+                    let offset = (i32::from(elev) / 3).max(1);
                     let shadow = crate::core::rect_from_edges(
                         bounds.left(),
                         bounds.top().saturating_add(offset),
                         bounds.right(),
                         bounds.bottom().saturating_add(offset),
                     );
-                    scene.shadow(
-                        shadow,
-                        *outer,
-                        radius,
-                        *elevation,
-                        crate::Color(0, 0, 0, 64),
-                    );
+                    let alpha = if colors.background.luminance() > 0.4 {
+                        28
+                    } else {
+                        80
+                    };
+                    scene.shadow(shadow, *outer, radius, elev, crate::Color(0, 0, 0, alpha));
                 }
                 if let Some(fill) = fill {
                     use super::visual::Fill;
                     match fill {
                         Fill::Gradient(g) => scene.gradient(bounds, clip, radius, *g),
                         Fill::Ramp(g) => scene.multi_gradient(bounds, clip, radius, g.clone()),
-                        Fill::Frosted => scene.backdrop(
-                            bounds,
-                            clip,
-                            radius,
-                            crate::BackdropBlur::new(12)
-                                .tint(colors.background.opacity(172))
-                                .saturation(115),
-                        ),
+                        Fill::Frosted => {
+                            scene.backdrop(
+                                bounds,
+                                clip,
+                                radius,
+                                crate::BackdropBlur::new(12)
+                                    .tint(colors.surface.opacity(176))
+                                    .saturation(118),
+                            );
+                        }
                         Fill::Blur(b) => scene.backdrop(bounds, clip, radius, *b),
                         Fill::Liquid(g) => scene.liquid_glass(bounds, clip, radius, *g),
+                        Fill::Fluted(g) => scene.fluted_glass(bounds, clip, radius, *g),
                     }
                     return Ok(());
                 }
-                scene.rounded_rect(bounds, clip, radius, colors.border);
-                scene.rounded_rect(
-                    bounds.inset(1),
-                    clip,
-                    radius.saturating_sub(1),
-                    colors.background,
-                );
+                let border = local.border.unwrap_or(colors.border_subtle);
+                let surface = local.fill.unwrap_or(colors.surface);
+                scene.rounded_rect(bounds, clip, radius, border);
+                scene.rounded_rect(bounds.inset(1), clip, radius.saturating_sub(1), surface);
             }
-            Visual::Badge { accent, .. } => {
-                let (fill, ink) = if *accent {
-                    (colors.primary, colors.on_primary)
+            Visual::Badge { variant, .. } => {
+                let (fill, ink, border) = crate::core::resolve_badge(*variant, theme);
+                let pill = ((bounds.bottom().saturating_sub(bounds.top())) / 2).clamp(4, 24) as u8;
+                if let Some(border) = border {
+                    scene.rounded_rect(bounds, clip, pill, border);
+                    scene.rounded_rect(bounds.inset(1), clip, pill.saturating_sub(1), fill);
                 } else {
-                    (colors.secondary, colors.foreground)
-                };
-                scene.rounded_rect(bounds, clip, theme.button_radius.min(6), fill);
+                    scene.rounded_rect(bounds, clip, pill, fill);
+                }
                 style.color = ink;
                 self.append_centered(scene, &node.leaf.text, style, bounds.inset(2), clip)?;
             }
-            Visual::Separator => scene.rect(bounds, clip, colors.border),
+            Visual::Separator => scene.rect(bounds, clip, colors.border_subtle),
         }
         Ok(())
     }

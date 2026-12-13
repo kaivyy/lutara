@@ -1,6 +1,6 @@
 //! Box reduction on the display grid followed by quadratic tent reconstruction.
 use super::{CpuSurface, PremultipliedColorU8, over};
-use lutara_core::internal::{Crop, Optics, backdrop_parts};
+use lutara_core::internal::{BackdropOptics, Crop, backdrop_parts};
 use lutara_core::{BackdropBlur, Color, Rect};
 
 type Pixel = [u8; 4];
@@ -20,18 +20,19 @@ impl CpuSurface {
         area: Rect,
         radius: u8,
         blur: BackdropBlur,
-        liquid: Option<Optics>,
+        optics: Option<BackdropOptics>,
+        scale: f32,
     ) {
         let w = self.pixels.width();
         let h = self.pixels.height();
         let (blur_radius, blur_tint, blur_sat, blur_contrast) = backdrop_parts(blur);
-        let step = if liquid.is_some() {
-            blur_radius.max(5)
-        } else {
-            blur_radius
+        let raw_step = match optics {
+            Some(BackdropOptics::Liquid(_)) => blur_radius.max(5),
+            Some(BackdropOptics::Fluted(_)) => blur_radius.max(2),
+            None => blur_radius,
         };
-        let crop =
-            Crop::new(area, [w, h], u32::from(step), 0).expect("CPU surface fits reduced grid");
+        let step = ((f32::from(raw_step) * scale).round() as u32).min(32);
+        let crop = Crop::new(area, [w, h], step, 0).expect("CPU surface fits reduced grid");
         if step != 0 {
             let count = (crop.grid[0] * crop.grid[1]) as usize;
             if self.scratch.len() < count || self.scratch.len() > count.saturating_mul(4) {
@@ -45,11 +46,16 @@ impl CpuSurface {
         let hx = (br as f32 - bl as f32) * 0.5;
         let hy = (bb as f32 - bt as f32) * 0.5;
         let r = f32::from(radius).min(hx).min(hy);
+        let rib_axis = if let Some(BackdropOptics::Fluted(f)) = optics {
+            f32::from(f.angle_deg).to_radians().sin_cos()
+        } else {
+            (0., 1.)
+        };
         let pixels = self.pixels.pixels_mut();
         for y in at..ab {
+            let v = y as f32 + 0.5 - bt as f32 - hy;
             for x in al..ar {
                 let u = x as f32 + 0.5 - bl as f32 - hx;
-                let v = y as f32 + 0.5 - bt as f32 - hy;
                 let dx = u.abs() - hx + r;
                 let dy = v.abs() - hy + r;
                 let corner = dx.max(0.).hypot(dy.max(0.));
@@ -79,25 +85,59 @@ impl CpuSurface {
                     blur_tint,
                     255,
                 );
-                if let Some(glass) = liquid {
-                    let normal = if corner > 0. {
-                        (
-                            dx.max(0.) * u.signum() / corner,
-                            dy.max(0.) * v.signum() / corner,
-                        )
-                    } else if dx > dy {
-                        (u.signum(), 0.)
-                    } else {
-                        (0., v.signum())
-                    };
-                    let edge = (1. + distance / glass.bevel as f32).clamp(0., 1.);
-                    let shine = (-0.6 * normal.0 - 0.8 * normal.1).max(0.).powi(6);
-                    let intensity = edge.powi(4) * (0.18 + 0.55 * shine);
-                    ink = over(
-                        ink,
-                        Color(255, 255, 255, (255. * intensity).round() as u8),
-                        255,
-                    );
+                match optics {
+                    Some(BackdropOptics::Liquid(glass)) => {
+                        let normal = if corner > 0. {
+                            (
+                                dx.max(0.) * u.signum() / corner,
+                                dy.max(0.) * v.signum() / corner,
+                            )
+                        } else if dx > dy {
+                            (u.signum(), 0.)
+                        } else {
+                            (0., v.signum())
+                        };
+                        let bevel_px = (f32::from(glass.bevel) * scale).max(1.0);
+                        let edge = (1.0 + distance / bevel_px).clamp(0.0, 1.0);
+                        let dir1 = (-0.55 * normal.0 - 0.83 * normal.1).max(0.0);
+                        let dir2 = (0.55 * normal.0 + 0.83 * normal.1).max(0.0);
+                        let spec = dir1.powi(4) * 0.55 + dir2.powi(3) * 0.18;
+                        let hairline = (1.0 - ((-distance) / (1.8 * scale)).clamp(0.0, 1.0))
+                            * (0.24 + 0.36 * dir1);
+                        let intensity = ((edge.powi(3) * (0.16 + spec) + hairline * 0.5)
+                            * (f32::from(glass.rim_light) * 0.01))
+                            .clamp(0.0, 0.82);
+                        ink = over(
+                            ink,
+                            Color(255, 255, 255, (255. * intensity).round() as u8),
+                            255,
+                        );
+                    }
+                    Some(BackdropOptics::Fluted(fluted)) => {
+                        let (sa, ca) = rib_axis;
+                        let coord = u * ca - v * sa;
+                        let rib_px = (f32::from(fluted.rib) * scale).max(2.0);
+                        let phase = (coord / rib_px).rem_euclid(1.) * std::f32::consts::TAU
+                            - std::f32::consts::PI;
+                        let (slope, crest) = phase.sin_cos();
+                        let k = ((rib_px - 2.) * 0.25).clamp(0., 1.);
+                        let hl = f32::from(fluted.highlight)
+                            * f32::from(fluted.depth)
+                            * 0.0001
+                            * k
+                            * k
+                            * (3. - 2. * k);
+                        let groove = hl * (0.065 * (1. - crest) + 0.11 * slope.max(0.));
+                        let sheen = hl * 0.33 * (-slope).max(0.).powi(4);
+                        if groove > 0.004 {
+                            ink = over(ink, Color(0, 0, 0, (255. * groove).round() as u8), 255);
+                        }
+                        if sheen > 0.004 {
+                            ink =
+                                over(ink, Color(255, 255, 255, (255. * sheen).round() as u8), 255);
+                        }
+                    }
+                    None => {}
                 }
                 // Interpolate premultiplied results once. Source-over here would double alpha.
                 let next = [ink.red(), ink.green(), ink.blue(), ink.alpha()];
@@ -110,7 +150,7 @@ impl CpuSurface {
     }
 }
 
-fn reduce(data: &[u8], width: u32, c: Crop, out: &mut [Pixel]) {
+pub(super) fn reduce(data: &[u8], width: u32, c: Crop, out: &mut [Pixel]) {
     let [w, h] = c.size;
     for (j, y) in (0..h).step_by(c.step as usize).enumerate() {
         for (i, x) in (0..w).step_by(c.step as usize).enumerate() {
@@ -131,7 +171,7 @@ fn reduce(data: &[u8], width: u32, c: Crop, out: &mut [Pixel]) {
     }
 }
 
-fn reconstruct(data: &[Pixel], c: Crop, x: u32, y: u32) -> [f32; 4] {
+pub(super) fn reconstruct(data: &[Pixel], c: Crop, x: u32, y: u32) -> [f32; 4] {
     let axis = |p: u32, limit: u32| {
         let i = p / c.step;
         let t = ((p % c.step) as f32 + 0.5) / c.step as f32;

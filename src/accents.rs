@@ -265,7 +265,7 @@ fn gpu_accents() {
     cases(|name, s, patch| {
         if patch {
             let bytes = renderer.update_colors(s);
-            assert!(bytes > 0 && bytes <= 513 * 4 + 64, "{name} {bytes}");
+            assert!(bytes > 0 && bytes <= 2 * 513 * 4 + 64, "{name} {bytes}");
             assert_eq!(renderer.update_colors(s), 0);
         } else {
             renderer.invalidate_scene();

@@ -66,6 +66,7 @@ With the verified offline cache active (or online crates.io fetch if on a clean 
 cargo fmt --all -- --check
 cargo test --locked -p lutara-core -p lutara-ui -p lutara --no-default-features --lib
 cargo run --locked -p lutara --no-default-features --example text_input
+cargo run --locked -p lutara --no-default-features --example customize
 cargo run --locked -p lutara --no-default-features --example collection
 cargo run --locked -p lutara --no-default-features --example semantics
 cargo run --locked -p lutara --no-default-features --example overlays
@@ -93,4 +94,67 @@ cargo run --locked --offline -j 1 --release --example radiance --features deskto
 cargo run --locked --offline -j 1 --release --example radiance --features desktop-cpu -- --trace
 ```
 
-Start with `Card::new("Soundscape", content).accent(Electric::border())`. Add `.animate(2.4)` to the border only while active. The [complete view](../examples/shared/radiance.rs) also demonstrates a local pointer light, a spring and a seeded background. Keep a margin around the card for the halo. [Parameters and limits](architecture.md#defaults-and-limits)
+Start with `Card::new("Soundscape", content).accent(Electric::charged())`. Add `.animate(2.4)` to the border only while active. The [complete view](../examples/shared/radiance.rs) also demonstrates a local pointer light, a spring and a seeded background. Keep a margin around the card for the halo. [Parameters and limits](architecture.md#defaults-and-limits)
+
+## Customize themes, components, and materials
+
+Lutara supports progressive customization without writing CSS or shader code. See [examples/customize.rs](../examples/customize.rs) for a complete runnable 3-level example:
+
+```rust
+use lutara::{
+    Badge, BadgeVariant, Button, ButtonSize, ButtonStyle, ButtonVariant, Card, CardStyle, Color,
+    Column, Electric, FlutedGlass, Label, LabelTone, LiquidGlass, Material, Rect, Row, Theme,
+};
+
+let brand = Theme::dark()
+    .accent(Color::rgb(56, 189, 248))
+    .radii(10, 16, 14);
+
+let view = Column::new("studio", Rect::new(0, 0, 640, 400))
+    .theme(brand)
+    .spacing(16, 12)
+    .label(Label::themed("title", "Studio Controls").tone(LabelTone::Subheading))
+    .row(
+        Row::new("actions")
+            .button(Button::themed("save", "Save").size(ButtonSize::Large))
+            .button(
+                Button::themed("pill", "Custom")
+                    .variant(ButtonVariant::Outline)
+                    .style(ButtonStyle::new().radius(16).padding(18, 8)),
+            )
+            .badge(Badge::new("ok", "Ready").variant(BadgeVariant::Success)),
+    )
+    .card(
+        Card::new("Glass", Column::nested("g").label(Label::themed("l", "Optics")))
+            .liquid_glass(LiquidGlass::frosted())
+            .accent(Electric::calm())
+            .style(CardStyle::new().radius(18).padding(16)),
+    )
+    .card(
+        Card::new("Metal", Column::nested("m").label(Label::themed("ml", "Chrome")))
+            .accent(Material::chrome()),
+    );
+```
+
+For HiDPI headless rendering, set the physical scale on `TextEngine::set_scale(scale)` before appending the UI and render with `CpuSurface::render_scaled(&scene, scale)` (desktop `SoftPresenter` and `SceneRenderer` forward the window's scale factor automatically). Inspect skipped or over-budget effects on demand through `ui.effect_diagnostics()` or `scene.effect_diagnostics()`.
+
+## Styling a workspace
+
+Use the default theme first. For a smaller control panel, set the density
+once on its parent. [The complete example](../examples/customize.rs) runs
+with `cargo run --locked --offline --no-default-features --example customize`.
+
+```rust
+use lutara::{Button, Color, Column, Rect, Theme, Ui};
+
+let mut ui = Ui::default();
+ui.set_view(Column::new("panel", Rect::new(0, 0, 320, 120))
+    .theme(Theme::light().compact())
+    .button(Button::themed("save", "Save").state_fills(
+        Color::rgb(13, 99, 91), Color::rgb(9, 78, 72))));
+```
+
+For a different brand, customize the parent palette before overriding
+individual controls. Give text on glass a contrasting tint and inspect
+the brightest expected backdrop. Use a plain panel where the backdrop
+is unknown. See [composition and limits](architecture.md#defaults-and-limits).

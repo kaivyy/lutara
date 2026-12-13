@@ -74,6 +74,26 @@ impl Color {
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self(r, g, b, 255)
     }
+
+    /// Relative WCAG 2.x luminance for the sRGB channels in `0.0..=1.0`.
+    pub fn luminance(self) -> f32 {
+        let lin = |c: u8| {
+            let s = f32::from(c) / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(self.0) + 0.7152 * lin(self.1) + 0.0722 * lin(self.2)
+    }
+
+    /// WCAG 2.x contrast ratio in `1.0..=21.0` between two opaque colors.
+    pub fn contrast_ratio(self, other: Self) -> f32 {
+        let (a, b) = (self.luminance(), other.luminance());
+        let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
+        (hi + 0.05) / (lo + 0.05)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,12 +104,44 @@ pub enum Gradient {
     Radial(Color, Color),
 }
 
+/// Category of bounded framework effect limit encountered during scene or UI assembly.
+/// Contains no user text or sensitive values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectLimit {
+    CardAccentLayers,
+    SceneAccents,
+    SceneImages,
+    ForegroundBlurNesting,
+    ForegroundBlurBudget,
+    BackdropBudget,
+    AccentInvalid,
+}
+
+/// Deterministic handling applied when an effect hits a resource or validity limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectOutcome {
+    Rejected,
+    Omitted,
+    Fallback,
+}
+
+/// Lightweight, allocation-free-by-default diagnostic record for bounded effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectDiagnostic {
+    pub limit: EffectLimit,
+    pub outcome: EffectOutcome,
+    pub requested: u32,
+    pub capacity: u32,
+}
+
 pub enum Effect {
     Accent(Box<crate::accent::Field>),
     Gradient(Gradient),
     Shadow(u8),
     Ramp(crate::MultiGradient),
-    Backdrop(crate::BackdropBlur, Option<crate::fx::Optics>),
+    Backdrop(crate::BackdropBlur, Option<crate::fx::BackdropOptics>),
+    LayerBegin(u8),
+    LayerEnd,
 }
 
 pub enum Paint {
@@ -115,6 +167,7 @@ pub enum Paint {
     Mask {
         bounds: Rect,
         clip: Rect,
+        scale: f32,
         color: Color,
         coverage: std::sync::Arc<[u8]>,
     },
@@ -126,10 +179,88 @@ pub struct Scene {
     pub(crate) accents: u8,
     pub(crate) motion: Vec<(usize, usize, Option<u8>)>,
     image_bytes: usize,
+    blur_layer_open: bool,
+    diagnostics: Option<Vec<EffectDiagnostic>>,
     pub(crate) paint: Vec<Paint>,
 }
 
 impl Scene {
+    /// Maximum number of local analytic accents admitted per scene.
+    pub const MAX_ACCENTS: usize = 64;
+
+    /// Number of local accents currently emitted in this scene.
+    pub fn accent_count(&self) -> usize {
+        usize::from(self.accents)
+    }
+
+    /// Remaining local accent capacity in this scene.
+    pub fn remaining_accents(&self) -> usize {
+        Self::MAX_ACCENTS.saturating_sub(usize::from(self.accents))
+    }
+
+    /// Demand-driven bounded diagnostics for rejected, omitted, or fallback effects.
+    /// Empty (with zero heap allocation) when all effects fit within limits.
+    pub fn effect_diagnostics(&self) -> &[EffectDiagnostic] {
+        self.diagnostics.as_deref().unwrap_or(&[])
+    }
+
+    pub(crate) fn record_diagnostic(&mut self, diagnostic: EffectDiagnostic) {
+        let log = self.diagnostics.get_or_insert_with(Vec::new);
+        if log.len() < 32 {
+            log.push(diagnostic);
+        }
+    }
+
+    /// Begin an isolated foreground blur layer around subsequent commands until
+    /// [`Self::end_foreground_blur`]. Nested layers are rejected deterministically.
+    pub fn begin_foreground_blur(
+        &mut self,
+        bounds: Rect,
+        clip: Rect,
+        radius: u8,
+        blur: u8,
+    ) -> bool {
+        let blur = blur.min(32);
+        if blur == 0 {
+            return false;
+        }
+        if self.blur_layer_open {
+            self.record_diagnostic(EffectDiagnostic {
+                limit: EffectLimit::ForegroundBlurNesting,
+                outcome: EffectOutcome::Fallback,
+                requested: 2,
+                capacity: 1,
+            });
+            return false;
+        }
+        let Some(visible) = bounds.intersect(clip) else {
+            return false;
+        };
+        self.blur_layer_open = true;
+        self.paint.push(Paint::Effect {
+            bounds,
+            visible,
+            radius,
+            color: Color(0, 0, 0, 0),
+            effect: Effect::LayerBegin(blur),
+        });
+        true
+    }
+
+    /// Close the active foreground blur layer opened by [`Self::begin_foreground_blur`].
+    pub fn end_foreground_blur(&mut self) {
+        if !self.blur_layer_open {
+            return;
+        }
+        self.blur_layer_open = false;
+        self.paint.push(Paint::Effect {
+            bounds: Rect::new(0, 0, 0, 0),
+            visible: Rect::new(0, 0, 0, 0),
+            radius: 0,
+            color: Color(0, 0, 0, 0),
+            effect: Effect::LayerEnd,
+        });
+    }
     pub fn multi_gradient(
         &mut self,
         bounds: Rect,
@@ -166,7 +297,28 @@ impl Scene {
             clip,
             radius,
             glass.frost.tint,
-            Effect::Backdrop(glass.frost, Some(glass.optics)),
+            Effect::Backdrop(
+                glass.frost,
+                Some(crate::fx::BackdropOptics::Liquid(glass.optics)),
+            ),
+        );
+    }
+    pub fn fluted_glass(
+        &mut self,
+        bounds: Rect,
+        clip: Rect,
+        radius: u8,
+        glass: crate::FlutedGlass,
+    ) {
+        self.effect(
+            bounds,
+            clip,
+            radius,
+            glass.frost.tint,
+            Effect::Backdrop(
+                glass.frost,
+                Some(crate::fx::BackdropOptics::Fluted(glass.optics)),
+            ),
         );
     }
     fn effect(&mut self, bounds: Rect, clip: Rect, radius: u8, color: Color, effect: Effect) {
@@ -242,6 +394,41 @@ impl Scene {
             self.paint.push(Paint::Mask {
                 bounds,
                 clip,
+                scale: 1.0,
+                color,
+                coverage,
+            });
+        }
+    }
+
+    pub(crate) fn scaled_mask(
+        &mut self,
+        bounds: Rect,
+        clip: Rect,
+        scale: f32,
+        color: Color,
+        coverage: std::sync::Arc<[u8]>,
+    ) {
+        let s = if scale.is_finite() && scale > 0.0 {
+            scale.clamp(0.5, 4.0)
+        } else {
+            1.0
+        };
+        if (s - 1.0).abs() <= f32::EPSILON {
+            self.mask(bounds, clip, color, coverage);
+            return;
+        }
+        let phys_clip = Rect {
+            left: (clip.left as f32 * s).round() as i32,
+            top: (clip.top as f32 * s).round() as i32,
+            right: (clip.right as f32 * s).round() as i32,
+            bottom: (clip.bottom as f32 * s).round() as i32,
+        };
+        if bounds.intersect(phys_clip).is_some() {
+            self.paint.push(Paint::Mask {
+                bounds,
+                clip,
+                scale: s,
                 color,
                 coverage,
             });
@@ -263,6 +450,12 @@ impl Scene {
         if let Some(visible) = bounds.intersect(clip) {
             let bytes = self.image_bytes + image.byte_len();
             if bytes > 2 * 1024 * 1024 {
+                self.record_diagnostic(EffectDiagnostic {
+                    limit: EffectLimit::SceneImages,
+                    outcome: EffectOutcome::Rejected,
+                    requested: bytes.min(u32::MAX as usize) as u32,
+                    capacity: 2 * 1024 * 1024,
+                });
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     "scene exceeds 2 MiB image budget",

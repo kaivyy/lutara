@@ -19,6 +19,9 @@ replacements, and ECU-specific frameworks are outside Lutara's scope.
 
 Beautiful by default. Simple by design. Native by nature.
 
+Customization must stay approachable. Keep the ordinary path lightweight,
+the advanced path explicit and the cost of each choice measurable.
+
 ## Permanent product principles
 
 Apply these acceptance criteria in each phase where the milestone can supply
@@ -185,8 +188,28 @@ Phase 4C qualified [local accents and motion](docs/architecture.md#local-accents
 Keep the core parameter record backend-neutral, the card pose in the existing
 UI clock and the fragment pipeline local to the GPU renderer. Preserve exact
 repeat captures, fractional DPI checks, no extra pass for analytic paint and
-no deadline for static work. Phase 4D requires separate approval. Full Phase 1–3 cross-platform closure remains gated.
+no deadline for static work. **Phase 4C.1** refined the WCAG AA light/dark design
+system, default component styling, progressive customization (`Theme`, `Palette`,
+`ButtonStyle`, `CardStyle`, `BadgeVariant`, `examples/customize.rs`), native HiDPI
+glyph rasterization (`100%`–`200%`), C1 superellipse `LiquidGlass`, `FlutedGlass`,
+multi-strand/forked `Electric` (removing comb-halo artifacts), cyclic `Glow::aura`,
+OKLab 2–6 point `Mesh` + TPDF grain, analytic `Material` presets (`LiquidMetal`,
+`Iridescent`, `Plastic`), bounded `foreground_blur` (reusing the `16 MiB` GPU pool
+and `4 MiB` CPU scratch), generalized spring control motion, and zero-allocation
+effect admission diagnostics (`EffectDiagnostic`) across `93` logic (`+14` logic
+examples), `119` CPU, `110 + 6` Intel UHD 630, `110 + 6` Lavapipe (`31/31` 4C.1
+frames `<= 3` RGB GPU parity, byte-identical Phase 2A goldens), `8` platform
+service tests, and `60.06 s` `0/0/0` Xvfb quiet runs with `0` new external crates
+(`327` `Cargo.lock` pins preserved) and `0` warnings. Phase 4D requires separate
+approval. Full Phase 1–3 cross-platform closure remains gated.
 [Platform readiness and open gates](docs/platforms-and-features.md)
+
+Phase 4C.2 is authorized before 4D. Keep [style precedence and effect
+admission](docs/architecture.md#design-system-and-progressive-customization)
+explicit. Preserve matching originals, document intentional visual deltas,
+and inspect native pixels. Treat the visual review, technical checks, runtime
+cost and developer experience as separate gates. User visual acceptance
+remains pending. Do not infer permission to start 4D.
 
 ## Anti-bloat rules
 

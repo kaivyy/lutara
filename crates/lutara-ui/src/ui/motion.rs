@@ -1,6 +1,6 @@
 //! Controlled elapsed time. No clock, timers or background work in the UI core.
 use super::{
-    ElementId, Label, Ui,
+    ElementId, Label, Spring, Ui,
     components::{Appearance, ButtonAppearance},
     layout::{Layout, Node},
     visual::Visual,
@@ -10,7 +10,7 @@ use crate::core::RectExt;
 use crate::core::TextStyleExt;
 #[cfg(feature = "text")]
 use crate::core::{scene_motion, scene_paint_mut};
-use crate::{Color, core::Interaction};
+use crate::{Color, EffectDiagnostic, core::Interaction};
 use std::time::Duration;
 
 pub struct Spinner {
@@ -30,47 +30,173 @@ impl Spinner {
     }
 }
 
+/// Interpolation curve for finite UI transitions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Easing {
+    #[default]
+    Linear,
+    EaseOut,
+    EaseInOut,
+}
+
+impl Easing {
+    fn eval(self, t: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => t,
+            Self::EaseOut => {
+                let u = 1.0 - t;
+                1.0 - u * u * u
+            }
+            Self::EaseInOut => t * t * (3.0 - 2.0 * t),
+        }
+    }
+}
+
 const STEP: u64 = 80;
-const FADE: u64 = 120;
-#[derive(Default)]
+const DEFAULT_FADE: u64 = 120;
+
 pub(super) struct Motion {
     pub(super) transitions: bool,
+    pub(super) transition_ms: u64,
+    pub(super) easing: Easing,
+    pub(super) control_spring: Spring,
     pub(super) reduced: bool,
     pub(super) cards: Vec<usize>,
     pub(super) lit: bool,
+    pub(super) accent_budget: u8,
     spinning: bool,
     phase: u64,
     fades: Vec<Fade>,
+    scalars: Vec<ScalarSpring>,
+    overlay_fades: Vec<OverlayFade>,
     pub(super) tooltip_ms: u16,
     pub(super) tooltip: Option<(ElementId, u64)>,
     pub(super) only_motion: bool,
+    pub(super) diagnostics: Option<Vec<EffectDiagnostic>>,
 }
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            transitions: false,
+            transition_ms: DEFAULT_FADE,
+            easing: Easing::EaseOut,
+            control_spring: Spring::new(520.0, 0.82),
+            reduced: false,
+            cards: Vec::new(),
+            lit: false,
+            accent_budget: crate::Scene::MAX_ACCENTS as u8,
+            spinning: false,
+            phase: 0,
+            fades: Vec::new(),
+            scalars: Vec::new(),
+            overlay_fades: Vec::new(),
+            tooltip_ms: 0,
+            tooltip: None,
+            only_motion: false,
+            diagnostics: None,
+        }
+    }
+}
+
 struct Fade {
     id: ElementId,
     from: Color,
     to: Color,
     elapsed: u64,
+    duration: u64,
+    easing: Easing,
 }
 impl Fade {
     fn color(&self) -> Color {
-        self.from.mix(self.to, (self.elapsed * 255 / FADE) as u8)
+        let frac = self
+            .easing
+            .eval(self.elapsed as f32 / self.duration.max(1) as f32);
+        let amt = (frac * 255.0) as u8;
+        self.from.mix(self.to, amt)
+    }
+}
+
+struct ScalarSpring {
+    id: ElementId,
+    value: f64,
+    target: f64,
+    velocity: f64,
+}
+
+struct OverlayFade {
+    owner: ElementId,
+    elapsed: u64,
+    duration: u64,
+    easing: Easing,
+}
+impl OverlayFade {
+    fn alpha(&self) -> f32 {
+        self.easing
+            .eval(self.elapsed as f32 / self.duration.max(1) as f32)
     }
 }
 
 fn fill(node: &Node, state: Interaction) -> Option<Color> {
-    let Appearance::Button(ButtonAppearance::Themed { variant, style }, _) = node.leaf.appearance
+    let Appearance::Button(
+        ButtonAppearance::Themed {
+            variant,
+            style,
+            states,
+            ..
+        },
+        selected,
+    ) = node.leaf.appearance
     else {
         return None;
     };
     let theme = node.leaf.theme;
+    if !node.leaf.disabled
+        && let Some([hover, press]) = states
+    {
+        if state.pressed {
+            return Some(press);
+        }
+        if state.hovered {
+            return Some(hover);
+        }
+    }
+    let mut style = style;
+    if selected && node.leaf.id.role == super::Role::NavigationItem {
+        style.fill.get_or_insert(theme.colors.selected_surface());
+    }
     let base = style
         .resolve(theme, variant, node.leaf.disabled, state)
         .fill;
-    Some(if state.focused && !node.leaf.disabled {
-        base.mix(theme.colors.focus, 18)
+    // Transparent ghost buttons need an opaque inside when the ring is painted.
+    Some(if state.focused && base.3 == 0 && !node.leaf.disabled {
+        theme.colors.surface
     } else {
         base
     })
+}
+
+fn control_scalar(node: &Node, hovered: bool, pressed: bool) -> Option<f64> {
+    match &node.leaf.appearance {
+        Appearance::Checkbox { checked: on, .. } | Appearance::Switch { on, .. } => {
+            Some(if *on { 1.0 } else { 0.0 })
+        }
+        Appearance::Slider { state, .. } => {
+            let span = (i64::from(state.max) - i64::from(state.min)).max(1) as f64;
+            Some((i64::from(state.value) - i64::from(state.min)) as f64 / span)
+        }
+        Appearance::Visual(Visual::Card {
+            elevation, style, ..
+        }) if style.elevation.unwrap_or(*elevation) > 0 => Some(if pressed {
+            0.5
+        } else if hovered {
+            1.0
+        } else {
+            0.0
+        }),
+        _ => None,
+    }
 }
 
 impl Ui {
@@ -79,6 +205,27 @@ impl Ui {
         self.motion.tooltip_ms = milliseconds;
         self.motion.tooltip = None;
     }
+
+    /// Configure finite transition duration in milliseconds (clamped to `40..=600`).
+    pub fn set_transition_duration(&mut self, milliseconds: u16) {
+        self.motion.transition_ms = u64::from(milliseconds.clamp(40, 600));
+    }
+
+    /// Configure interpolation curve for finite transitions.
+    pub fn set_transition_easing(&mut self, easing: Easing) {
+        self.motion.easing = easing;
+    }
+
+    /// Configure the analytic spring used for control glides (Switch, Slider, Card elevation).
+    pub fn set_control_spring(&mut self, spring: Spring) {
+        self.motion.control_spring = spring;
+    }
+
+    /// Demand-driven bounded diagnostics for UI-level effect limits (zero allocation when empty).
+    pub fn effect_diagnostics(&self) -> &[EffectDiagnostic] {
+        self.motion.diagnostics.as_deref().unwrap_or(&[])
+    }
+
     pub(super) fn motion_state(&self) -> [Option<ElementId>; 4] {
         [
             self.hover,
@@ -88,16 +235,24 @@ impl Ui {
         ]
     }
     pub(super) fn cancel_transitions(&mut self) {
-        if !self.motion.fades.is_empty() {
+        if !self.motion.fades.is_empty()
+            || !self.motion.scalars.is_empty()
+            || !self.motion.overlay_fades.is_empty()
+        {
             self.motion.fades.clear();
+            self.motion.scalars.clear();
+            self.motion.overlay_fades.clear();
             self.invalidate();
         }
     }
-    /// Opt in to short themed button transitions. Focus outlines remain immediate.
+    /// Opt in to smooth themed control transitions (buttons, switches, sliders, cards, overlays).
+    /// Focus outlines remain immediate.
     pub fn set_transitions(&mut self, enabled: bool) {
         if self.motion.transitions != enabled {
             self.motion.transitions = enabled;
             self.motion.fades.clear();
+            self.motion.scalars.clear();
+            self.motion.overlay_fades.clear();
             self.invalidate();
         }
     }
@@ -106,6 +261,8 @@ impl Ui {
             self.motion.reduced = reduced;
             self.point_accents();
             self.motion.fades.clear();
+            self.motion.scalars.clear();
+            self.motion.overlay_fades.clear();
             self.motion.phase = 0;
             self.invalidate();
         }
@@ -114,9 +271,21 @@ impl Ui {
     pub fn next_frame(&self) -> Option<Duration> {
         let m = &self.motion;
         let spin = (m.spinning && !m.reduced).then_some(STEP - m.phase % STEP);
-        let fade = m.fades.iter().map(|f| (FADE - f.elapsed).min(16)).min();
+        let fade = m
+            .fades
+            .iter()
+            .map(|f| f.duration.saturating_sub(f.elapsed).min(16))
+            .min();
+        let scalar = (!m.scalars.is_empty() && !m.reduced).then_some(16);
+        let overlay = m
+            .overlay_fades
+            .iter()
+            .map(|f| f.duration.saturating_sub(f.elapsed).min(16))
+            .min();
         spin.into_iter()
             .chain(fade)
+            .chain(scalar)
+            .chain(overlay)
             .chain(m.lit.then_some(16))
             .chain(m.tooltip.map(|(_, remaining)| remaining))
             .min()
@@ -130,6 +299,7 @@ impl Ui {
             return false;
         }
         let mut changed = self.motion.lit;
+        let mut repaint_geometry = false;
         if changed {
             self.step_accents(dt)
         }
@@ -137,17 +307,50 @@ impl Ui {
         if m.spinning && !m.reduced {
             let old = m.phase;
             m.phase = (old + dt % (8 * STEP)) % (8 * STEP);
-            changed = old / STEP != m.phase / STEP;
+            changed |= old / STEP != m.phase / STEP;
         }
         m.fades.retain_mut(|f| {
             let old = f.color();
-            f.elapsed = f.elapsed.saturating_add(dt).min(FADE);
+            f.elapsed = f.elapsed.saturating_add(dt).min(f.duration);
             changed |= f.color() != old;
-            f.elapsed < FADE
+            f.elapsed < f.duration
         });
-        if changed && !self.pending {
-            m.only_motion = true;
-            self.pending = true;
+        let spring = m.control_spring;
+        let dt_sec = dt as f64 / 1000.0;
+        m.scalars.retain_mut(|s| {
+            let old = s.value;
+            let (x, v) = spring.step_scalar(s.value - s.target, s.velocity, dt_sec);
+            let done = x.abs() < 0.002 && v.abs() < 0.01;
+            if done {
+                s.value = s.target;
+                s.velocity = 0.0;
+            } else {
+                s.value = s.target + x;
+                s.velocity = v;
+            }
+            if (s.value - old).abs() > 1e-4 {
+                changed = true;
+                repaint_geometry = true;
+            }
+            !done
+        });
+        m.overlay_fades.retain_mut(|f| {
+            let old = f.alpha();
+            f.elapsed = f.elapsed.saturating_add(dt).min(f.duration);
+            if (f.alpha() - old).abs() > 1e-3 {
+                changed = true;
+                repaint_geometry = true;
+            }
+            f.elapsed < f.duration
+        });
+        if changed {
+            if repaint_geometry {
+                m.only_motion = false;
+                self.pending = true;
+            } else if !self.pending {
+                m.only_motion = true;
+                self.pending = true;
+            }
         }
         if let Some((id, remaining)) = m.tooltip {
             if remaining > dt {
@@ -161,6 +364,21 @@ impl Ui {
             }
         }
         changed
+    }
+
+    // Start once, on actual entry. Reconciliation and later pointer events
+    // must not make a settled panel translucent again.
+    pub(super) fn overlay_entered(&mut self, owner: ElementId) {
+        let m = &mut self.motion;
+        if m.transitions && !m.reduced {
+            m.overlay_fades.retain(|f| f.owner != owner);
+            m.overlay_fades.push(OverlayFade {
+                owner,
+                elapsed: 0,
+                duration: m.transition_ms,
+                easing: m.easing,
+            });
+        }
     }
 
     pub(super) fn sync_motion(
@@ -193,63 +411,167 @@ impl Ui {
                 .iter()
                 .any(|n| n.leaf.id == f.id && n.visible.is_some())
         });
+        m.scalars.retain(|s| {
+            self.layout
+                .nodes
+                .iter()
+                .any(|n| n.leaf.id == s.id && n.visible.is_some())
+        });
+        m.overlay_fades
+            .retain(|f| self.open.iter().any(|o| o.owner == f.owner));
         if m.reduced || !m.transitions {
             return;
         }
+        let duration = m.transition_ms;
+        let easing = m.easing;
         for node in self.layout.nodes.iter().filter(|n| n.visible.is_some()) {
             let id = node.leaf.id;
-            let Some(to) = fill(node, self.interaction(id)) else {
-                continue;
-            };
-            let old = if let Some(layout) = previous {
-                let Some(old) = layout
-                    .nodes
-                    .iter()
-                    .find(|n| n.leaf.id == id && n.visible.is_some())
-                else {
-                    continue;
+            let state = self.interaction(id);
+            if let Some(to) = fill(node, state) {
+                let old = if let Some(layout) = previous {
+                    let Some(old) = layout
+                        .nodes
+                        .iter()
+                        .find(|n| n.leaf.id == id && n.visible.is_some())
+                    else {
+                        continue;
+                    };
+                    old
+                } else {
+                    node
                 };
-                old
-            } else {
-                node
-            };
-            let Some(from) = fill(
-                old,
-                Interaction {
-                    hovered: before[0] == Some(id),
-                    pressed: before[1] == Some(id) || before[2] == Some(id),
-                    focused: before[3] == Some(id),
-                },
-            ) else {
-                continue;
-            };
-            if from == to {
-                continue;
+                if let Some(from) = fill(
+                    old,
+                    Interaction {
+                        hovered: before[0] == Some(id),
+                        pressed: before[1] == Some(id) || before[2] == Some(id),
+                        focused: before[3] == Some(id),
+                    },
+                ) && from != to
+                    && old.leaf.theme.colors.background == node.leaf.theme.colors.background
+                {
+                    let fades = &mut self.motion.fades;
+                    let from = if let Some(i) = fades.iter().position(|f| f.id == id) {
+                        fades.swap_remove(i).color()
+                    } else {
+                        from
+                    };
+                    if from != to {
+                        fades.push(Fade {
+                            id,
+                            from,
+                            to,
+                            elapsed: 0,
+                            duration,
+                            easing,
+                        });
+                    }
+                }
             }
-            let fades = &mut self.motion.fades;
-            let from = if let Some(i) = fades.iter().position(|f| f.id == id) {
-                fades.swap_remove(i).color()
-            } else {
-                from
-            };
-            if old.leaf.theme.colors.background != node.leaf.theme.colors.background {
-                continue;
-            }
-            if from != to {
-                fades.push(Fade {
-                    id,
-                    from,
-                    to,
-                    elapsed: 0,
-                })
+            // Control scalar springs (Switch knob glide, Slider thumb glide, Card elevation lift).
+            let card_hit = self
+                .cursor
+                .is_some_and(|(x, y)| node.visible.is_some_and(|v| v.contains(x, y)));
+            let cur_hov = state.hovered || (node.leaf.id.role == super::Role::Card && card_hit);
+            let cur_prs = state.pressed
+                || (node.leaf.id.role == super::Role::Card && card_hit && self.pointer.is_some());
+            if let Some(target) = control_scalar(node, cur_hov, cur_prs) {
+                let old = previous.and_then(|l| {
+                    l.nodes
+                        .iter()
+                        .find(|n| n.leaf.id == id && n.visible.is_some())
+                });
+                let old_val = if let Some(old_node) = old {
+                    let prev_hov = before[0] == Some(id);
+                    let prev_prs = before[1] == Some(id) || before[2] == Some(id);
+                    control_scalar(old_node, prev_hov, prev_prs)
+                } else if node.leaf.id.role == super::Role::Card {
+                    Some(if before[1].is_some() { 0.5 } else { 0.0 })
+                } else {
+                    None
+                };
+                if let Some(slot) = self.motion.scalars.iter_mut().find(|s| s.id == id) {
+                    slot.target = target;
+                } else if let Some(from) = old_val
+                    && (from - target).abs() > 1e-4
+                {
+                    self.motion.scalars.push(ScalarSpring {
+                        id,
+                        value: from,
+                        target,
+                        velocity: 0.0,
+                    });
+                }
             }
         }
     }
 
     #[cfg(feature = "text")]
+    pub(super) fn toggle_progress(&self, id: ElementId, on: bool) -> f32 {
+        if !self.motion.transitions || self.motion.reduced {
+            return if on { 1.0 } else { 0.0 };
+        }
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(if on { 1.0 } else { 0.0 }, |s| {
+                s.value.clamp(0.0, 1.0) as f32
+            })
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn slider_progress(&self, id: ElementId, state: super::SliderState) -> f32 {
+        let span = (i64::from(state.max) - i64::from(state.min)).max(1) as f32;
+        let committed = (i64::from(state.value) - i64::from(state.min)) as f32 / span;
+        if !self.motion.transitions || self.motion.reduced {
+            return committed;
+        }
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(committed, |s| s.value.clamp(0.0, 1.0) as f32)
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn card_lift(&self, node: &Node) -> f32 {
+        if node.leaf.id.role != super::Role::Card || !self.motion.transitions || self.motion.reduced
+        {
+            return 0.0;
+        }
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == node.leaf.id)
+            .map_or_else(
+                || {
+                    let hit = self
+                        .cursor
+                        .is_some_and(|(x, y)| node.visible.is_some_and(|r| r.contains(x, y)));
+                    control_scalar(node, hit, hit && self.pointer.is_some()).unwrap_or_default()
+                        as f32
+                },
+                |s| s.value.clamp(0.0, 1.5) as f32,
+            )
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn overlay_alpha(&self, owner: ElementId) -> f32 {
+        if !self.motion.transitions || self.motion.reduced {
+            return 1.0;
+        }
+        self.motion
+            .overlay_fades
+            .iter()
+            .find(|f| f.owner == owner)
+            .map_or(1.0, OverlayFade::alpha)
+    }
+
+    #[cfg(feature = "text")]
     pub(super) fn button_fill(&self, node: &Node, base: Color) -> Color {
         if !self.motion.transitions {
-            return base;
+            return fill(node, self.interaction(node.leaf.id)).unwrap_or(base);
         }
         self.motion
             .fades
@@ -325,6 +647,69 @@ pub(super) fn spinner_bounds(node: &Node) -> crate::Rect {
 mod tests {
     use super::*;
     use crate::*;
+    #[test]
+    fn state_overrides_precede_variant_but_never_enable_a_disabled_button() {
+        let mut ui = Ui::default();
+        let hover = Color::rgb(20, 80, 100);
+        let press = Color::rgb(10, 15, 25);
+        for disabled in [false, true] {
+            ui.set_view(
+                Column::new("base", Rect::new(0, 0, 320, 80))
+                    .theme(Theme::dark().compact())
+                    .button(
+                        Button::themed("play", "Play")
+                            .state_fills(hover, press)
+                            .variant(ButtonVariant::Outline)
+                            .disabled(disabled),
+                    ),
+            );
+            let n = &ui.layout.nodes[0];
+            for pressed in [false, true] {
+                let state = Interaction {
+                    hovered: true,
+                    pressed,
+                    focused: false,
+                };
+                assert_eq!(
+                    fill(n, state) == Some(if pressed { press } else { hover }),
+                    !disabled
+                );
+            }
+        }
+    }
+    #[test]
+    fn settled_overlay_does_not_restart_on_pointer_motion() {
+        let mut ui = Ui::default();
+        ui.set_transitions(true);
+        ui.set_view(
+            Column::new("page", Rect::new(0, 0, 320, 210))
+                .overlay(Overlay::dropdown("menu", "Open").option(MenuItem::new(1, "Track"))),
+        );
+        let owner = ui.layout.nodes[0].leaf.id;
+        ui.show(owner, None, None);
+        assert_eq!(ui.motion.overlay_fades.len(), 1);
+        ui.advance_motion(Duration::from_secs(1));
+        ui.dispatch(Input::PointerMove { x: 300, y: 200 });
+        assert!(ui.motion.overlay_fades.is_empty());
+        assert_eq!(ui.next_frame(), None);
+    }
+    #[test]
+    fn checkbox_motion_retargets_without_changing_the_committed_semantics() {
+        let mut ui = Ui::default();
+        ui.set_transitions(true);
+        let toggle = |on| {
+            Column::new("p", Rect::new(0, 0, 240, 120)).checkbox(Checkbox::new("k", "Keep", on))
+        };
+        ui.set_view(toggle(false));
+        ui.set_view(toggle(true));
+        assert!(ui.advance_motion(Duration::from_millis(40)));
+        let speed = ui.motion.scalars[0].velocity;
+        assert!(speed > 0.);
+        ui.set_view(toggle(false));
+        assert_eq!(ui.motion.scalars[0].velocity, speed);
+        ui.advance_motion(Duration::from_secs(2));
+        assert_eq!(ui.next_frame(), None);
+    }
     #[test]
     fn tooltip_deadline_cancels_without_periodic_redraw() {
         let mut ui = Ui::default();
@@ -453,5 +838,44 @@ mod tests {
             assert!(!ui.advance_motion(Duration::from_secs(1)));
             assert!(!ui.take_redraw());
         }
+    }
+
+    #[test]
+    fn generalized_switch_slider_and_overlay_motion_retarget_and_settle() {
+        let mut ui = Ui::default();
+        ui.set_transitions(true);
+        ui.set_transition_easing(Easing::EaseOut);
+        let mk = |on, val| {
+            Column::new("root", Rect::new(0, 0, 320, 220))
+                .switch(Switch::new("dark", "Dark mode", on))
+                .slider(Slider::new("vol", "Volume", val, 0..=100, 10))
+                .overlay(Overlay::dropdown("menu", "Menu").option(MenuItem::new(1, "One")))
+        };
+        ui.set_view(mk(false, 20));
+        assert_eq!(ui.next_frame(), None);
+
+        // Toggle switch + step slider -> spawns velocity-preserving springs.
+        ui.set_view(mk(true, 80));
+        assert!(ui.next_frame().is_some());
+        assert!(ui.advance_motion(Duration::from_millis(32)));
+        let mid_vel = ui.motion.scalars[0].velocity;
+        assert!(mid_vel > 0.0);
+
+        // Interrupt mid-flight back to OFF -> velocity is preserved, no discontinuity.
+        ui.set_view(mk(false, 80));
+        assert_eq!(ui.motion.scalars[0].velocity, mid_vel);
+        assert_eq!(ui.motion.scalars[0].target, 0.0);
+
+        // Settles cleanly back to zero idle deadlines.
+        for _ in 0..40 {
+            ui.advance_motion(Duration::from_millis(50));
+        }
+        assert_eq!(ui.next_frame(), None);
+
+        // Reduced motion clears active springs immediately.
+        ui.set_view(mk(true, 40));
+        assert!(ui.next_frame().is_some());
+        ui.set_reduced_motion(true);
+        assert_eq!(ui.next_frame(), None);
     }
 }

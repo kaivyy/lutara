@@ -11,7 +11,7 @@ Thank you for your interest in Lutara by KaivyLabs. Before sending changes, read
 5. **Preserve anti-bloat and event-driven invariants:** No speculative abstractions, duplicate layout solvers, background polling, idle GPU wakeups, or cleartext secret exposure (`PasswordInput`).
 6. **Respect reference provenance:** Reference checkouts studied locally during research (`Slint`, `Makepad`, `wxDragon`, `Rune`, `GPUI`) must never be copied into Lutara; implement features independently.
 
-For local accents follow the [ownership map](docs/architecture.md#local-accents-and-motion). Use controlled time, verify idle and reduced motion, and compare repeated CPU and both Vulkan captures. Inspect peak errors at fractional DPI separately from averages. Keep optical glass and its CPU fallback in distinct comparison groups.
+For local accents, procedural materials, and HiDPI typography follow the [ownership map](docs/architecture.md#local-accents-and-motion). Use controlled time, verify WCAG AA default theme contrast, idle sleep, and reduced motion, and compare repeated CPU and both Vulkan captures across `100%` to `200%` scale. Inspect peak errors at fractional DPI separately from averages. Keep optical glass (`LiquidGlass`, `FlutedGlass`) and their non-refractive CPU fallbacks in distinct comparison groups. Keep `foreground_blur` strictly inside the existing `16 MiB` GPU pool and `4 MiB` CPU scratch limits.
 
 ## Branching and Commit Conventions
 

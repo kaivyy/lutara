@@ -2,27 +2,29 @@
 #![forbid(unsafe_code)]
 
 mod accent;
-pub use accent::{Accent, Electric, Glow, Light, Mesh, Ripple};
+pub use accent::{Accent, Electric, Glow, Light, Material, Mesh, Ripple};
 mod fx;
 mod image;
 mod scene;
 mod style;
 
-pub use fx::{BackdropBlur, LiquidGlass, MultiGradient, Ramp};
+pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, MultiGradient, Ramp};
 pub use image::RgbaImage;
-pub use scene::{Color, Gradient, Rect, Scene};
+pub use scene::{Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, Rect, Scene};
 pub use style::{
-    ButtonStyle, ButtonVariant, LabelTone, Palette, Spacing, TextStyle, Theme, Typography,
+    BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, LabelTone, Palette, Spacing,
+    TextStyle, Theme, Typography,
 };
 
 #[doc(hidden)]
 pub mod internal {
     pub use crate::accent::{
-        Field, Kind as FieldKind, emit as emit_accent, follows as follows_pointer,
-        reaches as accent_reaches, running as accent_running, valid as valid_accent,
+        FLAG_COOL_COLOR, FLAG_MATERIAL_BORDER, FLAG_THIRD_COLOR, Field, Kind as FieldKind,
+        emit as emit_accent, follows as follows_pointer, reaches as accent_reaches,
+        running as accent_running, valid as valid_accent,
     };
-    pub use crate::fx::Optics;
     pub use crate::fx::crop::Crop;
+    pub use crate::fx::{BackdropOptics, FlutedOptics, Optics};
     pub use crate::scene::{Effect, Paint};
     pub use crate::style::{ButtonPaint, Interaction, interaction_fill};
 
@@ -106,6 +108,17 @@ pub mod internal {
         scene.mask(bounds, clip, color, coverage);
     }
 
+    pub fn scene_scaled_mask(
+        scene: &mut crate::Scene,
+        bounds: crate::Rect,
+        clip: crate::Rect,
+        scale: f32,
+        color: crate::Color,
+        coverage: std::sync::Arc<[u8]>,
+    ) {
+        scene.scaled_mask(bounds, clip, scale, color, coverage);
+    }
+
     pub fn resolve_button(
         style: crate::ButtonStyle,
         theme: crate::Theme,
@@ -114,5 +127,16 @@ pub mod internal {
         state: Interaction,
     ) -> ButtonPaint {
         style.resolve(theme, variant, disabled, state)
+    }
+
+    pub fn button_padding(size: crate::ButtonSize, spacing: crate::Spacing) -> (u8, u8) {
+        size.padding(spacing)
+    }
+
+    pub fn resolve_badge(
+        variant: crate::BadgeVariant,
+        theme: crate::Theme,
+    ) -> (crate::Color, crate::Color, Option<crate::Color>) {
+        variant.resolve(theme)
     }
 }

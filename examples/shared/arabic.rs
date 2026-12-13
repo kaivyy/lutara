@@ -27,6 +27,10 @@ pub fn text_engine() -> io::Result<(TextEngine, usize)> {
 }
 
 pub fn build(theme: Theme, height: i32, title: &str, notes: &str) -> Column {
+    // Preserve the original 32 px heading so the 460 px clipping probe and
+    // the fitted 500 px view keep testing the same geometry across themes.
+    let mut theme = theme;
+    theme.typography.heading = 32;
     Column::new("arabic", Rect::new(0, 0, WIDTH as i32, height))
         .theme(theme)
         .spacing(20, 12)

@@ -47,6 +47,8 @@ struct CardPaint {
     label: String,
     fill: Option<super::visual::Fill>,
     elevation: u8,
+    foreground_blur: u8,
+    style: crate::CardStyle,
     accents: Option<Box<super::accents::Accents>>,
 }
 impl Group {
@@ -74,6 +76,8 @@ impl Group {
             label: card.label,
             fill: card.fill,
             elevation: card.elevation,
+            foreground_blur: card.foreground_blur,
+            style: card.style,
             accents: card.accents,
         });
         group
@@ -828,8 +832,17 @@ impl Mount<'_> {
                 theme.spacing.gap.into()
             }
         });
-        let padding = if group.card.is_some() && group.gap.is_none() {
-            2 * i32::from(theme.spacing.gap)
+        let padding = if let Some(card) = &group.card {
+            if let Some(p) = card.style.padding {
+                i32::from(p)
+            } else if group.gap.is_none() {
+                theme
+                    .spacing
+                    .card_padding
+                    .map_or(2 * i32::from(theme.spacing.gap), i32::from)
+            } else {
+                group.padding
+            }
         } else {
             group.padding
         };
@@ -936,6 +949,8 @@ impl Mount<'_> {
             label,
             fill,
             elevation,
+            foreground_blur,
+            style,
             accents,
         }) = group.card
         {
@@ -946,6 +961,8 @@ impl Mount<'_> {
                         accents,
                         fill,
                         elevation,
+                        foreground_blur,
+                        style,
                         ancestor: None,
                     },
                 ),

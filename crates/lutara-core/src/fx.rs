@@ -20,23 +20,25 @@ impl BackdropBlur {
             contrast: 100,
         }
     }
-    pub fn tint(mut self, tint: Color) -> Self {
+    pub const fn tint(mut self, tint: Color) -> Self {
         self.tint = tint;
         self
     }
     /// Percent, from grayscale to double saturation.
-    pub fn saturation(mut self, percent: u8) -> Self {
-        self.saturation = percent.min(200);
+    pub const fn saturation(mut self, percent: u8) -> Self {
+        self.saturation = if percent > 200 { 200 } else { percent };
         self
     }
     /// Percent, around mid-gray. 100 preserves the input.
-    pub fn contrast(mut self, percent: u8) -> Self {
-        self.contrast = percent.min(200);
+    pub const fn contrast(mut self, percent: u8) -> Self {
+        self.contrast = if percent > 200 { 200 } else { percent };
         self
     }
 }
 
-/// A thin optical surface. CPU uses frost and edge lighting without refraction.
+/// A thin optical surface with smooth superellipse bevel refraction, optional
+/// subtle magnification, symmetric RGB dispersion, and directional Fresnel rim lighting.
+/// CPU renders the frosted backdrop and rim lighting without optical refraction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LiquidGlass {
     pub(crate) frost: BackdropBlur,
@@ -48,7 +50,35 @@ pub struct Optics {
     pub bevel: u8,
     pub displacement: u8,
     pub dispersion: u8,
+    pub magnification: u8,
+    pub ior: u8,
+    pub rim_light: u8,
 }
+
+/// Ribbed cylindrical optical glass sharing the bounded backdrop compositor.
+/// CPU renders a frosted ribbed highlight fallback without backdrop refraction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlutedGlass {
+    pub(crate) frost: BackdropBlur,
+    pub(crate) optics: FlutedOptics,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlutedOptics {
+    pub rib: u8,
+    pub depth: u8,
+    pub angle_deg: i16,
+    pub refraction: u8,
+    pub dispersion: u8,
+    pub highlight: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackdropOptics {
+    Liquid(Optics),
+    Fluted(FlutedOptics),
+}
+
 impl Default for LiquidGlass {
     fn default() -> Self {
         Self {
@@ -57,17 +87,81 @@ impl Default for LiquidGlass {
                 bevel: 16,
                 displacement: 10,
                 dispersion: 0,
+                magnification: 100,
+                ior: 148,
+                rim_light: 100,
             },
         }
     }
 }
+
 impl LiquidGlass {
+    /// Crisp clear glass with smooth bevel refraction, subtle magnification, and delicate chromatic fringe.
+    pub const fn clear() -> Self {
+        Self {
+            frost: BackdropBlur::new(0)
+                .tint(Color(242, 248, 255, 22))
+                .saturation(106),
+            optics: Optics {
+                bevel: 24,
+                displacement: 18,
+                dispersion: 4,
+                magnification: 104,
+                ior: 150,
+                rim_light: 95,
+            },
+        }
+    }
+
+    /// Refined architectural frosted glass tuned for readable foreground controls.
+    pub const fn frosted() -> Self {
+        Self {
+            frost: BackdropBlur::new(10)
+                .tint(Color(244, 248, 255, 68))
+                .saturation(118)
+                .contrast(96),
+            optics: Optics {
+                bevel: 14,
+                displacement: 8,
+                dispersion: 5,
+                magnification: 102,
+                ior: 146,
+                rim_light: 80,
+            },
+        }
+    }
+
+    /// Deep curved optical lens preset for focused highlight cards.
+    pub const fn lens() -> Self {
+        Self {
+            frost: BackdropBlur::new(0)
+                .tint(Color(246, 250, 255, 18))
+                .saturation(108),
+            optics: Optics {
+                bevel: 26,
+                displacement: 18,
+                dispersion: 14,
+                magnification: 108,
+                ior: 154,
+                rim_light: 110,
+            },
+        }
+    }
+
     pub fn frost(mut self, radius: u8) -> Self {
         self.frost.radius = radius.min(32);
         self
     }
     pub fn tint(mut self, tint: Color) -> Self {
         self.frost.tint = tint;
+        self
+    }
+    pub fn saturation(mut self, percent: u8) -> Self {
+        self.frost.saturation = percent.min(200);
+        self
+    }
+    pub fn contrast(mut self, percent: u8) -> Self {
+        self.frost.contrast = percent.min(200);
         self
     }
     /// Width of the curved edge, clamped to 1..=48 logical pixels.
@@ -80,9 +174,141 @@ impl LiquidGlass {
         self.optics.displacement = pixels.min(24);
         self
     }
-    /// Separation of red and blue as a percentage of displacement, up to 20.
+    /// Symmetric red/blue separation as a percentage of displacement, up to 20.
     pub fn dispersion(mut self, percent: u8) -> Self {
         self.optics.dispersion = percent.min(20);
+        self
+    }
+    /// Subtle optical magnification in percent (`100..=125`). 100 disables magnification.
+    pub fn magnification(mut self, percent: u8) -> Self {
+        self.optics.magnification = percent.clamp(100, 125);
+        self
+    }
+    /// Effective index of refraction in hundredths (`110..=200`, e.g. `150` = 1.50).
+    pub fn ior(mut self, hundredths: u8) -> Self {
+        self.optics.ior = hundredths.clamp(110, 200);
+        self
+    }
+    /// Intensity of directional Fresnel and rim specular highlights in percent (`0..=150`).
+    pub fn rim_light(mut self, percent: u8) -> Self {
+        self.optics.rim_light = percent.min(150);
+        self
+    }
+}
+
+impl Default for FlutedGlass {
+    fn default() -> Self {
+        Self::reeded()
+    }
+}
+
+impl FlutedGlass {
+    /// Classic vertical architectural reeded glass.
+    pub const fn reeded() -> Self {
+        Self {
+            frost: BackdropBlur::new(3)
+                .tint(Color(236, 244, 255, 26))
+                .saturation(108),
+            optics: FlutedOptics {
+                depth: 100,
+                rib: 14,
+                angle_deg: 0,
+                refraction: 68,
+                dispersion: 8,
+                highlight: 65,
+            },
+        }
+    }
+
+    /// Fine high-frequency ribbed glass.
+    pub const fn fine() -> Self {
+        Self {
+            frost: BackdropBlur::new(2)
+                .tint(Color(240, 246, 255, 22))
+                .saturation(105),
+            optics: FlutedOptics {
+                depth: 100,
+                rib: 8,
+                angle_deg: 0,
+                refraction: 58,
+                dispersion: 6,
+                highlight: 55,
+            },
+        }
+    }
+
+    /// Soft privacy-diffusing frosted fluted glass.
+    pub const fn frosted() -> Self {
+        Self {
+            frost: BackdropBlur::new(9)
+                .tint(Color(244, 248, 255, 54))
+                .saturation(114),
+            optics: FlutedOptics {
+                depth: 100,
+                rib: 16,
+                angle_deg: 0,
+                refraction: 55,
+                dispersion: 5,
+                highlight: 50,
+            },
+        }
+    }
+
+    /// Broad architectural fluted ribs.
+    pub const fn wide() -> Self {
+        Self {
+            frost: BackdropBlur::new(3)
+                .tint(Color(238, 244, 255, 24))
+                .saturation(108),
+            optics: FlutedOptics {
+                depth: 100,
+                rib: 26,
+                angle_deg: 0,
+                refraction: 75,
+                dispersion: 10,
+                highlight: 72,
+            },
+        }
+    }
+
+    /// Relief in percent. Zero leaves tint and frost without directional ribs.
+    pub fn depth(mut self, percent: u8) -> Self {
+        self.optics.depth = percent.min(100);
+        self
+    }
+
+    /// Rib spacing in logical pixels (`4..=48`).
+    pub fn rib(mut self, width: u8) -> Self {
+        self.optics.rib = width.clamp(4, 48);
+        self
+    }
+    /// Rib orientation in degrees (`-90..=90`; `0` is vertical ribs).
+    pub fn angle(mut self, degrees: i16) -> Self {
+        self.optics.angle_deg = degrees.clamp(-90, 90);
+        self
+    }
+    /// Rib optical refraction strength in percent (`0..=100`).
+    pub fn refraction(mut self, percent: u8) -> Self {
+        self.optics.refraction = percent.min(100);
+        self
+    }
+    /// Backdrop frost radius in logical pixels (`0..=32`).
+    pub fn frost(mut self, radius: u8) -> Self {
+        self.frost.radius = radius.min(32);
+        self
+    }
+    /// Symmetric chromatic spread in percent (`0..=20`).
+    pub fn dispersion(mut self, percent: u8) -> Self {
+        self.optics.dispersion = percent.min(20);
+        self
+    }
+    /// Grazing rib highlight and groove contrast in percent (`0..=100`).
+    pub fn highlight(mut self, percent: u8) -> Self {
+        self.optics.highlight = percent.min(100);
+        self
+    }
+    pub fn tint(mut self, tint: Color) -> Self {
+        self.frost.tint = tint;
         self
     }
 }
@@ -176,14 +402,29 @@ mod tests {
             BackdropBlur::new(255).saturation(255).contrast(255).radius,
             32
         );
-        assert_eq!(
-            LiquidGlass::default()
-                .bevel(0)
-                .refraction(255)
-                .dispersion(255)
-                .optics
-                .displacement,
-            24
-        );
+        let lg = LiquidGlass::default()
+            .bevel(0)
+            .refraction(255)
+            .dispersion(255)
+            .magnification(255)
+            .ior(255)
+            .rim_light(255);
+        assert_eq!(lg.optics.bevel, 1);
+        assert_eq!(lg.optics.displacement, 24);
+        assert_eq!(lg.optics.dispersion, 20);
+        assert_eq!(lg.optics.magnification, 125);
+        assert_eq!(lg.optics.ior, 200);
+        assert_eq!(lg.optics.rim_light, 150);
+        let fg = FlutedGlass::reeded()
+            .rib(1)
+            .angle(180)
+            .refraction(255)
+            .dispersion(255)
+            .highlight(255);
+        assert_eq!(fg.optics.rib, 4);
+        assert_eq!(fg.optics.angle_deg, 90);
+        assert_eq!(fg.optics.refraction, 100);
+        assert_eq!(fg.optics.dispersion, 20);
+        assert_eq!(fg.optics.highlight, 100);
     }
 }

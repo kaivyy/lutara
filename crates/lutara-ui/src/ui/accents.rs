@@ -40,6 +40,10 @@ impl Spring {
         };
         self
     }
+    pub(super) fn step_scalar(self, x: f64, v: f64, t: f64) -> (f64, f64) {
+        self.step(x, v, t)
+    }
+
     // Propagate displacement around the *current* target and its derivative
     // exactly over dt. Retargeting therefore preserves both state variables.
     fn step(self, x: f64, v: f64, t: f64) -> (f64, f64) {
@@ -94,15 +98,21 @@ pub(super) struct Accents {
     pose: Pose,
     admitted: usize,
     visible: u8,
+    overflow: u8,
+    invalid: u8,
 }
 impl Card {
     /// Layer up to four local accents after the fill and before children.
     /// Only the first 64 visible accents per scene are painted.
     pub fn accent(mut self, layer: impl Into<Accent>) -> Self {
-        let layers = &mut self.accents.get_or_insert_with(Default::default).layers;
+        let slot = self.accents.get_or_insert_with(Default::default);
         let a = layer.into();
-        if layers.len() < 4 && valid_accent(&a) {
-            layers.push(a);
+        if !valid_accent(&a) {
+            slot.invalid = slot.invalid.saturating_add(1);
+        } else if slot.layers.len() < 4 {
+            slot.layers.push(a);
+        } else {
+            slot.overflow = slot.overflow.saturating_add(1);
         }
         self
     }
@@ -161,9 +171,32 @@ fn decorated(node: &Node) -> Option<&Accents> {
     }
 }
 impl Ui {
+    /// Reserve the local effect slots available after manual painting.
+    /// Pass `scene.remaining_accents()` before appending this UI, and update
+    /// it when the manual prefix changes. The default is a full scene.
+    pub fn set_accent_budget(&mut self, remaining: usize) {
+        let slots = remaining.min(crate::Scene::MAX_ACCENTS) as u8;
+        if slots != self.motion.accent_budget {
+            self.motion.accent_budget = slots;
+            self.bind_accents(None);
+            self.invalidate();
+        }
+    }
+
     pub(super) fn bind_accents(&mut self, previous: Option<&Layout>) {
-        let mut left = 64;
+        use crate::{EffectDiagnostic, EffectLimit, EffectOutcome};
+        let capacity = self.motion.accent_budget;
+        let mut left = usize::from(capacity);
         self.motion.cards.clear();
+        if let Some(log) = &mut self.motion.diagnostics {
+            log.clear();
+        }
+        let mut record = |diag: EffectDiagnostic| {
+            let log = self.motion.diagnostics.get_or_insert_with(Vec::new);
+            if log.len() < 32 {
+                log.push(diag);
+            }
+        };
         for (i, node) in self.layout.nodes.iter_mut().enumerate() {
             let Appearance::Visual(Visual::Card {
                 accents: Some(a), ..
@@ -171,20 +204,56 @@ impl Ui {
             else {
                 continue;
             };
-            a.admitted = if node.visible.is_some() && !node.leaf.disabled {
-                left.min(a.layers.len())
-            } else {
-                0
+            if a.invalid > 0 {
+                record(EffectDiagnostic {
+                    limit: EffectLimit::AccentInvalid,
+                    outcome: EffectOutcome::Rejected,
+                    requested: u32::from(a.invalid),
+                    capacity: 4,
+                });
+            }
+            if a.overflow > 0 {
+                record(EffectDiagnostic {
+                    limit: EffectLimit::CardAccentLayers,
+                    outcome: EffectOutcome::Omitted,
+                    requested: 4 + u32::from(a.overflow),
+                    capacity: 4,
+                });
+            }
+            let Some(visible_rect) = node.visible else {
+                a.admitted = 0;
+                a.visible = 0;
+                continue;
             };
-            left -= a.admitted;
-            if a.admitted == 0 {
+            if node.leaf.disabled {
+                a.admitted = 0;
+                a.visible = 0;
                 continue;
             }
+            // Cull offscreen/clipped layers BEFORE consuming from the 64-slot scene budget.
             a.visible = 0;
-            for (idx, x) in a.layers[..a.admitted].iter().enumerate() {
-                if accent_reaches(x, node.bounds, node.visible.unwrap()) {
-                    a.visible |= 1 << idx;
+            let mut admitted_count = 0usize;
+            let mut omitted_for_budget = 0u32;
+            for (idx, x) in a.layers.iter().enumerate() {
+                if !accent_reaches(x, node.bounds, visible_rect) {
+                    continue;
                 }
+                if left > 0 {
+                    a.visible |= 1 << idx;
+                    admitted_count = idx + 1;
+                    left -= 1;
+                } else {
+                    omitted_for_budget += 1;
+                }
+            }
+            a.admitted = admitted_count;
+            if omitted_for_budget > 0 {
+                record(EffectDiagnostic {
+                    limit: EffectLimit::SceneAccents,
+                    outcome: EffectOutcome::Omitted,
+                    requested: u32::from(capacity) + omitted_for_budget,
+                    capacity: u32::from(capacity),
+                });
             }
             if a.visible == 0 {
                 continue;
@@ -295,6 +364,7 @@ impl Ui {
         let node = &self.layout.nodes[index];
         let Appearance::Visual(Visual::Card {
             accents: Some(a),
+            style: local,
             ancestor: Some(outer),
             ..
         }) = &node.leaf.appearance
@@ -302,12 +372,16 @@ impl Ui {
             return;
         };
         let theme = node.leaf.theme;
+        let radius = local.radius.unwrap_or(theme.card_radius);
         for (i, layer) in a.layers[..a.admitted].iter().enumerate() {
+            if a.visible & (1 << i) == 0 {
+                continue;
+            }
             if emit_accent(
                 scene,
                 node.bounds,
                 *outer,
-                theme.button_radius.saturating_mul(2),
+                radius,
                 layer,
                 theme.colors.primary,
             ) {
@@ -474,5 +548,81 @@ mod tests {
         ui.advance_motion(Duration::from_secs(4));
         assert_eq!(pose(&ui).gain, 1.);
         assert!(ui.next_frame().is_none());
+    }
+
+    #[test]
+    fn admission_culls_offscreen_cards_and_reports_bounded_diagnostics() {
+        use crate::{EffectLimit, EffectOutcome, Scene};
+        let mut ui = Ui::default();
+        // 1) Over 4 accents on one card records CardAccentLayers diagnostic cleanly.
+        let mut crowded = Card::new("C", Column::nested("c").height(40));
+        for _ in 0..6 {
+            crowded = crowded.accent(Glow::soft());
+        }
+        ui.set_view(Column::new("root", Rect::new(0, 0, 200, 100)).card(crowded));
+        assert!(ui.effect_diagnostics().iter().any(|d| {
+            d.limit == EffectLimit::CardAccentLayers
+                && d.outcome == EffectOutcome::Omitted
+                && d.capacity == 4
+        }));
+
+        // 2) Offscreen/clipped cards must not steal budget from visible cards.
+        let mut col = Column::new("many", Rect::new(0, 0, 200, 60)).spacing(0, 0);
+        // First 64 cards live inside a zero-height clipped group -> 0 slots consumed!
+        let mut hidden = Column::nested("hidden").height(0).spacing(0, 0);
+        for k in 0..64u64 {
+            hidden = hidden.card(
+                Card::new("H", Column::nested("h").keyed(k).height(20)).accent(Electric::border()),
+            );
+        }
+        col = col.column(hidden).card(
+            Card::new("Visible", Column::nested("vis").height(40)).accent(Electric::border()),
+        );
+        ui.set_view(col);
+        assert!(ui.effect_diagnostics().is_empty());
+        let vis_node = ui
+            .layout
+            .nodes
+            .iter()
+            .find(|n| n.leaf.text == "Visible")
+            .unwrap();
+        assert_eq!(decorated(vis_node).unwrap().admitted, 1);
+
+        // 3) 16, 32, 64 visible cards fit cleanly; 68 visible cards record SceneAccents overflow.
+        for count in [16usize, 32, 64, 68] {
+            let mut root = Column::new("grid", Rect::new(0, 0, 400, 2000)).spacing(0, 0);
+            for k in 0..count as u64 {
+                root = root.card(
+                    Card::new("Tile", Column::nested("tile").keyed(k).height(16))
+                        .accent(Glow::soft()),
+                );
+            }
+            ui.set_view(root);
+            let overflowed = ui
+                .effect_diagnostics()
+                .iter()
+                .any(|d| d.limit == EffectLimit::SceneAccents);
+            assert_eq!(overflowed, count > Scene::MAX_ACCENTS);
+        }
+
+        // 4) Manual Scene::accent shares the exact 64-slot budget and reports overflow.
+        let mut scene = Scene::default();
+        let b = Rect::new(0, 0, 40, 40);
+        for _ in 0..64 {
+            assert!(scene.accent(b, b, 6, Glow::soft()));
+        }
+        assert_eq!(scene.remaining_accents(), 0);
+        ui.set_view(view(Electric::charged().animate(1.), false));
+        assert!(ui.next_frame().is_some());
+        ui.set_accent_budget(scene.remaining_accents());
+        assert_eq!(ui.next_frame(), None);
+        assert_eq!(ui.effect_diagnostics()[0].capacity, 0);
+        ui.set_accent_budget(1);
+        assert!(ui.effect_diagnostics().is_empty());
+        assert!(ui.next_frame().is_some());
+        assert!(!scene.accent(b, b, 6, Glow::soft()));
+        assert!(scene.effect_diagnostics().iter().any(|d| {
+            d.limit == EffectLimit::SceneAccents && d.outcome == EffectOutcome::Omitted
+        }));
     }
 }

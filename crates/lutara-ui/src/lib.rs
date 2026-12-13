@@ -7,15 +7,17 @@ mod text;
 pub(crate) mod ui;
 
 pub use lutara_core::{
-    BackdropBlur, ButtonStyle, ButtonVariant, Color, Gradient, LabelTone, LiquidGlass,
-    MultiGradient, Palette, Ramp, Rect, RgbaImage, Scene, Spacing, TextStyle, Theme, Typography,
+    BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Color,
+    EffectDiagnostic, EffectLimit, EffectOutcome, FlutedGlass, Gradient, LabelTone, LiquidGlass,
+    Material, MultiGradient, Palette, Ramp, Rect, RgbaImage, Scene, Spacing, TextStyle, Theme,
+    Typography,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
 pub use ui::{
     Accordion, Action, Align, Avatar, Badge, Button, Card, Checkbox, CollectionItem,
-    CollectionNavigation, CollectionStep, Column, EditableText, ElementId, Icon, IconKind, Image,
-    Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
+    CollectionNavigation, CollectionStep, Column, Easing, EditableText, ElementId, Icon, IconKind,
+    Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar,
     RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState,
     SemanticNode, SemanticTree, SemanticTreeNode, Separator, Skeleton, Slider, SliderState,

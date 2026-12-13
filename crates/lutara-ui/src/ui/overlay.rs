@@ -253,6 +253,7 @@ impl Ui {
         let Some(stack_idx) = self.mount_overlay(owner, anchor, 0) else {
             return;
         };
+        self.overlay_entered(owner);
         self.advance_semantic_revision();
         if owner.role != Role::Tooltip {
             let focus = self.default_overlay_focus(stack_idx, preferred_option);
@@ -356,7 +357,14 @@ impl Ui {
         let view_w = view.right().saturating_sub(view.left());
         let view_h = view.bottom().saturating_sub(view.top());
         let has_rich = spec.content.is_some();
-        let min_w = if has_rich { 260 } else { 210 };
+        let dialog = owner.role == Role::Dialog;
+        let min_w = if dialog {
+            360
+        } else if has_rich {
+            260
+        } else {
+            210
+        };
         let w = (a.right() - a.left()).max(min_w).min(view_w);
 
         // Lazily resolve rich content using the shared private Taffy solver only when open.
@@ -389,13 +397,28 @@ impl Ui {
 
         let body_rows = usize::from(spec.body.is_some());
         let item_rows = spec.items.len();
-        let rows_h = step.saturating_mul((body_rows + item_rows) as i32);
+        // Preserve source and focus order. Pair short actions only when both fit.
+        let paired = dialog
+            && item_rows == 2
+            && w >= 320
+            && spec.items.iter().all(|item| {
+                Self::estimate_measure(&item.text, n.leaf.text_style, None).0 <= (w - 56) / 2
+            });
+        let rows_h = step.saturating_mul((body_rows + if paired { 1 } else { item_rows }) as i32);
         let rich_pad = if rich_layout.is_some() && rich_h > 0 {
             rich_h.saturating_add(8)
         } else {
             0
         };
-        let full_h = rows_h.saturating_add(rich_pad).saturating_add(10);
+        let pad = if dialog && view_h >= rows_h.saturating_add(rich_pad).saturating_add(48) {
+            16
+        } else {
+            5
+        };
+        let gap = if pad == 16 { 16 } else { 0 };
+        let full_h = rows_h
+            .saturating_add(rich_pad)
+            .saturating_add(2 * pad + gap);
         let (ax, below) = anchor.unwrap_or((a.left(), a.bottom().saturating_add(4)));
         let above = anchor.map_or(a.top().saturating_sub(4), |(_, py)| py);
         let space_below = view.bottom().saturating_sub(below).max(0);
@@ -453,7 +476,7 @@ impl Ui {
 
         let first = self.layout.nodes.len();
         let first_group = self.layout.groups.len();
-        let mut cursor_y = y + 5;
+        let mut cursor_y = y + pad;
 
         // 1. Optional description/prompt header line.
         if let Some(body) = body_text {
@@ -466,7 +489,24 @@ impl Ui {
             };
             leaf.disabled = true;
             leaf.appearance = Appearance::Entry(false);
-            let bounds = Rect::new(x + 5, cursor_y, w - 10, step);
+            if dialog
+                && pad == 16
+                && Self::estimate_measure(
+                    &leaf.text,
+                    crate::TextStyle::new(
+                        owner_theme.typography.subheading,
+                        owner_theme.colors.foreground,
+                    ),
+                    None,
+                )
+                .0 <= w - 2 * pad - 12
+            {
+                leaf.text_style.size = owner_theme
+                    .typography
+                    .subheading
+                    .min(owner_theme.typography.body.saturating_add(4));
+            }
+            let bounds = Rect::new(x + pad, cursor_y, w - 2 * pad, step + gap / 2);
             self.layout.nodes.push(Node {
                 leaf,
                 bounds,
@@ -474,7 +514,7 @@ impl Ui {
                 group: owner_group,
                 column: None,
             });
-            cursor_y += step;
+            cursor_y += step + gap;
         }
 
         // 2. Optional lazily resolved rich content (rebased into self.layout).
@@ -523,7 +563,7 @@ impl Ui {
 
         // 3. Menu / dialog option entries (with scroll shift for oversized menus).
         let items_first = self.layout.nodes.len();
-        let entry_w = (w - 10 - scroll_gutter).max(12);
+        let entry_w = (w - 2 * pad - scroll_gutter).max(12);
         for (i, (key, label, disabled)) in items.into_iter().enumerate() {
             let mut leaf =
                 Leaf::Label(Label::themed(owner.key, label)).resolve(owner.scope, owner_theme);
@@ -534,7 +574,12 @@ impl Ui {
             };
             leaf.disabled = disabled;
             leaf.appearance = Appearance::Entry(Some(key) == selected_key);
-            let bounds = Rect::new(x + 5, cursor_y + i as i32 * step - scroll, entry_w, step);
+            let bounds = if paired {
+                let width = (entry_w - 8) / 2;
+                Rect::new(x + pad + i as i32 * (width + 8), cursor_y, width, step)
+            } else {
+                Rect::new(x + pad, cursor_y + i as i32 * step - scroll, entry_w, step)
+            };
             self.layout.nodes.push(Node {
                 leaf,
                 bounds,

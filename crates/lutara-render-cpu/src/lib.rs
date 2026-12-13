@@ -5,10 +5,13 @@ mod glass;
 use std::io::{self, Write};
 
 use lutara_core::internal::{
-    Effect, Paint as Command, gradient_kind, gradient_sample, image_pixels, scene_paint,
+    Crop, Effect, Paint as Command, gradient_kind, gradient_sample, image_pixels, rect_from_edges,
+    scene_paint,
 };
 use lutara_core::{Color, Gradient, Ramp, Rect, Scene};
 use tiny_skia::{Paint, Pixmap, PremultipliedColorU8, Transform};
+
+const CPU_FX_CAP_BYTES: usize = 4 * 1024 * 1024;
 
 /// An owned premultiplied RGBA8 buffer. Reused on redraw and released on drop.
 pub struct CpuSurface {
@@ -35,11 +38,60 @@ impl CpuSurface {
     }
 
     pub fn render(&mut self, scene: &Scene) {
-        let width = self.pixels.width();
-        let viewport = Rect::new(0, 0, width as i32, self.pixels.height() as i32);
+        self.render_scaled(scene, 1.0);
+    }
+
+    /// Render the scene at a physical DPI scale factor (clamped to `0.5..=4.0`).
+    /// Logical coordinates scale by `scale`; masks rasterized at `scale` blit 1:1.
+    pub fn render_scaled(&mut self, scene: &Scene, scale: f32) {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale.clamp(0.5, 4.0)
+        } else {
+            1.0
+        };
         self.pixels.fill(tiny_skia::Color::TRANSPARENT);
         let mut had_backdrop = false;
-        for cmd in scene_paint(scene) {
+        self.render_commands(scene_paint(scene), (0, 0), scale, &mut had_backdrop);
+        if !had_backdrop && !self.scratch.is_empty() {
+            self.trim_effects();
+        }
+    }
+
+    fn render_commands(
+        &mut self,
+        cmds: &[Command],
+        origin_shift: (i32, i32),
+        scale: f32,
+        had_backdrop: &mut bool,
+    ) {
+        let unit = (scale - 1.0).abs() <= f32::EPSILON;
+        let (sx_off, sy_off) = origin_shift;
+        let phys = |r: Rect| -> Rect {
+            if unit && sx_off == 0 && sy_off == 0 {
+                r
+            } else {
+                let [l, t, ri, b] = r.edges().map(|v| {
+                    if unit {
+                        v
+                    } else {
+                        (v as f32 * scale).round() as i32
+                    }
+                });
+                rect_from_edges(
+                    l.saturating_sub(sx_off),
+                    t.saturating_sub(sy_off),
+                    ri.saturating_sub(sx_off),
+                    b.saturating_sub(sy_off),
+                )
+            }
+        };
+        let width = self.pixels.width();
+        let height = self.pixels.height();
+        let viewport = Rect::new(0, 0, width as i32, height as i32);
+        let mut i = 0;
+        while i < cmds.len() {
+            let cmd = &cmds[i];
+            i += 1;
             match cmd {
                 Command::Effect {
                     bounds,
@@ -48,67 +100,273 @@ impl CpuSurface {
                     color,
                     effect,
                 } => {
+                    if let Effect::LayerEnd = effect {
+                        continue;
+                    }
+                    if let Effect::LayerBegin(blur) = effect {
+                        // Find matching LayerEnd within cmds.
+                        let start = i;
+                        let mut end = cmds.len();
+                        for (j, next) in cmds[start..].iter().enumerate() {
+                            if matches!(
+                                next,
+                                Command::Effect {
+                                    effect: Effect::LayerEnd,
+                                    ..
+                                }
+                            ) {
+                                end = start + j;
+                                break;
+                            }
+                        }
+                        let bounds_p = phys(*bounds);
+                        let visible_p = phys(*visible);
+                        let step = ((f32::from(*blur) * scale).round() as u32).clamp(2, 32);
+                        if sx_off == 0
+                            && sy_off == 0
+                            && let Some(area) = visible_p.intersect(viewport)
+                            && let Some(crop) = Crop::new(area, [width, height], step, 0)
+                        {
+                            let [cw, ch] = crop.size;
+                            let layer_bytes =
+                                (cw as usize).saturating_mul(ch as usize).saturating_mul(4);
+                            let grid_count = (crop.grid[0] * crop.grid[1]) as usize;
+                            let grid_bytes = grid_count.saturating_mul(4);
+                            if cw > 0
+                                && ch > 0
+                                && layer_bytes.saturating_add(grid_bytes) <= CPU_FX_CAP_BYTES
+                                && let Ok(mut layer) = CpuSurface::new(cw, ch)
+                            {
+                                *had_backdrop = true;
+                                let mut nested_backdrop = false;
+                                layer.render_commands(
+                                    &cmds[start..end],
+                                    (crop.origin[0] as i32, crop.origin[1] as i32),
+                                    scale,
+                                    &mut nested_backdrop,
+                                );
+                                if self.scratch.len() < grid_count
+                                    || self.scratch.len() > grid_count.saturating_mul(4)
+                                {
+                                    self.trim_effects();
+                                    self.scratch = vec![[0; 4]; grid_count].into_boxed_slice();
+                                }
+                                let local_crop = Crop {
+                                    origin: [0, 0],
+                                    size: crop.size,
+                                    grid: crop.grid,
+                                    step: crop.step,
+                                };
+                                glass::reduce(
+                                    layer.pixels.data(),
+                                    cw,
+                                    local_crop,
+                                    &mut self.scratch,
+                                );
+                                let [bl, bt, br, bb] = bounds_p.edges();
+                                let [al, at, ar, ab] = area.edges();
+                                let hx = (br as f32 - bl as f32) * 0.5;
+                                let hy = (bb as f32 - bt as f32) * 0.5;
+                                let r_px = (f32::from(*radius) * scale).min(hx).min(hy);
+                                let pixels = self.pixels.pixels_mut();
+                                for y in at..ab {
+                                    let v = y as f32 + 0.5 - bt as f32 - hy;
+                                    let dy = v.abs() - hy + r_px;
+                                    let row = y as usize * width as usize;
+                                    let ly = (y as u32).saturating_sub(crop.origin[1]);
+                                    for x in al..ar {
+                                        let u = x as f32 + 0.5 - bl as f32 - hx;
+                                        let dx = u.abs() - hx + r_px;
+                                        let dist = if dx > 0.0 && dy > 0.0 {
+                                            dx.hypot(dy) - r_px
+                                        } else {
+                                            dx.max(dy) - r_px
+                                        };
+                                        let cov = (0.5 - dist).clamp(0.0, 1.0);
+                                        if cov <= 0.0 {
+                                            continue;
+                                        }
+                                        let lx = (x as u32).saturating_sub(crop.origin[0]);
+                                        let rgba =
+                                            glass::reconstruct(&self.scratch, local_crop, lx, ly);
+                                        let sa = (rgba[3] * cov).round().clamp(0.0, 255.0) as u8;
+                                        if sa == 0 {
+                                            continue;
+                                        }
+                                        let sr =
+                                            (rgba[0] * cov).round().clamp(0.0, sa as f32) as u8;
+                                        let sg =
+                                            (rgba[1] * cov).round().clamp(0.0, sa as f32) as u8;
+                                        let sb =
+                                            (rgba[2] * cov).round().clamp(0.0, sa as f32) as u8;
+                                        let dst = &mut pixels[row + x as usize];
+                                        *dst = over_premul(*dst, sr, sg, sb, sa);
+                                    }
+                                }
+                                i = (end + 1).min(cmds.len());
+                                continue;
+                            }
+                        }
+                        // Deterministic unblurred fallback when nested or over 4 MiB budget.
+                        continue;
+                    }
+                    let bounds = phys(*bounds);
+                    let visible = phys(*visible);
                     let Some(area) = visible.intersect(viewport) else {
                         continue;
                     };
-                    if let Effect::Backdrop(blur, liquid) = effect {
-                        had_backdrop = true;
-                        self.glass(*bounds, area, *radius, *blur, *liquid);
+                    if let Effect::Backdrop(blur, optics) = effect {
+                        *had_backdrop = true;
+                        let r_px = (f32::from(*radius) * scale).round().min(255.0) as u8;
+                        self.glass(bounds, area, r_px, *blur, *optics, scale);
                         continue;
                     }
                     let [bl, bt, br, bb] = bounds.edges();
-                    let [al, at, ar, ab] = area.edges();
                     let hx = (br as f32 - bl as f32) * 0.5;
                     let hy = (bb as f32 - bt as f32) * 0.5;
-                    let radius = f32::from(*radius).min(hx).min(hy);
+                    let r_px = (f32::from(*radius) * scale).min(hx).min(hy);
+                    let cx_f = bl as f32 + hx;
+                    let cy_f = bt as f32 + hy;
+                    let hx_r = hx - r_px;
+                    let hy_r = hy - r_px;
+
+                    if let Effect::Accent(field) = effect {
+                        if field.strength <= 0.0 {
+                            continue;
+                        }
+                        let inv_scale = 1.0 / scale;
+                        let prep = accent::Prepared::new(
+                            field,
+                            hx * inv_scale,
+                            hy * inv_scale,
+                            r_px * inv_scale,
+                            scale,
+                        );
+                        let Some(area) = prep.tight_area(bounds, area) else {
+                            continue;
+                        };
+                        let [al, at, ar, ab] = area.edges();
+                        let inner_skip_px = prep.interior_skip * scale;
+                        let outer_skip_px = prep.exterior_skip * scale;
+                        let pixels = self.pixels.pixels_mut();
+                        for y in at..ab {
+                            let v_px = y as f32 + 0.5 - cy_f;
+                            let dy = v_px.abs() - hy_r;
+                            if dy - r_px > outer_skip_px {
+                                continue;
+                            }
+                            let row_deep_inside = dy - r_px < -inner_skip_px;
+                            let v_log = v_px * inv_scale;
+                            let row = y as usize * width as usize;
+                            for x in al..ar {
+                                let u_px = x as f32 + 0.5 - cx_f;
+                                let dx = u_px.abs() - hx_r;
+                                if row_deep_inside && dx - r_px < -inner_skip_px {
+                                    continue;
+                                }
+                                let dist_px = if dx > 0.0 && dy > 0.0 {
+                                    (dx * dx + dy * dy).sqrt() - r_px
+                                } else {
+                                    dx.max(dy) - r_px
+                                };
+                                if dist_px > outer_skip_px || -dist_px > inner_skip_px {
+                                    continue;
+                                }
+                                let (ink, coverage) =
+                                    prep.sample(u_px * inv_scale, v_log, dist_px * inv_scale);
+                                if coverage <= 0.0 {
+                                    continue;
+                                }
+                                let cov = (255.0 * coverage).round() as u8;
+                                if cov != 0 {
+                                    let dst = &mut pixels[row + x as usize];
+                                    *dst = over(*dst, ink, cov);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    let [al, at, ar, ab] = area.edges();
+                    let inv_hx = 1.0 / hx.max(0.5);
+                    let inv_hy = 1.0 / hy.max(0.5);
                     let pixels = self.pixels.pixels_mut();
                     for y in at..ab {
-                        let v = y as f32 + 0.5 - bt as f32 - hy;
+                        let v = y as f32 + 0.5 - cy_f;
+                        let dy = v.abs() - hy_r;
+                        let row = y as usize * width as usize;
                         for x in al..ar {
-                            let u = x as f32 + 0.5 - bl as f32 - hx;
-                            let dx = u.abs() - hx + radius;
-                            let dy = v.abs() - hy + radius;
-                            let distance =
-                                dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
+                            let u = x as f32 + 0.5 - cx_f;
+                            let dx = u.abs() - hx_r;
+                            let distance = if dx > 0.0 && dy > 0.0 {
+                                (dx * dx + dy * dy).sqrt() - r_px
+                            } else {
+                                dx.max(dy) - r_px
+                            };
                             let (ink, coverage) = match effect {
-                                Effect::Accent(field) => {
-                                    accent::sample(field, u, v, hx, hy, radius, distance)
-                                }
-                                Effect::Backdrop(..) => unreachable!(),
+                                Effect::Accent(_)
+                                | Effect::Backdrop(..)
+                                | Effect::LayerBegin(_)
+                                | Effect::LayerEnd => unreachable!(),
                                 Effect::Ramp(g) => {
+                                    let cov = (0.5 - distance).clamp(0.0, 1.0);
+                                    if cov <= 0.0 {
+                                        continue;
+                                    }
                                     let t = match gradient_kind(g) {
-                                        Ramp::Horizontal => 0.5 + 0.5 * u / hx,
-                                        Ramp::Vertical => 0.5 + 0.5 * v / hy,
-                                        Ramp::Radial => (u / hx).hypot(v / hy),
+                                        Ramp::Horizontal => 0.5 + 0.5 * u * inv_hx,
+                                        Ramp::Vertical => 0.5 + 0.5 * v * inv_hy,
+                                        Ramp::Radial => (u * inv_hx).hypot(v * inv_hy),
                                         Ramp::Conic => {
                                             (v.atan2(u) / std::f32::consts::TAU).rem_euclid(1.)
                                         }
                                     };
-                                    (gradient_sample(g, t), (0.5 - distance).clamp(0., 1.))
+                                    (gradient_sample(g, t), cov)
                                 }
                                 Effect::Shadow(blur) => {
-                                    let t = (0.5 - 0.5 * distance / f32::from(*blur)).clamp(0., 1.);
-                                    (*color, t * t * (3. - 2. * t))
-                                }
-                                Effect::Gradient(g) => {
-                                    let (t, end) = match *g {
-                                        Gradient::Horizontal(_, c) => (0.5 + 0.5 * u / hx, c),
-                                        Gradient::Vertical(_, c) => (0.5 + 0.5 * v / hy, c),
-                                        Gradient::Radial(_, c) => ((u / hx).hypot(v / hy), c),
-                                    };
+                                    let b_px = (f32::from(*blur) * scale).max(0.5);
+                                    if distance <= -b_px {
+                                        let dst = &mut pixels[row + x as usize];
+                                        *dst = over(*dst, *color, 255);
+                                        continue;
+                                    }
+                                    let t = (0.5 - 0.5 * distance / b_px).clamp(0.0, 1.0);
+                                    if t <= 0.0 {
+                                        continue;
+                                    }
+                                    // Narrow contact and broader ambient lobes share the same SDF.
+                                    let contact = (3. * t - 1.).clamp(0., 1.);
                                     (
-                                        color.mix(end, (255. * t.clamp(0., 1.)).round() as u8),
-                                        (0.5 - distance).clamp(0., 1.),
+                                        *color,
+                                        0.55 * t * t * (3. - 2. * t)
+                                            + 0.45 * contact * contact * (3. - 2. * contact),
                                     )
                                 }
+                                Effect::Gradient(g) => {
+                                    let cov = (0.5 - distance).clamp(0.0, 1.0);
+                                    if cov <= 0.0 {
+                                        continue;
+                                    }
+                                    let (t, end) = match *g {
+                                        Gradient::Horizontal(_, c) => (0.5 + 0.5 * u * inv_hx, c),
+                                        Gradient::Vertical(_, c) => (0.5 + 0.5 * v * inv_hy, c),
+                                        Gradient::Radial(_, c) => {
+                                            ((u * inv_hx).hypot(v * inv_hy), c)
+                                        }
+                                    };
+                                    (color.mix(end, (255. * t.clamp(0., 1.)).round() as u8), cov)
+                                }
                             };
-                            let dst = &mut pixels[y as usize * width as usize + x as usize];
-                            *dst = over(*dst, ink, (255. * coverage).round() as u8);
+                            let cov = (255. * coverage).round() as u8;
+                            if cov != 0 {
+                                let dst = &mut pixels[row + x as usize];
+                                *dst = over(*dst, ink, cov);
+                            }
                         }
                     }
                 }
                 Command::Solid(bounds, Color(r, g, b, a)) => {
-                    if let Some(bounds) = bounds.intersect(viewport) {
+                    if let Some(bounds) = phys(*bounds).intersect(viewport) {
                         let [l, t, r_edge, b_edge] = bounds.edges();
                         let shape = tiny_skia::Rect::from_ltrb(
                             l as f32,
@@ -131,23 +389,58 @@ impl CpuSurface {
                     visible,
                     image,
                 } => {
-                    if let Some(area) = visible.intersect(viewport) {
-                        let (img_width, _) = image.dimensions();
+                    let dst_bounds = phys(*bounds);
+                    if let Some(area) = phys(*visible).intersect(viewport) {
+                        let (img_width, img_height) = image.dimensions();
                         let img_data = image_pixels(image);
-                        let [bl, bt, _, _] = bounds.edges();
+                        let [bl, bt, _, _] = dst_bounds.edges();
                         let [al, at, ar, ab] = area.edges();
                         let pixels = self.pixels.pixels_mut();
-                        for y in at..ab {
-                            let row = (y - bt) as usize * img_width as usize;
-                            let start = row + (al - bl) as usize;
-                            let dst = y as usize * width as usize + al as usize;
-                            let count = (ar - al) as usize;
-                            for (pixel, rgba) in pixels[dst..dst + count]
-                                .iter_mut()
-                                .zip(img_data[start * 4..].chunks_exact(4))
-                            {
-                                *pixel =
-                                    over(*pixel, Color(rgba[0], rgba[1], rgba[2], rgba[3]), 255);
+                        if unit {
+                            for y in at..ab {
+                                let row = (y - bt) as usize * img_width as usize;
+                                let start = row + (al - bl) as usize;
+                                let dst = y as usize * width as usize + al as usize;
+                                let count = (ar - al) as usize;
+                                for (pixel, rgba) in pixels[dst..dst + count]
+                                    .iter_mut()
+                                    .zip(img_data[start * 4..].chunks_exact(4))
+                                {
+                                    *pixel = over(
+                                        *pixel,
+                                        Color(rgba[0], rgba[1], rgba[2], rgba[3]),
+                                        255,
+                                    );
+                                }
+                            }
+                        } else {
+                            let inv = 1.0 / scale;
+                            let max_x = img_width.saturating_sub(1) as usize;
+                            let max_y = img_height.saturating_sub(1) as usize;
+                            for y in at..ab {
+                                let sy = ((((y - bt) as f32 + 0.5) * inv + 1.0 / 4096.0).max(0.0)
+                                    as usize)
+                                    .min(max_y);
+                                let dst_row = y as usize * width as usize;
+                                let src_row = sy * img_width as usize;
+                                for x in al..ar {
+                                    let sx = ((((x - bl) as f32 + 0.5) * inv + 1.0 / 4096.0)
+                                        .max(0.0)
+                                        as usize)
+                                        .min(max_x);
+                                    let off = (src_row + sx) * 4;
+                                    let pixel = &mut pixels[dst_row + x as usize];
+                                    *pixel = over(
+                                        *pixel,
+                                        Color(
+                                            img_data[off],
+                                            img_data[off + 1],
+                                            img_data[off + 2],
+                                            img_data[off + 3],
+                                        ),
+                                        255,
+                                    );
+                                }
                             }
                         }
                     }
@@ -158,28 +451,44 @@ impl CpuSurface {
                     radius,
                     color,
                 } => {
-                    if let Some(visible) = visible.intersect(viewport) {
+                    let bounds = phys(*bounds);
+                    if let Some(visible) = phys(*visible).intersect(viewport) {
                         let [bl, bt, br, bb] = bounds.edges();
                         let [vl, vt, vr, vb] = visible.edges();
                         let right = br as f32;
                         let bottom = bb as f32;
                         let half_x = (right - bl as f32) * 0.5;
                         let half_y = (bottom - bt as f32) * 0.5;
-                        let radius = f32::from(*radius).min(half_x).min(half_y);
+                        let radius = (f32::from(*radius) * scale).min(half_x).min(half_y);
                         let center_x = right - half_x;
                         let center_y = bottom - half_y;
+                        let opaque = (color.3 == 255).then(|| {
+                            PremultipliedColorU8::from_rgba(color.0, color.1, color.2, 255).unwrap()
+                        });
                         let pixels = self.pixels.pixels_mut();
                         for y in vt..vb {
                             let dy = ((y as f32 + 0.5 - center_y).abs() - half_y + radius).max(0.0);
                             let row = y as usize * width as usize;
+                            if dy == 0.0 {
+                                if let Some(px) = opaque {
+                                    pixels[row + vl as usize..row + vr as usize].fill(px);
+                                } else {
+                                    for pixel in &mut pixels[row + vl as usize..row + vr as usize] {
+                                        *pixel = over(*pixel, *color, 255);
+                                    }
+                                }
+                                continue;
+                            }
                             for x in vl..vr {
                                 let dx =
                                     ((x as f32 + 0.5 - center_x).abs() - half_x + radius).max(0.0);
-                                let coverage = if dx > 0.0 && dy > 0.0 {
-                                    (radius + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)
-                                } else {
-                                    1.0
-                                };
+                                if dx == 0.0 {
+                                    let pixel = &mut pixels[row + x as usize];
+                                    *pixel = opaque.unwrap_or_else(|| over(*pixel, *color, 255));
+                                    continue;
+                                }
+                                let coverage =
+                                    (radius + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
                                 if coverage > 0.0 {
                                     let pixel = &mut pixels[row + x as usize];
                                     *pixel = over(*pixel, *color, (coverage * 255.0).round() as u8);
@@ -191,33 +500,85 @@ impl CpuSurface {
                 Command::Mask {
                     bounds,
                     clip,
+                    scale: mask_scale,
                     color,
                     coverage,
                 } => {
-                    if let Some(visible) =
-                        bounds.intersect(*clip).and_then(|r| r.intersect(viewport))
-                    {
-                        let [bl, bt, br, _] = bounds.edges();
-                        let [vl, vt, vr, vb] = visible.edges();
-                        let stride = (br - bl) as usize;
-                        let pixels = self.pixels.pixels_mut();
-                        for y in vt..vb {
-                            let dst = y as usize * width as usize;
-                            let src = (y - bt) as usize * stride;
-                            for x in vl..vr {
-                                let mask = coverage[src + (x - bl) as usize];
-                                if mask != 0 {
-                                    let pixel = &mut pixels[dst + x as usize];
-                                    *pixel = over(*pixel, *color, mask);
+                    let phys_clip = phys(*clip);
+                    if (*mask_scale - scale).abs() <= 1e-4 {
+                        let [sbl, sbt, sbr, sbb] = bounds.edges();
+                        let shifted = rect_from_edges(
+                            sbl.saturating_sub(sx_off),
+                            sbt.saturating_sub(sy_off),
+                            sbr.saturating_sub(sx_off),
+                            sbb.saturating_sub(sy_off),
+                        );
+                        if let Some(visible) = shifted
+                            .intersect(phys_clip)
+                            .and_then(|r| r.intersect(viewport))
+                        {
+                            let [bl, bt, br, _] = shifted.edges();
+                            let [vl, vt, vr, vb] = visible.edges();
+                            let stride = (br - bl) as usize;
+                            let pixels = self.pixels.pixels_mut();
+                            for y in vt..vb {
+                                let dst = y as usize * width as usize;
+                                let src = (y - bt) as usize * stride;
+                                for x in vl..vr {
+                                    let mask = coverage[src + (x - bl) as usize];
+                                    if mask != 0 {
+                                        let pixel = &mut pixels[dst + x as usize];
+                                        *pixel = over(*pixel, *color, mask);
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        let ratio = scale / *mask_scale;
+                        let [sbl, sbt, sbr, sbb] = bounds.edges();
+                        let mw = (sbr - sbl) as usize;
+                        let mh = (sbb - sbt) as usize;
+                        if mw == 0 || mh == 0 {
+                            continue;
+                        }
+                        let dst_bounds = rect_from_edges(
+                            (sbl as f32 * ratio).round() as i32 - sx_off,
+                            (sbt as f32 * ratio).round() as i32 - sy_off,
+                            (sbr as f32 * ratio).round() as i32 - sx_off,
+                            (sbb as f32 * ratio).round() as i32 - sy_off,
+                        );
+                        if let Some(visible) = dst_bounds
+                            .intersect(phys_clip)
+                            .and_then(|r| r.intersect(viewport))
+                        {
+                            let [dl, dt, _, _] = dst_bounds.edges();
+                            let [vl, vt, vr, vb] = visible.edges();
+                            let inv = 1.0 / ratio;
+                            let max_x = mw - 1;
+                            let max_y = mh - 1;
+                            let pixels = self.pixels.pixels_mut();
+                            for y in vt..vb {
+                                let sy = ((((y - dt) as f32 + 0.5) * inv + 1.0 / 4096.0).max(0.0)
+                                    as usize)
+                                    .min(max_y);
+                                let dst_row = y as usize * width as usize;
+                                let src_row = sy * mw;
+                                for x in vl..vr {
+                                    let sx = ((((x - dl) as f32 + 0.5) * inv + 1.0 / 4096.0)
+                                        .max(0.0)
+                                        as usize)
+                                        .min(max_x);
+                                    let mask = coverage[src_row + sx];
+                                    if mask != 0 {
+                                        let pixel = &mut pixels[dst_row + x as usize];
+                                        *pixel = over(*pixel, *color, mask);
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        if !had_backdrop && !self.scratch.is_empty() {
-            self.trim_effects();
         }
     }
 
@@ -256,6 +617,7 @@ impl CpuSurface {
     }
 }
 
+#[inline]
 fn over(dst: PremultipliedColorU8, Color(r, g, b, a): Color, coverage: u8) -> PremultipliedColorU8 {
     let scale = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
     let alpha = scale(a, coverage);
@@ -267,6 +629,20 @@ fn over(dst: PremultipliedColorU8, Color(r, g, b, a): Color, coverage: u8) -> Pr
         alpha + scale(dst.alpha(), remaining),
     )
     .expect("source-over preserves premultiplied alpha")
+}
+
+#[inline]
+fn over_premul(dst: PremultipliedColorU8, sr: u8, sg: u8, sb: u8, sa: u8) -> PremultipliedColorU8 {
+    let scale = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+    let rem = 255 - sa;
+    let a = sa.saturating_add(scale(dst.alpha(), rem));
+    PremultipliedColorU8::from_rgba(
+        sr.saturating_add(scale(dst.red(), rem)).min(a),
+        sg.saturating_add(scale(dst.green(), rem)).min(a),
+        sb.saturating_add(scale(dst.blue(), rem)).min(a),
+        a,
+    )
+    .expect("premultiplied source-over stays valid")
 }
 
 #[cfg(test)]
@@ -375,5 +751,32 @@ mod tests {
         surface.render(&scene);
         assert_eq!(surface.rgba(), &[0, 0, 0, 0, 0, 0, 0, 0, 50, 25, 5, 64]);
         assert!(surface.write_ppm(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn foreground_blur_isolates_only_selected_subject_and_preserves_backdrop() {
+        let full = Rect::new(0, 0, 64, 64);
+        let layer = Rect::new(12, 12, 40, 40);
+        let mut scene = Scene::default();
+        scene.rect(full, full, Color::rgb(16, 20, 28));
+        // Sharp stripe outside the blurred layer must stay razor sharp.
+        scene.rect(Rect::new(4, 0, 4, 64), full, Color::rgb(240, 40, 40));
+        assert!(scene.begin_foreground_blur(layer, full, 8, 6));
+        scene.rounded_rect(layer, full, 8, Color::rgb(40, 80, 160));
+        scene.rect(Rect::new(28, 16, 8, 32), layer, Color::rgb(255, 255, 255));
+        scene.end_foreground_blur();
+
+        let mut surface = CpuSurface::new(64, 64).unwrap();
+        surface.render(&scene);
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let o = (y * 64 + x) * 4;
+            surface.rgba()[o..o + 4].try_into().unwrap()
+        };
+        // Outside stripe stays exact sharp red; adjacent pixel stays exact dark canvas.
+        assert_eq!(px(5, 32), [240, 40, 40, 255]);
+        assert_eq!(px(9, 32), [16, 20, 28, 255]);
+        // Inside the blurred layer, the white stripe bleeds smoothly into neighboring blue pixels.
+        assert!(px(26, 32)[0] > 45 && px(26, 32)[0] < 250);
+        assert!(surface.blur_scratch_bytes() <= CPU_FX_CAP_BYTES);
     }
 }

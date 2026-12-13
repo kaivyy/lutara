@@ -11,7 +11,7 @@ mod motion;
 pub use accents::Spring;
 mod navigation;
 pub use flow::{Align, Justify, Width};
-pub use motion::Spinner;
+pub use motion::{Easing, Spinner};
 pub use navigation::Accordion;
 #[cfg(test)]
 mod batch_tests;

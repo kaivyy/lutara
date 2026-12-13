@@ -7,6 +7,21 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ### Added
 
+- Phase 4C.2 changes default type sizes, control spacing, focus and selection
+  treatments, dialog action layout and analytic shadows. Applications with
+  fixed heights should check wrapping and clipping. Added compact density,
+  local button state fills, manual accent reservation, adjustable flute
+  relief, electric detail and branch energy, and reverse aura motion.
+  Updated CPU and WGSL shading together. The existing optical fallback
+  remains distinct. No new dependencies or font assets.
+
+- **Phase 4C.1 premium visual excellence, universal customization & efficiency hardening:**
+  - Refined WCAG AA-verified light and dark `Palette` (17 semantic tokens including `surface_elevated`, `border_subtle`, `on_primary`, `on_accent`, `on_danger`), `Typography` (`Subheading`), `Spacing`, `Theme` const builders (`accent`, `surfaces`, `ink`, `borders`, `status`, `radii`, `with_palette`), `Color::luminance` / `contrast_ratio`, `ButtonVariant` (`Primary`/`Secondary`/`Outline`/`Ghost`/`Destructive`), `ButtonSize` (`Compact`/`Medium`/`Large`), `ButtonStyle`, `CardStyle`, and `BadgeVariant` (5 soft-tinted variants), demonstrated in [examples/customize.rs](examples/customize.rs).
+  - Native physical-scale HiDPI glyph rasterization (`TextEngine::set_scale`, `scale`, `mask_stats`, `CpuSurface::render_scaled`, `SoftPresenter` scale forwarding, GPU 1:1 physical masks) verified across `100%` to `200%` within the `512`-entry / `256 KiB` glyph mask cap.
+  - Upgraded C1 superellipse `LiquidGlass` (`clear`, `frosted`, `lens`, `ior`, `magnification`, `rim_light`, `saturation`, `contrast`) and new `FlutedGlass` (`reeded`, `fine`, `frosted`, `wide`, `rib`, `angle`, `refraction`, `frost`, `dispersion`, `highlight`, `tint`) with C0 rib seams and non-refractive CPU fallback.
+  - Upgraded `Electric` (`calm`, `charged`, `storm`, `strands(1..=3)`, `strand_gap`, `forks(0..=4)`, `fork_length`, `flicker`, `cool_color`), 3-color cyclic `Glow::aura(...).third(...).animate(speed)`, OKLab `2..=6` point `Mesh::points` with `.warp()`, `.drift()`, TPDF `.grain()`, and `.grain_animated(hz)`, plus zero-texture analytic `Material` presets (`liquid_metal`/`chrome`/`gold`/`rose_gold`/`titanium`, `iridescent`/`pearl`/`oil_slick`/`prism`, `plastic`/`glossy`/`matte`/`dished`).
+  - Bounded `Card::foreground_blur` / `Scene::begin_foreground_blur` / `end_foreground_blur` strictly reusing the `16 MiB` GPU pool (`0` extra textures) and `4 MiB` CPU scratch with deterministic sharp fallback when nested or over budget.
+  - Generalized spring/eased control motion (`Easing`, `Ui::set_transition_duration`, `set_transition_easing`, `set_control_spring`, Switch knob glide, Slider thumb glide, Card hover/press lift, Overlay fade) and zero-allocation `EffectDiagnostic` / `Scene::remaining_accents()`.
 - Phase 4C adds typed electric borders and arcs, soft glow, neon, aura, local lights, mesh and grain, hover and press springs, finite pulse, zap and ripple. See the [runnable fixture](examples/radiance.rs). The six crates retain their existing features and dependency pins.
 
 ### Changed
@@ -22,6 +37,9 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ### Fixed
 
+- Fixed overly broad `.gitignore` pattern (`core.*` -> `core.[0-9]*`) so Rust `core.rs` files stay tracked cleanly.
+- Fixed Phase 4C electric comb-halo artifact using slope-corrected perpendicular distance, 3-pass halo smoothing, and tightened Lorentzian falloff, and removed 45-degree interior SDF miter creases in `Glow`/`Light::rim` via C1 `soft_interior_d`.
+- Stabilized `FlutedGlass` rib seams across Intel UHD 630 and Lavapipe (`<= 3` RGB max delta) and centered `Width::Content` button clipping on unmeasured fallback views.
 - Stabilized GPU mask sampling at fractional DPI texel boundaries and reprojected the pointer after scale changes.
 
 - **Bounded FX resource lifecycle (Phase 4B closure):**
@@ -30,6 +48,7 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ### Verified
 
+- [Phase 4C.1 Linux qualification](docs/foundation-summary.md#phase-4c1-qualification): `93` logic tests (+ `14` logic examples including `customize`), `119` CPU headless tests, `110` GPU release lib tests + `6/6` offscreen Vulkan suites on both Intel UHD 630 and Lavapipe (`31/31` 4C.1 frames `<= 3` RGB GPU parity, `63/63` gallery `<= 2`, `2/2` Arabic `<= 2`, byte-identical Phase 2A counter goldens), `8` platform service tests (incl. live Xvfb clipboard), `60.06 s` `0/0/0` quiet-idle Xvfb runs on both `desktop-cpu` and Lavapipe `desktop-gpu`, `0` new external crates (`327` `Cargo.lock` pins unchanged), `0` warnings across all `11` feature profiles and `12` per-crate checks, hoisted CPU FX speedups (`-41%` to `-48%` on single/arc/soft), and `+0.67%` to `+1.39%` stripped binary delta vs Phase 4C.
 - [Phase 4C Linux qualification](docs/foundation-summary.md#phase-4c-qualification) preserved the 4B.1 baseline below.
 
 - Zero compiler warnings across all `11` `lutara` feature profiles, all `12` per-crate standalone checks, and `cargo fmt --all -- --check`.

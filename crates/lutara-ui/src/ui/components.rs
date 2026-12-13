@@ -2,7 +2,7 @@ use super::{
     ElementId, Role, Slider, SliderState, Switch, TextInput, text_input::Field, visual::Visual,
 };
 use crate::core::TextStyleExt;
-use crate::{ButtonStyle, ButtonVariant, Color, LabelTone, TextStyle, Theme};
+use crate::{ButtonSize, ButtonStyle, ButtonVariant, Color, LabelTone, TextStyle, Theme};
 
 /// A keyed text label. Single-line by default.
 pub struct Label {
@@ -57,6 +57,7 @@ impl Label {
         self.style.unwrap_or_else(|| {
             let (size, color) = match self.tone {
                 LabelTone::Heading => (theme.typography.heading, theme.colors.foreground),
+                LabelTone::Subheading => (theme.typography.subheading, theme.colors.foreground),
                 LabelTone::Body => (theme.typography.body, theme.colors.foreground),
                 LabelTone::Muted => (theme.typography.body, theme.colors.muted),
                 LabelTone::Caption => (theme.typography.small, theme.colors.muted),
@@ -82,7 +83,9 @@ pub(super) enum ButtonAppearance {
     },
     Themed {
         variant: ButtonVariant,
+        size: ButtonSize,
         style: ButtonStyle,
+        states: Option<[Color; 2]>,
     },
 }
 
@@ -90,10 +93,14 @@ impl Button {
     pub(super) fn navigation(mut self, role: Role, selected: Option<&str>) -> Self {
         self.role = role;
         self.active = selected == Some(self.label.key);
-        let variant = if self.active && role != Role::Collapsible {
-            ButtonVariant::Primary
-        } else {
+        let variant = if self.active && role == Role::NavigationItem {
             ButtonVariant::Secondary
+        } else {
+            match role {
+                Role::NavigationItem | Role::Tab | Role::Link => ButtonVariant::Ghost,
+                Role::DismissButton => ButtonVariant::Outline,
+                _ => ButtonVariant::Secondary,
+            }
         };
         self.variant(variant)
     }
@@ -122,7 +129,9 @@ impl Button {
             role: Role::Button,
             active: false,
             appearance: ButtonAppearance::Themed {
+                states: None,
                 variant: ButtonVariant::Primary,
+                size: ButtonSize::Medium,
                 style: ButtonStyle::default(),
             },
             disabled: false,
@@ -148,7 +157,35 @@ impl Button {
             ButtonAppearance::Themed { variant: base, .. } => *base = variant,
             ButtonAppearance::Explicit { .. } => {
                 self.appearance = ButtonAppearance::Themed {
+                    states: None,
                     variant,
+                    size: ButtonSize::Medium,
+                    style: ButtonStyle::default(),
+                };
+            }
+        }
+        self
+    }
+
+    /// Override hover and press fills. A disabled button always uses disabled tokens.
+    pub fn state_fills(mut self, hover: Color, pressed: Color) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { states, .. } = &mut self.appearance {
+            *states = Some([hover, pressed]);
+        }
+        self
+    }
+
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        match &mut self.appearance {
+            ButtonAppearance::Themed { size: base, .. } => *base = size,
+            ButtonAppearance::Explicit { .. } => {
+                self.appearance = ButtonAppearance::Themed {
+                    states: None,
+                    variant: ButtonVariant::Primary,
+                    size,
                     style: ButtonStyle::default(),
                 };
             }
@@ -161,7 +198,9 @@ impl Button {
             ButtonAppearance::Themed { style: base, .. } => *base = style,
             ButtonAppearance::Explicit { .. } => {
                 self.appearance = ButtonAppearance::Themed {
+                    states: None,
                     variant: ButtonVariant::Primary,
+                    size: ButtonSize::Medium,
                     style,
                 };
             }
@@ -428,8 +467,11 @@ impl LeafNode {
         let extra = match &self.appearance {
             Appearance::Visual(Visual::Image(image)) => return image.dimensions().0 as i32,
             Appearance::Visual(Visual::Badge { width, .. }) => return i32::from(*width),
-            Appearance::Button(ButtonAppearance::Themed { .. }, _) => {
-                2 * i32::from(self.theme.spacing.button_x)
+            Appearance::Button(ButtonAppearance::Themed { size, style, .. }, _) => {
+                let (px, _) = style
+                    .padding
+                    .unwrap_or_else(|| crate::core::button_padding(*size, self.theme.spacing));
+                2 * i32::from(px)
             }
             Appearance::Button(..) => 20,
             Appearance::Label { .. } => 0,
@@ -446,8 +488,11 @@ impl LeafNode {
             Appearance::Entry(_) | Appearance::Overlay(_) => line_height + 16,
             Appearance::Split(s) => s.height.into(),
             Appearance::Visual(ref visual) => return visual.size(width, line_height),
-            Appearance::Button(ButtonAppearance::Themed { .. }, _) => {
-                line_height + 2 * i32::from(self.theme.spacing.button_y)
+            Appearance::Button(ButtonAppearance::Themed { size, style, .. }, _) => {
+                let (_, py) = style
+                    .padding
+                    .unwrap_or_else(|| crate::core::button_padding(size, self.theme.spacing));
+                line_height + 2 * i32::from(py)
             }
             Appearance::Button(ButtonAppearance::Explicit { .. }, _) => line_height + 20,
             Appearance::Checkbox { .. } => line_height.max(CHECKBOX_SIZE) + 8,

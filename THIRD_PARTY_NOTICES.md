@@ -23,7 +23,7 @@ Font fixtures live outside Lutara library binaries or are explicitly scoped to e
 
 The following repository assets were authored independently for Lutara under `MIT OR Apache-2.0`:
 
-- GPU shaders: `crates/lutara-render-gpu/src/quad.wgsl` and `crates/lutara-render-gpu/src/glass.wgsl`
+- GPU shaders: `crates/lutara-render-gpu/src/{vertex,quad,glass,accent}.wgsl`
 - Vector-free geometric UI icons rendered via `crates/lutara-ui/src/ui/` (`crates/lutara-ui/src/ui/visual_paint.rs`)
 - Procedural example illustration pixel array: `examples/shared/landscape.rs`
 - Phase 2A counter golden captures (`research/benchmarks/lutara-cpu-foundation/screenshots/{before,after}.{ppm,png}`)
@@ -56,6 +56,13 @@ Full binary distribution notices across all transitive crates, dynamically loade
 - **Wayland native clipboard (`smithay-clipboard 0.7.3`):** Rejected for direct integration due to unsafe FFI signature (`pub unsafe fn new(*mut c_void)`) conflicting with `#![forbid(unsafe_code)]` and duplicate `sctk` dependencies.
 - **Deferred fallback fonts:** `NotoSansHebrew` (`v3.001` notice year discrepancy) and `NotoSansSC` (Adobe `"Source"` Reserved Font Name and Simplified Chinese scope) remain unapproved and excluded.
 
-### Phase 4C provenance
+### Phase 4C.2 provenance
 
-The local accent implementation, electric displacement table, WGSL fragments and radiance example are independently authored Lutara work under MIT OR Apache-2.0. The shared vertex shader was factored from Lutara's existing quad shader. The example uses the existing IBM Plex Sans Text fixture under its accompanying OFL notice. No Rune code, shaders, binaries, artwork, fonts or additional dependencies were imported.
+The targeted source review reused the same pinned Rune revision as 4C.1.
+KaivyLabs authored the updated Rust and WGSL independently. No Rune assets,
+shader sources, compiled blobs, fonts or additional dependencies were bundled.
+The existing font and platform notice requirements still apply.
+
+### Phase 4C and 4C.1 provenance
+
+The refined light/dark design system, progressive customization builders, native HiDPI glyph scaling, C1 superellipse `LiquidGlass`, `FlutedGlass`, multi-strand/forked `Electric`, cyclic `Glow::aura`, OKLab `Mesh` and TPDF grain, zero-texture procedural `Material` presets (`LiquidMetal`, `Iridescent`, `Plastic`), bounded `foreground_blur`, generalized spring control motion, `EffectDiagnostic`, WGSL shaders (`vertex.wgsl`, `quad.wgsl`, `glass.wgsl`, `accent.wgsl`), and runnable examples (`radiance.rs`, `customize.rs`) are independently authored Lutara work under `MIT OR Apache-2.0`. Examples and tests reuse the existing pinned IBM Plex Sans Text and external Noto Sans Arabic fixtures under their accompanying OFL-1.1 notices. No Rune source code, shaders, preset tables, binary blobs, artwork, fonts, or additional dependencies were imported or redistributed.

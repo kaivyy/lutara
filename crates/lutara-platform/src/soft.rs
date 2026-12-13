@@ -75,7 +75,13 @@ impl SoftPresenter {
         let rendered = self.dirty;
         let render_us = if rendered {
             let t0 = Instant::now();
-            cpu.render(scene);
+            let sf = window.scale_factor();
+            let scale = if sf.is_finite() && sf > 0.0 {
+                sf as f32
+            } else {
+                1.0
+            };
+            cpu.render_scaled(scene, scale);
             self.dirty = false;
             t0.elapsed().as_micros()
         } else {

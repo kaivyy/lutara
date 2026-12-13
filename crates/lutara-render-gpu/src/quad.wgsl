@@ -49,7 +49,8 @@ fn ramp(base:u32,kind:u32,point:vec2f,extent:vec2f)->vec4f{
         }
         if vertex.mask.z == 4u {
             let t = clamp(0.5 - 0.5 * distance / bitcast<f32>(vertex.mask.x), 0.0, 1.0);
-            alpha *= t * t * (3.0 - 2.0 * t);
+            let contact = clamp(3.*t-1.,0.,1.);
+            alpha *= 0.55*t*t*(3.-2.*t)+0.45*contact*contact*(3.-2.*contact);
         } else {
             let p = vertex.mask_position / max(vertex.corner.xy, vec2f(0.5));
             var t = 0.5 + 0.5 * p.x;

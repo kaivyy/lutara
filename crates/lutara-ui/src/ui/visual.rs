@@ -1,6 +1,6 @@
 //! Non-interactive content. Geometry and inspection use the same values as paint.
 use super::{Column, Label, Role};
-use crate::LabelTone;
+use crate::{BadgeVariant, CardStyle, LabelTone};
 
 #[cfg_attr(not(feature = "text"), allow(dead_code, reason = "paint only"))]
 pub(super) enum Fill {
@@ -9,6 +9,7 @@ pub(super) enum Fill {
     Frosted,
     Blur(crate::BackdropBlur),
     Liquid(crate::LiquidGlass),
+    Fluted(crate::FlutedGlass),
 }
 
 /// A labelled group. The nested column supplies its scope, content and theme.
@@ -17,6 +18,8 @@ pub struct Card {
     pub(super) accents: Option<Box<super::accents::Accents>>,
     pub(super) fill: Option<Fill>,
     pub(super) elevation: u8,
+    pub(super) foreground_blur: u8,
+    pub(super) style: CardStyle,
     pub(super) label: String,
     pub(super) content: Column,
 }
@@ -27,9 +30,22 @@ impl Card {
             fill: None,
             accents: None,
             elevation: 0,
+            foreground_blur: 0,
+            style: CardStyle::default(),
             label: label.into(),
             content,
         }
+    }
+    /// Filter this card and its mounted children as an isolated foreground blur layer,
+    /// capped at 32 logical pixels. Zero disables foreground blur.
+    pub fn foreground_blur(mut self, radius: u8) -> Self {
+        self.foreground_blur = radius.min(32);
+        self
+    }
+    /// Apply local surface, border, radius, padding, or elevation overrides.
+    pub fn style(mut self, style: CardStyle) -> Self {
+        self.style = style;
+        self
     }
     pub fn gradient(mut self, fill: crate::Gradient) -> Self {
         self.fill = Some(Fill::Gradient(fill));
@@ -52,6 +68,10 @@ impl Card {
         self.fill = Some(Fill::Liquid(glass));
         self
     }
+    pub fn fluted_glass(mut self, glass: crate::FlutedGlass) -> Self {
+        self.fill = Some(Fill::Fluted(glass));
+        self
+    }
     /// Downward shadow softness, capped at 32 logical pixels. Zero is flat.
     pub fn elevation(mut self, pixels: u8) -> Self {
         self.elevation = pixels.min(32);
@@ -59,11 +79,11 @@ impl Card {
     }
 }
 
-/// A compact status label. Use the accent for the primary state.
+/// A compact status label. Use variants for semantic status or accent emphasis.
 pub struct Badge {
     label: Label,
     width: u16,
-    accent: bool,
+    variant: BadgeVariant,
 }
 
 impl Badge {
@@ -71,7 +91,7 @@ impl Badge {
         Self {
             label: Label::themed(key, text).tone(LabelTone::Caption),
             width: 96,
-            accent: false,
+            variant: BadgeVariant::Neutral,
         }
     }
 
@@ -82,7 +102,16 @@ impl Badge {
     }
 
     pub fn accent(mut self, accent: bool) -> Self {
-        self.accent = accent;
+        self.variant = if accent {
+            BadgeVariant::Accent
+        } else {
+            BadgeVariant::Neutral
+        };
+        self
+    }
+
+    pub fn variant(mut self, variant: BadgeVariant) -> Self {
+        self.variant = variant;
         self
     }
 
@@ -91,7 +120,7 @@ impl Badge {
             self.label,
             Visual::Badge {
                 width: self.width,
-                accent: self.accent,
+                variant: self.variant,
             },
         )
     }
@@ -129,12 +158,14 @@ pub(super) enum Visual {
         accents: Option<Box<super::accents::Accents>>,
         fill: Option<Fill>,
         elevation: u8,
+        foreground_blur: u8,
+        style: CardStyle,
         ancestor: Option<crate::Rect>,
     },
     Spinner(bool),
     Badge {
         width: u16,
-        accent: bool,
+        variant: BadgeVariant,
     },
     Separator,
 }

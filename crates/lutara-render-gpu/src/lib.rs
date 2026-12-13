@@ -424,7 +424,7 @@ impl SceneRenderer {
                 self.batch.quads.capacity() + self.batch.masks.capacity(),
                 self.quads.as_ref().map_or(0, w::Buffer::size)
                     + self.masks.as_ref().map_or(0, w::Buffer::size),
-                (if active || self.fx.is_some() { 3 } else { 1 })
+                (if active || self.fx.is_some() { 4 } else { 1 })
                     + usize::from(self.accents.is_some()),
                 if active { 2 } else { 0 },
                 u64::from(width) * u64::from(height) * 4,
@@ -432,13 +432,24 @@ impl SceneRenderer {
             );
         }
         let count = (self.batch.quads.len() / QUAD_BYTES) as u32;
-        let base = |encoder: &mut w::CommandEncoder, range: std::ops::Range<u32>| {
-            let load = if range.start == 0 {
-                w::LoadOp::Clear(w::Color::TRANSPARENT)
+        let base = |encoder: &mut w::CommandEncoder,
+                    range: std::ops::Range<u32>,
+                    target: Option<(&w::TextureView, [u32; 2])>| {
+            let (target_view, load, layer_size) = if let Some((tv, sz)) = target {
+                (tv, w::LoadOp::Clear(w::Color::TRANSPARENT), Some(sz))
             } else {
-                w::LoadOp::Load
+                let load = if range.start == 0 {
+                    w::LoadOp::Clear(w::Color::TRANSPARENT)
+                } else {
+                    w::LoadOp::Load
+                };
+                (view, load, None)
             };
-            let mut pass = begin_pass(encoder, view, load);
+            let mut pass = begin_pass(encoder, target_view, load);
+            if let Some([lw, lh]) = layer_size {
+                pass.set_viewport(0.0, 0.0, lw as f32, lh as f32, 0.0, 1.0);
+                pass.set_scissor_rect(0, 0, lw, lh);
+            }
             if !range.is_empty() {
                 pass.set_vertex_buffer(0, self.quads.as_ref().unwrap().slice(..));
                 let mut first = range.start;
@@ -493,7 +504,7 @@ impl SceneRenderer {
                 self.trace,
             );
         } else {
-            base(encoder, 0..count);
+            base(encoder, 0..count, None);
         }
         Ok(())
     }
@@ -716,11 +727,62 @@ impl Batch {
         // A solid-only batch also needs a nonempty storage binding.
         self.masks.resize(scene.image_bytes() + 4, 0);
         let physical = |value: i32| (value as f32 * scale).round();
-        let x = |x: i32| 2.0 * physical(x) / width as f32 - 1.0;
-        let y = |y: i32| 1.0 - 2.0 * physical(y) / height as f32;
+        let mut active_layer: Option<(usize, [f32; 2], [f32; 2])> = None;
         for cmd in scene_paint(scene) {
-            let (visible, color, uv, mask, corner) = match cmd {
-                Paint::Solid(bounds, color) => (*bounds, *color, [0.0; 4], [0; 3], [0.0; 3]),
+            let (ox, oy, target_w, target_h) = match active_layer {
+                Some((_, [lx, ly], [lw, lh])) => (lx, ly, lw, lh),
+                None => (0.0, 0.0, width as f32, height as f32),
+            };
+            let ndc_x = |px: f32| 2.0 * (px - ox) / target_w - 1.0;
+            let ndc_y = |py: f32| 1.0 - 2.0 * (py - oy) / target_h;
+            let logical_screen = |rect: Rect| {
+                let [l, t, r, b] = rect.edges();
+                [
+                    ndc_x(physical(l)),
+                    ndc_y(physical(t)),
+                    ndc_x(physical(r)),
+                    ndc_y(physical(b)),
+                ]
+            };
+            let (screen, color, uv, mask, corner) = match cmd {
+                Paint::Effect {
+                    bounds,
+                    visible,
+                    radius,
+                    effect: Effect::LayerBegin(blur),
+                    ..
+                } => {
+                    let index = (self.quads.len() / QUAD_BYTES) as u32;
+                    if active_layer.is_none()
+                        && let Some((job_idx, origin, size)) = self.plan.push_layer(
+                            index,
+                            &mut self.masks,
+                            (*bounds, *visible, *radius),
+                            *blur,
+                            (width, height, scale),
+                        )?
+                    {
+                        active_layer = Some((
+                            job_idx,
+                            [origin[0] as f32, origin[1] as f32],
+                            [size[0] as f32, size[1] as f32],
+                        ));
+                    }
+                    ([0.0; 4], Color(0, 0, 0, 0), [0.0; 4], [0; 3], [0.0; 3])
+                }
+                Paint::Effect {
+                    effect: Effect::LayerEnd,
+                    ..
+                } => {
+                    let index = (self.quads.len() / QUAD_BYTES) as u32;
+                    if let Some((job_idx, _, _)) = active_layer.take() {
+                        self.plan.close_layer(job_idx, index);
+                    }
+                    ([0.0; 4], Color(0, 0, 0, 0), [0.0; 4], [0; 3], [0.0; 3])
+                }
+                Paint::Solid(bounds, color) => {
+                    (logical_screen(*bounds), *color, [0.0; 4], [0; 3], [0.0; 3])
+                }
                 Paint::Effect {
                     bounds,
                     visible,
@@ -755,16 +817,18 @@ impl Batch {
                                 } else {
                                     self.accents.push(index..index + 1);
                                 }
-                                accent::pack(&mut self.masks, f, scale, cx, cy)?
+                                accent::pack(&mut self.masks, f, scale, cx - ox, cy - oy)?
                             }
                             Effect::Backdrop(blur, optics) => {
-                                self.plan.push(
-                                    (self.quads.len() / QUAD_BYTES) as u32,
-                                    &mut self.masks,
-                                    (*bounds, *visible, *radius_input),
-                                    (*blur, *optics),
-                                    (width, height, scale),
-                                )?;
+                                if active_layer.is_none() {
+                                    self.plan.push(
+                                        (self.quads.len() / QUAD_BYTES) as u32,
+                                        &mut self.masks,
+                                        (*bounds, *visible, *radius_input),
+                                        (*blur, *optics),
+                                        (width, height, scale),
+                                    )?;
+                                }
                                 // Keep one quad per command for motion indexing and tint fallback.
                                 [0; 3]
                             }
@@ -774,7 +838,9 @@ impl Batch {
                                 if self.masks.len() + 12 + stops.len() * 8 > MAX_UPLOAD {
                                     return Err("gradient exceeds scene upload budget".into());
                                 }
-                                for v in [cx.to_bits(), cy.to_bits(), stops.len() as u32] {
+                                for v in
+                                    [(cx - ox).to_bits(), (cy - oy).to_bits(), stops.len() as u32]
+                                {
                                     self.masks.extend_from_slice(&v.to_le_bytes());
                                 }
                                 for &(p, Color(r, g, b, a)) in stops {
@@ -792,11 +858,18 @@ impl Batch {
                                 };
                                 [u32::from_le_bytes([r, g, b, a]), 0, kind]
                             }
+                            Effect::LayerBegin(_) | Effect::LayerEnd => unreachable!(),
                         }
                     } else {
                         [0; 3]
                     };
-                    (*visible, *color, uv, params, [hx, hy, radius])
+                    (
+                        [ndc_x(vl), ndc_y(vt), ndc_x(vr), ndc_y(vb)],
+                        *color,
+                        uv,
+                        params,
+                        [hx, hy, radius],
+                    )
                 }
                 Paint::Image {
                     bounds,
@@ -815,7 +888,7 @@ impl Batch {
                     let mask = [image_offset as u32, img_width, img_height];
                     image_offset = end;
                     (
-                        *visible,
+                        logical_screen(*visible),
                         Color::rgb(255, 255, 255),
                         source_rect(*visible, *bounds),
                         mask,
@@ -825,11 +898,33 @@ impl Batch {
                 Paint::Mask {
                     bounds,
                     clip,
+                    scale: mask_scale,
                     color,
                     coverage,
                 } => {
-                    let Some(visible) = bounds.intersect(*clip) else {
-                        continue;
+                    let native = (*mask_scale - 1.0).abs() > f32::EPSILON;
+                    let (visible, screen) = if native {
+                        let [cl, ct, cr, cb] = clip
+                            .edges()
+                            .map(|e| (e as f32 * *mask_scale).round() as i32);
+                        let phys_clip = lutara_core::internal::rect_from_edges(cl, ct, cr, cb);
+                        let Some(visible) = bounds.intersect(phys_clip) else {
+                            continue;
+                        };
+                        let ratio = scale / *mask_scale;
+                        let [vl, vt, vr, vb] = visible.edges().map(|e| {
+                            if (ratio - 1.0).abs() <= 1e-4 {
+                                e as f32
+                            } else {
+                                (e as f32 * ratio).round()
+                            }
+                        });
+                        (visible, [ndc_x(vl), ndc_y(vt), ndc_x(vr), ndc_y(vb)])
+                    } else {
+                        let Some(visible) = bounds.intersect(*clip) else {
+                            continue;
+                        };
+                        (visible, logical_screen(visible))
                     };
                     let padded = coverage.len().next_multiple_of(4);
                     let offset = self.masks.len();
@@ -843,14 +938,13 @@ impl Batch {
                     let uv = source_rect(visible, *bounds);
                     let [bl, bt, br, bb] = bounds.edges();
                     let mask = [offset as u32, (br - bl) as u32, (bb - bt) as u32];
-                    (visible, *color, uv, mask, [0.0; 3])
+                    (screen, *color, uv, mask, [0.0; 3])
                 }
             };
             if self.quads.len() + QUAD_BYTES > MAX_UPLOAD {
                 return Err("scene exceeds 4 MiB quad upload budget".into());
             }
-            let [left, top, right, bottom] = visible.edges();
-            for value in [x(left), y(top), x(right), y(bottom)].into_iter().chain(uv) {
+            for value in screen.into_iter().chain(uv) {
                 self.quads.extend_from_slice(&value.to_le_bytes());
             }
             let Color(r, g, b, a) = color;

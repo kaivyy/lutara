@@ -50,7 +50,7 @@
 *.crate
 *.sqlite
 *.db
-core.*
+core.[0-9]*
 
 # Editor, OS, and Python bytecode metadata
 .DS_Store

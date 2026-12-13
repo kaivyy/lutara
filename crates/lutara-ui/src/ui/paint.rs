@@ -1,11 +1,11 @@
 //! Component appearance to shared scene commands.
 use std::{io, sync::Arc};
 
+use super::Slider;
 use super::choice_paint::ChoicePaint;
 use super::components::{Appearance, ButtonAppearance, CHECKBOX_SIZE};
 use super::layout::Node;
 use super::text_input::Field;
-use super::{Slider, SliderState};
 use crate::core::{
     ButtonStyleExt, Interaction, RectExt, SceneExt, TextStyleExt, interaction_fill, scene_paint,
     scene_push_motion,
@@ -15,18 +15,64 @@ use crate::{Rect, Scene, TextEngine, Ui};
 impl TextEngine {
     /// Append the committed UI's paint commands in layout order.
     pub fn append_ui(&mut self, scene: &mut Scene, ui: &Ui) -> io::Result<()> {
+        let mut blur_group: Option<usize> = None;
+        let is_descendant = |mut group: usize, ancestor: usize| -> bool {
+            loop {
+                if group == ancestor {
+                    return true;
+                }
+                match ui.layout.groups[group].parent {
+                    Some(parent) => group = parent,
+                    None => return false,
+                }
+            }
+        };
         for (index, node) in ui.layout.nodes.iter().enumerate() {
+            if let Some(bg) = blur_group
+                && !is_descendant(node.group, bg)
+            {
+                scene.end_foreground_blur();
+                blur_group = None;
+            }
             let colors = node.leaf.theme.colors;
             for open in &ui.open {
                 if index == open.first {
+                    let fade = (ui.overlay_alpha(open.owner) * 255.0).round() as u8;
+                    let view = ui.layout.groups[0].geometry.visible_bounds;
                     if open.owner.role == super::Role::Dialog
-                        && let Some(view) = ui.layout.groups[0].geometry.visible_bounds
+                        && let Some(view) = view
                     {
-                        scene.rect(view, view, crate::Color(0, 0, 0, 82));
+                        scene.rect(view, view, crate::Color(10, 12, 16, 110).opacity(fade));
                     }
                     let b = open.panel;
-                    scene.rounded_rect(b, b, 10, colors.border);
-                    scene.rounded_rect(b.inset(1), b, 9, colors.background);
+                    let radius = node.leaf.theme.overlay_radius;
+                    let shadow_alpha = if colors.background.luminance() > 0.4 {
+                        44
+                    } else {
+                        112
+                    };
+                    if let Some(outer) = view {
+                        let drop = crate::core::rect_from_edges(
+                            b.left(),
+                            b.top().saturating_add(4),
+                            b.right(),
+                            b.bottom().saturating_add(4),
+                        );
+                        scene.shadow(
+                            drop,
+                            outer,
+                            radius,
+                            14,
+                            crate::Color(0, 0, 0, shadow_alpha).opacity(fade),
+                        );
+                    }
+                    scene.rounded_rect(b, b, radius, colors.border_subtle.opacity(fade));
+                    scene.rounded_rect(
+                        b.inset(1),
+                        b,
+                        radius.saturating_sub(1),
+                        colors.surface_elevated.opacity(fade),
+                    );
                     if open.max_scroll > 0 {
                         let inner = b.inset(5);
                         let track_h = inner.bottom().saturating_sub(inner.top()).max(1);
@@ -47,28 +93,52 @@ impl TextEngine {
             let Some(clip) = node.visible else { continue };
             let state = ui.interaction(node.leaf.id);
             let mut style = node.leaf.text_style;
+            let mut centered = false;
             let content = match &node.leaf.appearance {
                 Appearance::Overlay(spec) => {
                     let b = node.bounds;
+                    let radius = node.leaf.theme.button_radius;
                     let ink = if state.focused {
                         colors.focus
+                    } else if node.leaf.disabled {
+                        colors.border_subtle
+                    } else if state.hovered {
+                        colors.border.mix(colors.foreground, 72)
                     } else {
                         colors.border
                     };
-                    scene.rounded_rect(b, clip, 8, ink);
+                    let inset = if state.focused { 2 } else { 1 };
+                    scene.rounded_rect(b, clip, radius, ink);
                     scene.rounded_rect(
-                        b.inset(if state.focused { 2 } else { 1 }),
+                        b.inset(inset),
                         clip,
-                        7,
-                        if state.hovered || state.pressed || node.leaf.disabled {
+                        radius.saturating_sub(inset as u8),
+                        if node.leaf.disabled {
                             colors.secondary
+                        } else if state.hovered || state.pressed {
+                            interaction_fill(colors.input_surface(), colors.foreground, state)
                         } else {
-                            colors.background
+                            colors.input_surface()
                         },
                     );
                     let mut text = b.inset(8);
                     if node.leaf.disabled {
                         style.color = colors.muted;
+                    }
+                    if matches!(spec.role, super::Role::Select | super::Role::Dropdown) {
+                        let cy = b.top().saturating_add((b.bottom() - b.top() - 10) / 2);
+                        let mark = Rect::new(b.right().saturating_sub(20), cy, 10, 10);
+                        if mark.intersect(clip).is_some() {
+                            paint_mark(
+                                scene,
+                                mark,
+                                clip,
+                                colors.muted,
+                                self.scale(),
+                                &mut self.chevron,
+                            );
+                        }
+                        text.set_right(mark.left().saturating_sub(6));
                     }
                     if spec.role == super::Role::Select {
                         let current = spec.current().map_or("Choose", |i| i.text.as_str());
@@ -76,7 +146,7 @@ impl TextEngine {
                         value.color = if node.leaf.disabled {
                             colors.muted
                         } else {
-                            colors.primary
+                            colors.accent_ink()
                         };
                         text.set_right(
                             self.append_readout(scene, current, value, text, clip)?
@@ -87,16 +157,47 @@ impl TextEngine {
                 }
                 Appearance::Entry(selected) => {
                     if *selected {
-                        style.color = colors.primary
+                        style.color = colors.accent_ink();
                     }
                     if node.leaf.disabled && node.leaf.id.option.is_some() {
                         style.color = colors.muted;
                     }
-                    if state.focused || state.hovered {
+                    if let Some(open) = ui.open.iter().find(|o| {
+                        o.owner.role == super::Role::Dialog
+                            && index >= o.items_first
+                            && node.leaf.id.role == super::Role::MenuItem
+                            && node.leaf.id.key == o.owner.key
+                            && node.leaf.id.scope == o.owner.scope
+                    }) {
+                        let primary = index == open.items_first;
+                        let variant = if primary {
+                            crate::ButtonVariant::Primary
+                        } else {
+                            crate::ButtonVariant::Secondary
+                        };
+                        let paint = crate::ButtonStyle::default().resolve(
+                            node.leaf.theme,
+                            variant,
+                            node.leaf.disabled,
+                            state,
+                        );
+                        style.color = paint.foreground;
+                        let button = node.bounds.inset(2);
+                        if state.focused {
+                            scene.rounded_rect(
+                                node.bounds,
+                                clip,
+                                paint.radius.saturating_add(2),
+                                paint.focus,
+                            );
+                        }
+                        scene.rounded_rect(button, clip, paint.radius, paint.fill);
+                        centered = true;
+                    } else if state.focused || state.hovered {
                         scene.rounded_rect(
                             node.bounds,
                             clip,
-                            5,
+                            6,
                             if state.focused {
                                 colors.primary
                             } else {
@@ -104,7 +205,7 @@ impl TextEngine {
                             },
                         );
                         if state.focused {
-                            style.color = colors.on_primary
+                            style.color = colors.on_primary;
                         }
                     }
                     node.bounds.inset(6)
@@ -134,10 +235,14 @@ impl TextEngine {
                         scene.rounded_rect(node.bounds, clip, 6, colors.focus);
                         scene.rounded_rect(node.bounds.inset(2), clip, 4, colors.secondary);
                     } else if *selected == Some(true) {
-                        scene.rounded_rect(node.bounds, clip, 6, colors.border);
-                        scene.rounded_rect(node.bounds.inset(1), clip, 5, colors.secondary);
+                        scene.rounded_rect(node.bounds, clip, 6, colors.selected_surface());
                     } else if state.hovered || state.pressed {
-                        scene.rounded_rect(node.bounds, clip, 6, colors.secondary);
+                        scene.rounded_rect(
+                            node.bounds,
+                            clip,
+                            6,
+                            interaction_fill(colors.input_surface(), colors.foreground, state),
+                        );
                     }
                     continue;
                 }
@@ -191,7 +296,25 @@ impl TextEngine {
                     b.with_left(b.left().saturating_add(28))
                 }
                 Appearance::Visual(visual) => {
-                    self.paint_visual(scene, node, clip, visual)?;
+                    if let super::visual::Visual::Card {
+                        foreground_blur,
+                        style: local,
+                        ancestor,
+                        ..
+                    } = visual
+                        && *foreground_blur > 0
+                    {
+                        let radius = local.radius.unwrap_or(node.leaf.theme.card_radius);
+                        if scene.begin_foreground_blur(
+                            node.bounds,
+                            ancestor.unwrap_or(clip),
+                            radius,
+                            *foreground_blur,
+                        ) {
+                            blur_group = Some(node.group);
+                        }
+                    }
+                    self.paint_visual(scene, node, clip, visual, ui.card_lift(node))?;
                     if matches!(
                         visual,
                         super::visual::Visual::Card {
@@ -212,13 +335,18 @@ impl TextEngine {
                         style.color = colors.muted;
                         colors.muted
                     } else {
-                        accent.unwrap_or(colors.primary)
+                        accent.unwrap_or(colors.accent)
                     };
-                    paint_slider(scene, node, clip, state, *range, ink);
+                    let frac = ui.slider_progress(node.leaf.id, *range);
+                    paint_slider(scene, node, clip, state, frac, ink);
                     let mut caption = node.bounds;
                     caption.set_bottom(caption.top().saturating_add(style.line_height()));
                     let mut value_style = style;
-                    value_style.color = ink;
+                    value_style.color = if node.leaf.disabled {
+                        colors.muted
+                    } else {
+                        accent.unwrap_or(colors.foreground)
+                    };
                     let x = self.append_readout(
                         scene,
                         &range.value.to_string(),
@@ -248,7 +376,9 @@ impl TextEngine {
                 Appearance::Button(
                     ButtonAppearance::Themed {
                         variant,
+                        size,
                         style: local,
+                        ..
                     },
                     active,
                 ) => {
@@ -257,6 +387,13 @@ impl TextEngine {
                     style.color = paint.foreground;
                     let mut bounds = node.bounds;
                     let mut radius = paint.radius;
+                    if state.pressed
+                        && !node.leaf.disabled
+                        && node.leaf.id.role == super::Role::Button
+                    {
+                        bounds = bounds.inset(1);
+                        radius = radius.saturating_sub(1);
+                    }
                     if state.focused {
                         scene.rounded_rect(bounds, clip, radius, paint.focus);
                         bounds = bounds.inset(2);
@@ -267,11 +404,48 @@ impl TextEngine {
                         bounds = bounds.inset(1);
                         radius = radius.saturating_sub(1);
                     }
+                    let fill = ui.button_fill(node, paint.fill);
                     if ui.motion.transitions && bounds.intersect(clip).is_some() {
                         scene_push_motion(scene, index, scene_paint(scene).len(), None);
+                        scene.rounded_rect(bounds, clip, radius, fill);
+                    } else if fill.3 != 0 {
+                        scene.rounded_rect(bounds, clip, radius, fill);
                     }
-                    scene.rounded_rect(bounds, clip, radius, ui.button_fill(node, paint.fill));
                     let [l, t, r, b] = node.bounds.edges();
+                    if node.leaf.id.role == super::Role::Link {
+                        style.color = local.foreground.unwrap_or(colors.muted);
+                        let separator = Rect::new(
+                            r.saturating_sub(10),
+                            t.saturating_add((b.saturating_sub(t) - style.line_height()) / 2),
+                            10,
+                            style.line_height(),
+                        );
+                        self.append_centered(scene, "/", style, separator, clip)?;
+                    }
+                    if *active
+                        && !node.leaf.disabled
+                        && matches!(
+                            node.leaf.id.role,
+                            super::Role::Tab | super::Role::NavigationItem
+                        )
+                    {
+                        let line = if node.leaf.id.role == super::Role::Tab {
+                            Rect::new(
+                                l.saturating_add(6),
+                                b.saturating_sub(3),
+                                r.saturating_sub(l).saturating_sub(12),
+                                3,
+                            )
+                        } else {
+                            Rect::new(
+                                l.saturating_add(4),
+                                t.saturating_add(9),
+                                3,
+                                b.saturating_sub(t).saturating_sub(18),
+                            )
+                        };
+                        scene.rounded_rect(line, clip, 2, local.focus.unwrap_or(colors.accent));
+                    }
                     if node.leaf.id.role == super::Role::Collapsible {
                         let x = r.saturating_sub(20);
                         let y = t.saturating_add(b.saturating_sub(t) / 2);
@@ -280,8 +454,22 @@ impl TextEngine {
                             scene.rect(Rect::new(x, y.saturating_sub(5), 2, 11), clip, style.color);
                         }
                     }
-                    let x = i32::from(theme.spacing.button_x).saturating_add(l);
-                    let y = i32::from(theme.spacing.button_y).saturating_add(t);
+                    centered = matches!(
+                        node.leaf.id.role,
+                        super::Role::Button | super::Role::Tab | super::Role::DismissButton
+                    );
+                    let (px, py) = local
+                        .padding
+                        .unwrap_or_else(|| crate::core::button_padding(*size, theme.spacing));
+                    let pad_x = if centered {
+                        px.min(4)
+                    } else if node.leaf.id.role == super::Role::Link {
+                        px.min(6)
+                    } else {
+                        px
+                    };
+                    let x = i32::from(pad_x).saturating_add(l);
+                    let y = i32::from(py).saturating_add(t);
                     Rect::new(
                         x,
                         y,
@@ -291,9 +479,8 @@ impl TextEngine {
                             0
                         })
                         .saturating_sub(x)
-                        .saturating_sub(i32::from(theme.spacing.button_x)),
-                        b.saturating_sub(y)
-                            .saturating_sub(i32::from(theme.spacing.button_y)),
+                        .saturating_sub(i32::from(pad_x)),
+                        b.saturating_sub(y).saturating_sub(i32::from(py)),
                     )
                 }
                 Appearance::Checkbox { checked, accent } => {
@@ -301,7 +488,15 @@ impl TextEngine {
                     if node.leaf.disabled {
                         style.color = theme.colors.muted;
                     }
-                    self.paint_checkbox(scene, node, clip, theme, state, *checked, *accent);
+                    self.paint_checkbox(
+                        scene,
+                        node,
+                        clip,
+                        theme,
+                        state,
+                        ui.toggle_progress(node.leaf.id, *checked),
+                        *accent,
+                    );
                     let [left, top, right, bottom] = node.bounds.edges();
                     let x = left.saturating_add(CHECKBOX_SIZE + 3 + i32::from(theme.spacing.gap));
                     let y = top.saturating_add(
@@ -357,7 +552,8 @@ impl TextEngine {
                     if paint.disabled {
                         style.color = paint.theme.colors.muted;
                     }
-                    paint.switch(scene, style.line_height(), *on, *accent)
+                    let progress = ui.toggle_progress(node.leaf.id, *on);
+                    paint.switch(scene, style.line_height(), progress, *accent)
                 }
                 Appearance::TextInput(field) => {
                     self.paint_text_input(
@@ -365,13 +561,21 @@ impl TextEngine {
                         node,
                         clip,
                         field,
+                        state,
                         state.focused.then_some(ui.editor.caret),
                         ui,
                     )?;
                     continue;
                 }
             };
-            self.append_text(scene, &node.leaf.text, style, content, clip)?;
+            if centered {
+                self.append_centered(scene, &node.leaf.text, style, content, clip)?;
+            } else {
+                self.append_text(scene, &node.leaf.text, style, content, clip)?;
+            }
+        }
+        if blur_group.is_some() {
+            scene.end_foreground_blur();
         }
         Ok(())
     }
@@ -382,6 +586,7 @@ impl TextEngine {
         node: &Node,
         clip: Rect,
         field: &Field,
+        state: Interaction,
         caret: Option<usize>,
         ui: &Ui,
     ) -> io::Result<()> {
@@ -398,11 +603,24 @@ impl TextEngine {
         if node.leaf.disabled {
             style.color = colors.muted;
         }
-        self.append_text(scene, &node.leaf.text, style, label_bounds, clip)?;
-        let radius = theme.button_radius.min(12);
+        let mut caption = style;
+        caption.size = theme.typography.small.saturating_add(1).min(style.size);
+        caption.color = colors.muted;
+        let mut label_bounds = label_bounds;
+        label_bounds.set_top(
+            label_bounds
+                .top()
+                .saturating_add(i32::from(style.size.saturating_sub(caption.size))),
+        );
+        self.append_text(scene, &node.leaf.text, caption, label_bounds, clip)?;
+        let radius = theme.button_radius.min(10);
         let focus = field.focus_color.unwrap_or(colors.focus);
         let border = if caret.is_some() {
             focus
+        } else if node.leaf.disabled {
+            colors.border_subtle
+        } else if state.hovered {
+            colors.border.mix(colors.foreground, 72)
         } else {
             colors.border
         };
@@ -411,7 +629,7 @@ impl TextEngine {
         let fill = if node.leaf.disabled {
             colors.secondary
         } else {
-            colors.background
+            colors.input_surface()
         };
         scene.rounded_rect(
             frame.inset(inset),
@@ -495,7 +713,7 @@ impl TextEngine {
         clip: Rect,
         theme: crate::Theme,
         state: Interaction,
-        checked: bool,
+        progress: f32,
         accent: Option<(crate::Color, crate::Color)>,
     ) {
         let [left, top, _, bottom] = node.bounds.edges();
@@ -507,30 +725,44 @@ impl TextEngine {
             scene.rounded_rect(box_bounds.inset(-3), clip, radius + 3, colors.focus);
             scene.rounded_rect(box_bounds.inset(-1), clip, radius + 1, colors.background);
         }
-        if checked {
+        if progress > 0.0 {
             let (fill, ink) = if node.leaf.disabled {
-                (colors.muted, colors.background)
+                (colors.muted, colors.surface)
             } else {
-                accent.unwrap_or((colors.primary, colors.on_primary))
+                accent.unwrap_or((colors.accent, colors.on_accent))
             };
-            scene.rounded_rect(box_bounds, clip, radius, interaction_fill(fill, ink, state));
+            let alpha = (progress * 255.).round() as u8;
+            let fill = colors.border.mix(interaction_fill(fill, ink, state), alpha);
+            scene.rounded_rect(box_bounds, clip, radius, fill);
+            let ink = ink.opacity(alpha);
             let mark_bounds = box_bounds.inset(3);
             if mark_bounds.intersect(clip).is_some() {
-                let mark = self.checkmark.get_or_insert_with(checkmark_mask);
-                scene.mask(mark_bounds, clip, ink, Arc::clone(mark));
+                paint_mark(
+                    scene,
+                    mark_bounds,
+                    clip,
+                    ink,
+                    self.scale(),
+                    &mut self.checkmark,
+                );
             }
         } else {
             let (border, fill) = if node.leaf.disabled {
-                (colors.border, colors.secondary)
+                (colors.border_subtle, colors.secondary)
             } else {
                 let fill = if state.pressed {
-                    colors.border
+                    colors.border_subtle
                 } else if state.hovered {
                     colors.secondary
                 } else {
-                    colors.background
+                    colors.surface
                 };
-                (colors.muted, fill)
+                let border = if state.hovered {
+                    colors.border.mix(colors.foreground, 72)
+                } else {
+                    colors.border
+                };
+                (border, fill)
             };
             scene.rounded_rect(box_bounds, clip, radius, border);
             scene.rounded_rect(box_bounds.inset(1), clip, radius - 1, fill);
@@ -543,7 +775,7 @@ fn paint_slider(
     node: &Node,
     clip: Rect,
     interaction: Interaction,
-    state: SliderState,
+    progress: f32,
     ink: crate::Color,
 ) {
     let colors = node.leaf.theme.colors;
@@ -552,10 +784,10 @@ fn paint_slider(
         .bounds
         .bottom()
         .saturating_sub(Slider::TRACK_HEIGHT / 2);
-    let x = state.thumb(node.bounds);
-    let track = Rect::new(start, y.saturating_sub(3), width, 6);
-    scene.rounded_rect(track, clip, 3, colors.border);
-    scene.rounded_rect(track.with_right(x), clip, 3, ink);
+    let x = start.saturating_add((width as f32 * progress.clamp(0.0, 1.0)).round() as i32);
+    let track = Rect::new(start, y.saturating_sub(2), width, 4);
+    scene.rounded_rect(track, clip, 2, colors.border_subtle);
+    scene.rounded_rect(track.with_right(x), clip, 2, ink);
     let radius = Slider::RADIUS;
     let thumb = Rect::new(
         x.saturating_sub(radius),
@@ -568,39 +800,72 @@ fn paint_slider(
         scene.rounded_rect(thumb.inset(-4), clip, r + 4, colors.focus);
         scene.rounded_rect(thumb.inset(-2), clip, r + 2, colors.background);
     }
+    if !node.leaf.disabled && !interaction.focused {
+        scene.shadow(thumb, clip, r, 3, crate::Color(0, 0, 0, 50));
+    }
     scene.rounded_rect(thumb, clip, r, ink);
+    let light_knob = if colors.surface.luminance() > 0.4 {
+        colors.surface
+    } else {
+        colors.foreground
+    };
     let center = if node.leaf.disabled {
         colors.secondary
     } else if interaction.pressed {
-        ink
+        ink.mix(light_knob, 190)
     } else {
-        interaction_fill(colors.background, ink, interaction)
+        interaction_fill(light_knob, ink, interaction)
     };
     scene.rounded_rect(thumb.inset(2), clip, r - 2, center);
 }
 
-// Rasterize the union of two short round-ended strokes once per owner.
-fn checkmark_mask() -> Arc<[u8]> {
-    let hit = |x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
-        let (dx, dy) = (bx - ax, by - ay);
-        let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        (x - ax - t * dx).powi(2) + (y - ay - t * dy).powi(2) <= 1.0
-    };
-    let mut coverage = [0; 12 * 12];
-    for y in 0..12 {
-        for x in 0..12 {
+// Both marks are the union of two round-ended strokes. Keep one physical
+// mask per mark on the text owner. Old scenes retain their Arc across DPI changes.
+fn paint_mark(
+    scene: &mut Scene,
+    bounds: Rect,
+    clip: Rect,
+    ink: crate::Color,
+    scale: f32,
+    slot: &mut Option<Arc<[u8]>>,
+) {
+    let logical = bounds.right() - bounds.left();
+    let side = (logical as f32 * scale).round() as usize;
+    if slot.as_ref().is_none_or(|mask| mask.len() != side * side) {
+        let (a, b, c, r2) = if logical == 10 {
+            ((2., 3.5), (5., 6.8), (8., 3.5), 0.72)
+        } else {
+            ((2., 6.), (5., 9.), (10., 3.), 1.)
+        };
+        let step = logical as f32 / side as f32;
+        let hit = |x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            (x - ax - t * dx).powi(2) + (y - ay - t * dy).powi(2) <= r2
+        };
+        let mut coverage = vec![0; side * side];
+        for (idx, pixel) in coverage.iter_mut().enumerate() {
             let mut hits = 0_u16;
             for row in 0..4 {
                 for col in 0..4 {
-                    let px = x as f32 + (col as f32 + 0.5) / 4.0;
-                    let py = y as f32 + (row as f32 + 0.5) / 4.0;
-                    if hit(px, py, (2.0, 6.0), (5.0, 9.0)) || hit(px, py, (5.0, 9.0), (10.0, 3.0)) {
+                    let px = ((idx % side) as f32 + (col as f32 + 0.5) / 4.0) * step;
+                    let py = ((idx / side) as f32 + (row as f32 + 0.5) / 4.0) * step;
+                    if hit(px, py, a, b) || hit(px, py, b, c) {
                         hits += 1;
                     }
                 }
             }
-            coverage[y * 12 + x] = ((hits * 255 + 8) / 16) as u8;
+            *pixel = ((hits * 255 + 8) / 16) as u8;
         }
+        *slot = Some(coverage.into());
     }
-    coverage.into()
+    let left = (bounds.left() as f32 * scale).round() as i32;
+    let top = (bounds.top() as f32 * scale).round() as i32;
+    scene.scaled_mask(
+        Rect::new(left, top, side as i32, side as i32),
+        clip,
+        scale,
+        ink,
+        Arc::clone(slot.as_ref().unwrap()),
+    );
 }
