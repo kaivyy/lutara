@@ -19,7 +19,8 @@ pub use ui::{
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar,
     RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState,
     SemanticNode, SemanticTree, SemanticTreeNode, Separator, Skeleton, Slider, SliderState,
-    Spinner, SplitPane, SplitState, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    Spinner, SplitPane, SplitState, Spring, Switch, Target, TextArea, TextChange, TextInput, Ui,
+    Width,
 };
 
 #[doc(hidden)]

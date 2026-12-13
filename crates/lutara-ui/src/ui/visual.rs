@@ -14,6 +14,7 @@ pub(super) enum Fill {
 /// A labelled group. The nested column supplies its scope, content and theme.
 /// Use Column::spacing to override the default inset and gap.
 pub struct Card {
+    pub(super) accents: Option<Box<super::accents::Accents>>,
     pub(super) fill: Option<Fill>,
     pub(super) elevation: u8,
     pub(super) label: String,
@@ -24,6 +25,7 @@ impl Card {
     pub fn new(label: impl Into<String>, content: Column) -> Self {
         Self {
             fill: None,
+            accents: None,
             elevation: 0,
             label: label.into(),
             content,
@@ -124,6 +126,7 @@ pub(super) enum Visual {
     Avatar(Option<crate::RgbaImage>),
     Icon(IconKind),
     Card {
+        accents: Option<Box<super::accents::Accents>>,
         fill: Option<Fill>,
         elevation: u8,
         ancestor: Option<crate::Rect>,

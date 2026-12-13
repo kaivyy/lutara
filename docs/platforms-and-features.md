@@ -68,3 +68,7 @@ Use these reproducible commands once a target host and any required approvals ar
    - Verify: `backend=Metal`, main-thread `EventLoop`, Retina `2.0x` backing scale, `Cmd+A/C/X`, macOS IME, minimize/restore, `60 s` idle, clean `Cmd+Q` exit.
 5. **macOS Intel (`x86_64-apple-darwin`, once `dispatch 0.2.0` notice closed and profile approved):**
    - Run the same commands and verification checklist on `x86_64-apple-darwin` hardware.
+
+## Local effect support
+
+The [accent builders](architecture.md#local-accents-and-motion) require no extra feature. Logic-only handles state, pointer projection and deadlines. CPU headless and desktop CPU share the same software formulas for electricity, glows, lighting, four-color mesh, grain and ripple. Desktop GPU uses one additional lazy Vulkan pipeline for these paints. Deterministic geometry and timing are shared. Sampling and rounding can differ. For liquid glass combinations, only Vulkan provides optical displacement and CPU retains the frosted fallback. No automatic switch to another renderer occurs. Virtual X11 and offscreen testing leave the native gates above open.

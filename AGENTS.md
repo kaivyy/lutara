@@ -66,7 +66,7 @@ evidence. Record which claims still need qualification.
   Use a small backend-neutral 2D scene and keep device resources and
   presentation inside the renderer. Define boundaries by ownership and
   responsibility. Start with internal modules.
-- Evaluate wgpu as the preferred initial GPU renderer candidate. Preserve a
+- Use approved wgpu on Linux Vulkan only. Preserve a
   separate CPU software path for headless pixels and supported 2D fallback.
   Keep 3D optional and evaluate sharing resources with 2D where supported.
 - Use event-driven rendering with explicit invalidation, coalesced wakeups, and
@@ -181,7 +181,11 @@ parity, `-45.4%` CPU and `-41.3%` GPU sparse renderer rebuilds, and `< 6 KiB`
 stripped binary delta. Require
 [bounded FX storage](docs/architecture.md#ordered-backdrop-effects), exact
 repeat captures and separate optical and CPU fallback qualification.
-Phase 4C requires new approval. Full Phase 1–3 cross-platform closure remains gated.
+Phase 4C qualified [local accents and motion](docs/architecture.md#local-accents-and-motion).
+Keep the core parameter record backend-neutral, the card pose in the existing
+UI clock and the fragment pipeline local to the GPU renderer. Preserve exact
+repeat captures, fractional DPI checks, no extra pass for analytic paint and
+no deadline for static work. Phase 4D requires separate approval. Full Phase 1–3 cross-platform closure remains gated.
 [Platform readiness and open gates](docs/platforms-and-features.md)
 
 ## Anti-bloat rules

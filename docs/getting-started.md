@@ -81,3 +81,16 @@ cargo run --locked -p lutara --no-default-features --features desktop-gpu --rele
 ```
 
 Use `--offline` alongside `--locked` whenever `CARGO_HOME` points to a pre-staged offline registry cache, and `-j 1` on constrained hosts. Pass `--features desktop-cpu,native-clipboard` or `--features desktop-gpu,native-clipboard,accessibility` to test optional native services.
+
+## Light up a card
+
+Run the [radiance example](../examples/radiance.rs). In a window, Listen starts the animated line and Pause stops it. This example demonstrates visual feedback only. Use a fresh filename for the optional CPU capture.
+
+```sh
+cargo run --locked --offline -j 1 --example radiance
+cargo run --locked --offline -j 1 --example radiance --features cpu-headless -- radiance.ppm
+cargo run --locked --offline -j 1 --release --example radiance --features desktop-gpu -- --trace
+cargo run --locked --offline -j 1 --release --example radiance --features desktop-cpu -- --trace
+```
+
+Start with `Card::new("Soundscape", content).accent(Electric::border())`. Add `.animate(2.4)` to the border only while active. The [complete view](../examples/shared/radiance.rs) also demonstrates a local pointer light, a spring and a seeded background. Keep a margin around the card for the halo. [Parameters and limits](architecture.md#defaults-and-limits)

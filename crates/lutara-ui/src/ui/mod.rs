@@ -1,4 +1,5 @@
 //! Application view replacement, scoped identity and redraw invalidation.
+mod accents;
 #[cfg(feature = "text")]
 mod choice_paint;
 mod choices;
@@ -7,6 +8,7 @@ mod flow;
 mod input;
 mod layout;
 mod motion;
+pub use accents::Spring;
 mod navigation;
 pub use flow::{Align, Justify, Width};
 pub use motion::Spinner;

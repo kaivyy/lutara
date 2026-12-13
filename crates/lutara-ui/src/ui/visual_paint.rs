@@ -102,6 +102,7 @@ impl TextEngine {
                 fill,
                 elevation,
                 ancestor,
+                ..
             } => {
                 let radius = theme.button_radius.saturating_mul(2);
                 if *elevation > 0

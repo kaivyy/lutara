@@ -29,6 +29,8 @@ use wgpu as w;
 use winit::window::Window;
 
 #[cfg(target_os = "linux")]
+mod accent;
+#[cfg(target_os = "linux")]
 mod glass;
 #[cfg(target_os = "linux")]
 const QUAD_BYTES: usize = 60;
@@ -58,6 +60,7 @@ struct SceneRenderer {
     pipeline: w::RenderPipeline,
     format: w::TextureFormat,
     fx: Option<Box<glass::Compositor>>,
+    accents: Option<Box<accent::Pipeline>>,
     quads: Option<w::Buffer>,
     masks: Option<w::Buffer>,
     mask_binding: Option<w::BindGroup>,
@@ -142,6 +145,8 @@ impl Renderer {
 
     pub fn surface_suspended(&mut self) {
         self.scene.fx = None;
+        self.scene.accents = None;
+        self.scene.uploaded_viewport = None;
         self.configured = false;
     }
 
@@ -235,39 +240,12 @@ impl SceneRenderer {
         });
 
         let validation = device.push_error_scope(w::ErrorFilter::Validation);
-        let shader = device.create_shader_module(w::ShaderModuleDescriptor {
-            label: Some("Lutara quads"),
-            source: w::ShaderSource::Wgsl(include_str!("quad.wgsl").into()),
-        });
-        let pipeline = device.create_render_pipeline(&w::RenderPipelineDescriptor {
-            label: Some("Lutara ordered scene"),
-            layout: None,
-            vertex: w::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(w::VertexBufferLayout {
-                    array_stride: QUAD_BYTES as u64,
-                    step_mode: w::VertexStepMode::Instance,
-                    attributes: &ATTRIBUTES,
-                })],
-            },
-            fragment: Some(w::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(w::ColorTargetState {
-                    format: target,
-                    blend: Some(w::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: w::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = quad_pipeline(
+            &device,
+            target,
+            concat!(include_str!("vertex.wgsl"), include_str!("quad.wgsl")),
+            "fs",
+        );
         if let Some(error) = wait_for(validation.pop())? {
             return Err(format!("create ordered scene pipeline: {error}"));
         }
@@ -284,6 +262,7 @@ impl SceneRenderer {
             pipeline,
             format: target,
             fx: None,
+            accents: None,
             quads: None,
             masks: None,
             mask_binding: None,
@@ -293,7 +272,7 @@ impl SceneRenderer {
         })
     }
 
-    /// One packed quad per admitted command. Only a color changes during motion.
+    /// One packed quad per admitted command. Patch colors and accent records in place.
     fn update_colors(&mut self, scene: &Scene) -> usize {
         let paint = scene_paint(scene);
         if self.uploaded_viewport.is_none() || self.batch.quads.len() != paint.len() * QUAD_BYTES {
@@ -301,10 +280,27 @@ impl SceneRenderer {
             return 0;
         }
         let data = &mut self.batch.quads;
+        let mut extra = 0;
         let mut first = data.len();
         let mut end = 0;
         for &(_, index, _) in scene_motion(scene) {
             let Color(r, g, b, a) = match paint[index] {
+                Paint::Effect {
+                    effect: Effect::Accent(ref field),
+                    ..
+                } => {
+                    let word = index * QUAD_BYTES + 36;
+                    let offset =
+                        u32::from_le_bytes(data[word..word + 4].try_into().unwrap()) as usize * 4;
+                    extra += accent::patch(
+                        &self.queue,
+                        self.masks.as_ref().unwrap(),
+                        &mut self.batch.masks,
+                        offset,
+                        field,
+                    );
+                    continue;
+                }
                 Paint::Solid(_, c) | Paint::Rounded { color: c, .. } => c,
                 _ => unreachable!("flat fill binding"),
             };
@@ -315,8 +311,11 @@ impl SceneRenderer {
                 end = end.max(offset + 4);
             }
         }
+        if self.trace && extra > 0 {
+            eprintln!("accent update_bytes={extra}");
+        }
         if first >= end {
-            return 0;
+            return extra;
         }
         let Some(quads) = self.quads.as_ref() else {
             self.uploaded_viewport = None;
@@ -327,7 +326,7 @@ impl SceneRenderer {
         if self.trace {
             eprintln!("motion upload_bytes={} mask_upload_bytes=0", end - first)
         }
-        end - first
+        end - first + extra
     }
 
     fn record(
@@ -363,29 +362,37 @@ impl SceneRenderer {
                 } else {
                     0
                 };
-                if upload(
+                let grew = upload(
                     &self.device,
                     &self.queue,
                     &mut self.masks,
                     &self.batch.masks,
                     w::BufferUsages::STORAGE,
                     skip,
-                ) {
+                );
+                let storage = self.masks.as_ref().unwrap();
+                if grew {
                     allocations += 1;
-                    self.mask_binding = Some(
-                        self.device.create_bind_group(&w::BindGroupDescriptor {
-                            label: Some("Lutara coverage"),
-                            layout: &self.pipeline.get_bind_group_layout(0),
-                            entries: &[w::BindGroupEntry {
-                                binding: 0,
-                                resource: self
-                                    .masks
-                                    .as_ref()
-                                    .expect("uploaded masks")
-                                    .as_entire_binding(),
-                            }],
-                        }),
+                    self.mask_binding = Some(bind(&self.device, &self.pipeline, storage));
+                    if let Some(p) = &mut self.accents {
+                        p.bind = bind(&self.device, &p.pipeline, storage);
+                    }
+                }
+                if !self.batch.accents.is_empty() && self.accents.is_none() {
+                    let validation = self.device.push_error_scope(w::ErrorFilter::Validation);
+                    let pipeline = quad_pipeline(
+                        &self.device,
+                        self.format,
+                        concat!(include_str!("vertex.wgsl"), include_str!("accent.wgsl")),
+                        "accent",
                     );
+                    if let Some(err) = wait_for(validation.pop())? {
+                        return Err(format!("accent shader: {err}"));
+                    }
+                    self.accents = Some(Box::new(accent::Pipeline {
+                        bind: bind(&self.device, &pipeline, storage),
+                        pipeline,
+                    }));
                 }
                 uploaded = self.batch.quads.len() + self.batch.masks.len() - skip;
                 uploaded_images = self.batch.image_bytes.saturating_sub(skip);
@@ -417,7 +424,8 @@ impl SceneRenderer {
                 self.batch.quads.capacity() + self.batch.masks.capacity(),
                 self.quads.as_ref().map_or(0, w::Buffer::size)
                     + self.masks.as_ref().map_or(0, w::Buffer::size),
-                if active || self.fx.is_some() { 3 } else { 1 },
+                (if active || self.fx.is_some() { 3 } else { 1 })
+                    + usize::from(self.accents.is_some()),
                 if active { 2 } else { 0 },
                 u64::from(width) * u64::from(height) * 4,
                 self.batch.image_bytes,
@@ -432,10 +440,42 @@ impl SceneRenderer {
             };
             let mut pass = begin_pass(encoder, view, load);
             if !range.is_empty() {
-                pass.set_pipeline(&self.pipeline);
                 pass.set_vertex_buffer(0, self.quads.as_ref().unwrap().slice(..));
-                pass.set_bind_group(0, self.mask_binding.as_ref().unwrap(), &[]);
-                pass.draw(0..6, range);
+                let mut first = range.start;
+                let mut draws = 0;
+                let mut draw = |start, end, lit| {
+                    if start >= end {
+                        return;
+                    }
+                    let (pipeline, binding) = if lit {
+                        let p = self.accents.as_ref().unwrap();
+                        (&p.pipeline, &p.bind)
+                    } else {
+                        (&self.pipeline, self.mask_binding.as_ref().unwrap())
+                    };
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, binding, &[]);
+                    pass.draw(0..6, start..end);
+                    draws += 1;
+                };
+                for span in &self.batch.accents {
+                    if span.end <= first {
+                        continue;
+                    }
+                    if span.start >= range.end {
+                        break;
+                    }
+                    draw(first, span.start, false);
+                    draw(first.max(span.start), span.end.min(range.end), true);
+                    first = span.end;
+                }
+                draw(first, range.end, false);
+                if self.trace {
+                    eprintln!(
+                        "base_pass draws={draws} accent_runs={}",
+                        self.batch.accents.len()
+                    );
+                }
             }
         };
         if active {
@@ -457,6 +497,58 @@ impl SceneRenderer {
         }
         Ok(())
     }
+}
+#[cfg(target_os = "linux")]
+fn quad_pipeline(
+    device: &w::Device,
+    target: w::TextureFormat,
+    source: &'static str,
+    fragment: &str,
+) -> w::RenderPipeline {
+    let shader = device.create_shader_module(w::ShaderModuleDescriptor {
+        label: Some("Lutara quads"),
+        source: w::ShaderSource::Wgsl(source.into()),
+    });
+    device.create_render_pipeline(&w::RenderPipelineDescriptor {
+        label: Some("Lutara ordered scene"),
+        layout: None,
+        vertex: w::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(w::VertexBufferLayout {
+                array_stride: QUAD_BYTES as u64,
+                step_mode: w::VertexStepMode::Instance,
+                attributes: &ATTRIBUTES,
+            })],
+        },
+        fragment: Some(w::FragmentState {
+            module: &shader,
+            entry_point: Some(fragment),
+            compilation_options: Default::default(),
+            targets: &[Some(w::ColorTargetState {
+                format: target,
+                blend: Some(w::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: w::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+#[cfg(target_os = "linux")]
+fn bind(device: &w::Device, pipeline: &w::RenderPipeline, storage: &w::Buffer) -> w::BindGroup {
+    device.create_bind_group(&w::BindGroupDescriptor {
+        label: Some("Lutara coverage"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[w::BindGroupEntry {
+            binding: 0,
+            resource: storage.as_entire_binding(),
+        }],
+    })
 }
 #[cfg(target_os = "linux")]
 fn begin_pass<'a>(
@@ -603,6 +695,7 @@ struct Batch {
     quads: Vec<u8>,
     masks: Vec<u8>,
     image_bytes: usize,
+    accents: Vec<std::ops::Range<u32>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -614,6 +707,7 @@ impl Batch {
     ) -> Result<usize, String> {
         self.quads.clear();
         self.plan.reset();
+        self.accents.clear();
         // Keep RGBA at the front of the storage buffer. A text-only change
         // can then upload just the suffix. Failed packs invalidate reuse.
         let previous = std::mem::take(&mut self.image_bytes);
@@ -652,6 +746,17 @@ impl Batch {
                     // Analytic effects reuse the mask words of untextured quads.
                     let params = if let Paint::Effect { effect, .. } = cmd {
                         match effect {
+                            Effect::Accent(f) => {
+                                let index = (self.quads.len() / QUAD_BYTES) as u32;
+                                if let Some(last) = self.accents.last_mut()
+                                    && last.end == index
+                                {
+                                    last.end += 1;
+                                } else {
+                                    self.accents.push(index..index + 1);
+                                }
+                                accent::pack(&mut self.masks, f, scale, cx, cy)?
+                            }
                             Effect::Backdrop(blur, optics) => {
                                 self.plan.push(
                                     (self.quads.len() / QUAD_BYTES) as u32,

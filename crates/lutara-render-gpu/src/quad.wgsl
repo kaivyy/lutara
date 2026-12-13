@@ -1,31 +1,3 @@
-struct Quad {
-    @location(0) bounds: vec4f,
-    @location(1) mask_bounds: vec4f,
-    @location(2) color: vec4f,
-    @location(3) mask: vec3u,
-    @location(4) corner: vec3f,
-}
-
-struct Vertex {
-    @builtin(position) position: vec4f,
-    @location(0) mask_position: vec2f,
-    @location(1) @interpolate(flat) color: vec4f,
-    // Storage byte offset, width and height. Negative radius selects RGBA8.
-    @location(2) @interpolate(flat) mask: vec3u,
-    @location(3) @interpolate(flat) corner: vec3f,
-}
-
-@group(0) @binding(0) var<storage, read> masks: array<u32>;
-
-@vertex fn vs(@builtin(vertex_index) index: u32, quad: Quad) -> Vertex {
-    let corners = array(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1),
-                        vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
-    let corner = corners[index];
-    let point = mix(quad.bounds.xy, quad.bounds.zw, corner);
-    let mask_point = mix(quad.mask_bounds.xy, quad.mask_bounds.zw, corner);
-    return Vertex(vec4f(point, 0, 1), mask_point, quad.color, quad.mask, quad.corner);
-}
-
 fn ramp(base:u32,kind:u32,point:vec2f,extent:vec2f)->vec4f{
     let offset=point-vec2f(bitcast<f32>(masks[base]),bitcast<f32>(masks[base+1u]));
     let uv=offset/max(extent,vec2f(0.5));
@@ -53,7 +25,11 @@ fn ramp(base:u32,kind:u32,point:vec2f,extent:vec2f)->vec4f{
 @fragment fn fs(vertex: Vertex) -> @location(0) vec4f {
     var alpha = vertex.color.a;
     if vertex.mask.y != 0u {
-        let point = min(vec2u(max(vertex.mask_position, vec2f(0))), vertex.mask.yz - vec2u(1));
+        // At fractional DPI a pixel center may land exactly between texels.
+        // Bias ties toward the higher index by 1/4096 of a source texel
+        // so small interpolation errors cannot flip whole glyph columns.
+        let uv = max(vertex.mask_position + vec2f(1.0 / 4096.0), vec2f(0));
+        let point = min(vec2u(uv), vertex.mask.yz - vec2u(1));
         let index = point.y * vertex.mask.y + point.x;
         if vertex.corner.z < 0.0 {
             let rgba = unpack4x8unorm(masks[vertex.mask.x / 4u + index]);

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod accent;
 mod glass;
 use std::io::{self, Write};
 
@@ -70,6 +71,9 @@ impl CpuSurface {
                             let distance =
                                 dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - radius;
                             let (ink, coverage) = match effect {
+                                Effect::Accent(field) => {
+                                    accent::sample(field, u, v, hx, hy, radius, distance)
+                                }
                                 Effect::Backdrop(..) => unreachable!(),
                                 Effect::Ramp(g) => {
                                     let t = match gradient_kind(g) {

@@ -55,3 +55,7 @@ Full binary distribution notices across all transitive crates, dynamically loade
 - **Windows desktop adoption gate:** Windows dependency/notice graphs (`2 / 46 / 111` for foundation DX12) remain approval-gated pending Windows service audits (`arboard`, `softbuffer`, `accesskit_windows`) and native qualification.
 - **Wayland native clipboard (`smithay-clipboard 0.7.3`):** Rejected for direct integration due to unsafe FFI signature (`pub unsafe fn new(*mut c_void)`) conflicting with `#![forbid(unsafe_code)]` and duplicate `sctk` dependencies.
 - **Deferred fallback fonts:** `NotoSansHebrew` (`v3.001` notice year discrepancy) and `NotoSansSC` (Adobe `"Source"` Reserved Font Name and Simplified Chinese scope) remain unapproved and excluded.
+
+### Phase 4C provenance
+
+The local accent implementation, electric displacement table, WGSL fragments and radiance example are independently authored Lutara work under MIT OR Apache-2.0. The shared vertex shader was factored from Lutara's existing quad shader. The example uses the existing IBM Plex Sans Text fixture under its accompanying OFL notice. No Rune code, shaders, binaries, artwork, fonts or additional dependencies were imported.

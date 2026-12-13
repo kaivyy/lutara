@@ -192,6 +192,15 @@ impl TextEngine {
                 }
                 Appearance::Visual(visual) => {
                     self.paint_visual(scene, node, clip, visual)?;
+                    if matches!(
+                        visual,
+                        super::visual::Visual::Card {
+                            accents: Some(_),
+                            ..
+                        }
+                    ) {
+                        ui.paint_accents(scene, index);
+                    }
                     continue;
                 }
                 Appearance::Slider {

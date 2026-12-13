@@ -189,6 +189,7 @@ impl OffscreenCapture {
         let mut encoder = scene_renderer
             .device
             .create_command_encoder(&Default::default());
+        let prepare = Instant::now();
         scene_renderer.record(
             scene,
             (width, height, self.scale),
@@ -196,6 +197,7 @@ impl OffscreenCapture {
             &self.view,
             &mut encoder,
         )?;
+        let record_time = prepare.elapsed();
         encoder.copy_texture_to_buffer(
             self.texture.as_image_copy(),
             w::TexelCopyBufferInfo {
@@ -213,6 +215,7 @@ impl OffscreenCapture {
             .queue
             .submit([encoder.finish()])
             .ok_or("offscreen Vulkan submission failed")?;
+        let submit_time = started.elapsed();
         let (send, recv) = mpsc::channel();
         let slice = self.buffer.slice(..);
         slice.map_async(w::MapMode::Read, move |result| {
@@ -247,8 +250,10 @@ impl OffscreenCapture {
         })();
         self.buffer.unmap();
         eprintln!(
-            "capture {} ready_us={} mapped_us={} ppm_us={} unmapped=true",
+            "capture {} record_us={} finish_submit_us={} ready_us={} mapped_us={} ppm_us={} unmapped=true",
             label.display(),
+            record_time.as_micros(),
+            submit_time.as_micros(),
             ready.as_micros(),
             mapped.elapsed().as_micros(),
             write?.as_micros(),

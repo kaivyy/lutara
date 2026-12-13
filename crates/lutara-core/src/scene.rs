@@ -85,6 +85,7 @@ pub enum Gradient {
 }
 
 pub enum Effect {
+    Accent(Box<crate::accent::Field>),
     Gradient(Gradient),
     Shadow(u8),
     Ramp(crate::MultiGradient),
@@ -122,6 +123,7 @@ pub enum Paint {
 /// Commands are composited in insertion order. Glass filters prior pixels before tinting.
 #[derive(Default)]
 pub struct Scene {
+    pub(crate) accents: u8,
     pub(crate) motion: Vec<(usize, usize, Option<u8>)>,
     image_bytes: usize,
     pub(crate) paint: Vec<Paint>,

@@ -35,7 +35,9 @@ const FADE: u64 = 120;
 #[derive(Default)]
 pub(super) struct Motion {
     pub(super) transitions: bool,
-    reduced: bool,
+    pub(super) reduced: bool,
+    pub(super) cards: Vec<usize>,
+    pub(super) lit: bool,
     spinning: bool,
     phase: u64,
     fades: Vec<Fade>,
@@ -102,6 +104,7 @@ impl Ui {
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         if self.motion.reduced != reduced {
             self.motion.reduced = reduced;
+            self.point_accents();
             self.motion.fades.clear();
             self.motion.phase = 0;
             self.invalidate();
@@ -114,6 +117,7 @@ impl Ui {
         let fade = m.fades.iter().map(|f| (FADE - f.elapsed).min(16)).min();
         spin.into_iter()
             .chain(fade)
+            .chain(m.lit.then_some(16))
             .chain(m.tooltip.map(|(_, remaining)| remaining))
             .min()
             .map(Duration::from_millis)
@@ -121,12 +125,15 @@ impl Ui {
 
     /// Supply elapsed active time in whole milliseconds. Late frames skip missed steps.
     pub fn advance_motion(&mut self, elapsed: Duration) -> bool {
-        let m = &mut self.motion;
         let dt = elapsed.as_millis().min(u128::from(u64::MAX)) as u64;
         if dt == 0 {
             return false;
         }
-        let mut changed = false;
+        let mut changed = self.motion.lit;
+        if changed {
+            self.step_accents(dt)
+        }
+        let m = &mut self.motion;
         if m.spinning && !m.reduced {
             let old = m.phase;
             m.phase = (old + dt % (8 * STEP)) % (8 * STEP);
@@ -161,6 +168,9 @@ impl Ui {
         previous: Option<&Layout>,
         before: [Option<ElementId>; 4],
     ) {
+        if previous.is_some() || !self.open.is_empty() || !self.motion.cards.is_empty() {
+            self.bind_accents(previous);
+        }
         let m = &mut self.motion;
         if previous.is_some() || !self.open.is_empty() || m.spinning {
             m.spinning = self.layout.nodes.iter().any(|node| {
@@ -273,11 +283,24 @@ impl Ui {
         if !self.motion.only_motion || motion.is_empty() {
             return false;
         }
-        let bindings: Vec<_> = motion.to_vec();
-        for (index, cmd, dot) in bindings {
+        for slot in 0..motion.len() {
+            let (index, cmd, dot) = scene_motion(scene)[slot];
             let node = &self.layout.nodes[index];
             let paint = &mut scene_paint_mut(scene)[cmd];
             let color = match paint {
+                Paint::Effect {
+                    effect: crate::core::Effect::Accent(field),
+                    ..
+                } => {
+                    let Appearance::Visual(Visual::Card {
+                        accents: Some(a), ..
+                    }) = &node.leaf.appearance
+                    else {
+                        return false;
+                    };
+                    a.apply(field, dot.expect("accent layer") as usize);
+                    continue;
+                }
                 Paint::Solid(_, c) | Paint::Rounded { color: c, .. } => c,
                 _ => unreachable!("only flat fills have motion bindings"),
             };

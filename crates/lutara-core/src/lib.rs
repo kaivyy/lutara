@@ -1,6 +1,8 @@
 //! Backend-independent shared geometry, styling, surface effects, images, and ordered 2D scene.
 #![forbid(unsafe_code)]
 
+mod accent;
+pub use accent::{Accent, Electric, Glow, Light, Mesh, Ripple};
 mod fx;
 mod image;
 mod scene;
@@ -15,6 +17,10 @@ pub use style::{
 
 #[doc(hidden)]
 pub mod internal {
+    pub use crate::accent::{
+        Field, Kind as FieldKind, emit as emit_accent, follows as follows_pointer,
+        reaches as accent_reaches, running as accent_running, valid as valid_accent,
+    };
     pub use crate::fx::Optics;
     pub use crate::fx::crop::Crop;
     pub use crate::scene::{Effect, Paint};

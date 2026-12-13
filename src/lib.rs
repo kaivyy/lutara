@@ -13,8 +13,9 @@ compile_error!("The desktop-cpu profile is approved for Linux only.");
 compile_error!("The accessibility profile is approved for Linux only.");
 
 pub use lutara_core::{
-    BackdropBlur, ButtonStyle, ButtonVariant, Color, Gradient, LabelTone, LiquidGlass,
-    MultiGradient, Palette, Ramp, Rect, RgbaImage, Scene, Spacing, TextStyle, Theme, Typography,
+    Accent, BackdropBlur, ButtonStyle, ButtonVariant, Color, Electric, Glow, Gradient, LabelTone,
+    Light, LiquidGlass, Mesh, MultiGradient, Palette, Ramp, Rect, RgbaImage, Ripple, Scene,
+    Spacing, TextStyle, Theme, Typography,
 };
 pub use lutara_ui::{
     Accordion, Action, Align, Avatar, Badge, Button, Card, Checkbox, CollectionItem,
@@ -23,7 +24,8 @@ pub use lutara_ui::{
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar,
     RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState,
     SemanticNode, SemanticTree, SemanticTreeNode, Separator, Skeleton, Slider, SliderState,
-    Spinner, SplitPane, SplitState, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    Spinner, SplitPane, SplitState, Spring, Switch, Target, TextArea, TextChange, TextInput, Ui,
+    Width,
 };
 
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
@@ -225,3 +227,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
+mod accents;

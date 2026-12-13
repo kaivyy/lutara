@@ -517,6 +517,11 @@ where
                     let (outer, inner) = window_logical_bounds(&live.window);
                     live.a11y.set_bounds(outer, inner);
                 }
+                if live.cursor.is_some() && matches!(event, WindowEvent::ScaleFactorChanged { .. })
+                {
+                    let (x, y) = live.cursor_position();
+                    self.dispatch(Input::PointerMove { x, y });
+                }
             }
             #[cfg(feature = "accessibility")]
             WindowEvent::Moved(_) => {

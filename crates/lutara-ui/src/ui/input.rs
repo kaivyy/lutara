@@ -103,6 +103,7 @@ impl Ui {
         self.editor.proposed_caret = None;
         let before = self.visual_interaction();
         let previous = self.motion_state();
+        let old_cursor = self.cursor;
         let revision = self.revision;
         let activation = if self.intercept(input) {
             None
@@ -112,6 +113,8 @@ impl Ui {
         self.tooltip(input);
         if revision != self.revision || previous != self.motion_state() {
             self.sync_motion(None, previous);
+        } else if old_cursor != self.cursor && !self.motion.cards.is_empty() {
+            self.point_accents();
         }
         if matches!(input, Input::Cancel) {
             self.cancel_transitions()

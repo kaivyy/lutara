@@ -11,6 +11,8 @@ Thank you for your interest in Lutara by KaivyLabs. Before sending changes, read
 5. **Preserve anti-bloat and event-driven invariants:** No speculative abstractions, duplicate layout solvers, background polling, idle GPU wakeups, or cleartext secret exposure (`PasswordInput`).
 6. **Respect reference provenance:** Reference checkouts studied locally during research (`Slint`, `Makepad`, `wxDragon`, `Rune`, `GPUI`) must never be copied into Lutara; implement features independently.
 
+For local accents follow the [ownership map](docs/architecture.md#local-accents-and-motion). Use controlled time, verify idle and reduced motion, and compare repeated CPU and both Vulkan captures. Inspect peak errors at fractional DPI separately from averages. Keep optical glass and its CPU fallback in distinct comparison groups.
+
 ## Branching and Commit Conventions
 
 - `main`: Qualified foundation baseline checkpoints and tagged milestones.

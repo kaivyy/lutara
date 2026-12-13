@@ -5,6 +5,10 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ## [Unreleased]
 
+### Added
+
+- Phase 4C adds typed electric borders and arcs, soft glow, neon, aura, local lights, mesh and grain, hover and press springs, finite pulse, zap and ripple. See the [runnable fixture](examples/radiance.rs). The six crates retain their existing features and dependency pins.
+
 ### Changed
 
 - **6-crate Cargo workspace migration (Phase 4B.1):**
@@ -18,11 +22,15 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ### Fixed
 
+- Stabilized GPU mask sampling at fractional DPI texel boundaries and reprojected the pointer after scale changes.
+
 - **Bounded FX resource lifecycle (Phase 4B closure):**
   - Added automatic `CpuSurface::scratch` trimming on glass-free scenes and 4x shrink hysteresis on large region drops in `lutara-render-cpu`.
   - Guarded `fn ramp` zero-extent division in `crates/lutara-render-gpu/src/quad.wgsl`.
 
 ### Verified
+
+- [Phase 4C Linux qualification](docs/foundation-summary.md#phase-4c-qualification) preserved the 4B.1 baseline below.
 
 - Zero compiler warnings across all `11` `lutara` feature profiles, all `12` per-crate standalone checks, and `cargo fmt --all -- --check`.
 - `83` logic tests (+ `12` logic examples), `106` CPU headless tests (`63` gallery frames, `9` CPU FX captures), `100` GPU lib tests + `4/4` offscreen pixel suites reused identically across Intel UHD 630 and Lavapipe (`13/13` FX frames match pre-migration baseline with `0` RGB delta), standalone `lutara-platform` service suites (`desktop-cpu`, X11 clipboard under `xvfb-run`, `accessibility`), and `60.06 s` `0/0/0` quiet-idle Xvfb runs on both `desktop-gpu` (Lavapipe) and `desktop-cpu`.

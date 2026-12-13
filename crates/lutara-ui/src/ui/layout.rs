@@ -39,10 +39,16 @@ struct Group {
     children: Vec<Child>,
     is_radio: bool,
     disclosed: bool,
-    card: Option<(String, Option<super::visual::Fill>, u8)>,
+    card: Option<CardPaint>,
     region: Option<(super::Role, String)>,
 }
 
+struct CardPaint {
+    label: String,
+    fill: Option<super::visual::Fill>,
+    elevation: u8,
+    accents: Option<Box<super::accents::Accents>>,
+}
 impl Group {
     // Count mounted declarations only. Reserve solver storage once, without
     // retaining a parallel tree or reallocating large style records.
@@ -64,7 +70,12 @@ impl Group {
             group.region.is_none(),
             "nest shell regions inside the card's content column"
         );
-        group.card = Some((card.label, card.fill, card.elevation));
+        group.card = Some(CardPaint {
+            label: card.label,
+            fill: card.fill,
+            elevation: card.elevation,
+            accents: card.accents,
+        });
         group
     }
 
@@ -921,18 +932,27 @@ impl Mount<'_> {
             owner.leaf.disabled = child_disabled;
             self.layout.nodes.push(owner);
         }
-        if let Some((label, fill, elevation)) = group.card {
-            self.layout.nodes.push(resolve(
+        if let Some(CardPaint {
+            label,
+            fill,
+            elevation,
+            accents,
+        }) = group.card
+        {
+            let mut owner = resolve(
                 Leaf::Visual(
                     Label::themed(scope, label),
                     Visual::Card {
+                        accents,
                         fill,
                         elevation,
                         ancestor: None,
                     },
                 ),
                 None,
-            ));
+            );
+            owner.leaf.disabled = child_disabled;
+            self.layout.nodes.push(owner);
         }
         if let Some((position, min)) = group.split {
             let state =
