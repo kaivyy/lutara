@@ -1,0 +1,194 @@
+# Lutara roadmap
+
+[AGENTS.md](AGENTS.md) governs scope and engineering constraints. [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) records decisions, [CHECKLIST.md](CHECKLIST.md) records verified progress, and the [research index](research/reports/00-research-index.md) links the reference evidence. The [six product principles](AGENTS.md#permanent-product-principles) apply across phase gates. Use the checklist to track verified status.
+
+Lutara is an independently implemented, general-purpose native Rust GUI framework and rendering engine targeting MIT OR Apache-2.0. It pairs React-like component composition and Tailwind-like styling ergonomics with shadcn-like visual quality. The architecture prioritizes fast compilation, small binaries, and low CPU, RAM, VRAM, and power use. Develop Linux headless-first and support native Linux, Windows, and macOS desktops. Keep the UI independent of graphics APIs through a small shared 2D scene. The approved Linux GPU profile uses wgpu, paired with separate CPU headless rendering (`cpu-headless`), optional Linux native CPU window presentation (`desktop-cpu`), and optional 3D in Phase 4. kiviTuner remains an independent first consumer.
+
+## Phase 0 · Research and source code audits
+
+Phase 0 is complete. The synthesis records measurement gaps and unresolved provenance questions for later validation. [Research index](research/reports/00-research-index.md#phase-0g--cross-framework-synthesis)
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Ground design decisions in source evidence and record provenance. |
+| Scope | Read-only inventory and targeted audits of Slint, Makepad, wxDragon, Rune, and GPUI, including cross-framework license review. |
+| Deliverables | Research index, pinned source audits, and a synthesis of lessons, license constraints, and benchmark questions. |
+| Dependencies | Local reference checkouts and the engineering constitution. |
+| Acceptance criteria | Findings cite revisions, files, and symbols or ranges. Evidence classifications and unresolved questions are explicit. |
+| Non-goals | Product implementation, dependency adoption, and performance conclusions from static inspection. |
+| Completion criteria | All five audits and the cross-framework synthesis are verified and linked from the index. |
+
+## Phase 1 · Targeted validation and architecture decisions
+
+Use the pinned source audits and synthesis as primary evidence. The Slint and Makepad records qualify specific instrumentation and staging steps. W0–W7 and all six comparators remain available for decision-driven experiments. Executing the full comparison matrix is outside the Phase 1 gate. The user approved the single-crate architecture and Linux CPU-headless dependency profile on 2026-12-12. The user subsequently approved the verified Linux desktop GPU profile. Windows and macOS adoption remain separately gated. The release-applicable notice for `dispatch 0.2.0` is still required before approval or implementation of the affected macOS desktop profile. Focus new performance evidence on Lutara as its slices become available. Preserve independent builds, validated evidence and the artifact-only cleanup approval gate. [Benchmark protocol](docs/foundation-summary.md#phase-1-targeted-validation)
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Resolve the essential technical decisions and specify the smallest viable foundation. |
+| Scope | Review UI-to-renderer boundaries, native and display-free CPU paths, minimal target-specific GPU profiles, platform integration, recovery, and resource ownership. Resolve exact selected dependency graphs and provenance. Use a bounded probe only for material compatibility questions the existing evidence and targeted source/graph review cannot settle. |
+| Deliverables | Foundation specification, evidence-backed architecture and dependency decisions, open validation ledger, and a preserved benchmark protocol and pilot record. Identify measurements and proposed resource budgets to establish against Lutara workloads in later phases. |
+| Dependencies | Phase 0 audits, synthesis and license review. |
+| Acceptance criteria | The specification defines the first working UI and separates CPU pixels, GPU rendering and desktop validation. Decisions cite evidence, state unknown costs and maintenance trade-offs, verify selected input provenance, and resolve essential blockers. Any experimental results state environment, features and scope. |
+| Non-goals | Exhaustive comparator execution, optimization ahead of evidence, production implementation, and adopting unapproved dependencies. |
+| Completion criteria | Essential decisions and selected inputs are verified and explicitly approved by the user. Remaining validation has a phase and acceptance criteria. Phase 2 work can start per approved profile. Phase 1 as a whole remains open until the desktop decisions and licensing gates close. |
+
+## Phase 2 · Foundation and rendering
+
+**Phase 2A** covers the approved Linux CPU-headless slice, including a scripted counter, ordered 2D scene, pinned-font text and reproducible before/after PPM screenshots. **Phase 2B** presents the same scene in one Linux native window with the approved Vulkan profile. Functional presentation, interaction, resize and idle checks passed with Lavapipe on Xvfb. A physical GPU desktop run remains a separate validation lane. [Phase 2 summary](docs/foundation-summary.md#phase-2-foundation) **Phase 2C** hardens the approved foundation with bounded renderer-local reuse, logic-only inspection, recovery-policy tests and build-size baselines. Linux, Windows and macOS desktop validation remain required to complete Phase 2. [Foundation specification](research/reports/16-architecture-recommendations.md#phase-2-vertical-slice)
+
+**Phase 2D** completed host and storage inventory and prepared the physical Linux handoff. Physical qualification is pending a desktop session with access to a compatible Vulkan GPU. [Physical qualification handoff](docs/platforms-and-features.md#five-target-native-qualification-handoff)
+
+**Phase 2E** verified windowless Vulkan readback on Lavapipe and preserved the CPU goldens. Hardware Linux X11 and Wayland presentation, monitor DPI and lifecycle, input delivery and real surface and device recovery remain open. Native CPU presentation needed `softbuffer` review (resolved on Linux via `desktop-cpu`). Windows DX12 and macOS Metal need separate approval and qualification, with `dispatch 0.2.0` notice closure first on macOS. Scoped Phase 3 approvals permitted bounded component work while hardware qualification is pending.
+
+**Phase 2F** verified offscreen Vulkan pixels on a physical Intel UHD Graphics 630 through Linux render-node passthrough. Native hardware presentation remains open because Xvfb lacks DRI3. [Phase 2 summary](docs/foundation-summary.md#phase-2-foundation)
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Validate a minimal native rendering foundation and an independent frontend/backend boundary. |
+| Scope | Build the smallest working vertical slice from Rust UI through the minimal 2D scene to the approved initial GPU path and CPU software fallback. Keep event-driven redraw, the platform/window boundary, and Linux headless support in the slice. Keep the CPU-only build free of GPU dependencies where practical. Implement essential resource reuse for the approved slice. |
+| Deliverables | Minimal Rust prototype, GPU and CPU render paths, deterministic scene tests, and desktop smoke-test results. |
+| Dependencies | Phase 1 architecture, dependency evaluation, and foundation specification. |
+| Acceptance criteria | The same representative scene renders on both paths. Linux headless tests exercise the CPU fallback. Native window and input smoke tests cover all three desktop targets. An idle scene avoids continuous redraws. |
+| Non-goals | Full widget library, interactive 3D, premature multi-backend infrastructure, and additional native GPU backends. |
+| Completion criteria | Prototype and smoke-test evidence verify the rendering and platform boundaries. Confirmed gaps are reflected in the specification before building on it. |
+
+## Phase 3 · UI engine and modern components
+
+**Phase 3A** delivered typed light and dark themes, styled Button and Label, semantic inspection and an interactive headless gallery. The gallery passed CPU headless, Intel hardware offscreen Vulkan and Lavapipe comparisons. The approved parallel scope leaves all Phase 2 exit criteria open where unverified. [Phase 3 summary](docs/foundation-summary.md#phase-3-components)
+
+**Phase 3B** added Checkbox with application-owned state, typed change handling, semantic checked state, and shared logic-only and rendering tests. The expanded gallery was verified on CPU headless, Intel hardware offscreen Vulkan and Lavapipe.
+
+**Phase 3C** delivered the modular UI core and constrained Row and Column composition. The same resolved layout supplies rendering, input and semantic inspection. Apply the [architecture and documentation standards](AGENTS.md#architecture-and-code-quality) in each subsequent milestone. [Architecture overview](docs/architecture.md)
+
+**Phase 3D** verified the labelled single-line TextInput, app-owned edits and static clipped caret in the Preferences form.
+
+**Phase 3E** verified keyed Radio Group and Switch through shared dispatch, semantics, and CPU and Vulkan capture.
+
+**Phase 3F** verified the horizontal Slider, labelled value readout, continuous dispatch and keyboard adjustment in the same profiles. [Phase 3F interaction](docs/foundation-summary.md#phase-3f-interaction)
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Make application UI composable, accessible, and testable. |
+| Scope | Rust component composition, reactive state, layout and invalidation, input and focus, text and accessibility, utility-style styling, and a focused component set. Keep ordinary widgets and public UI types independent of renderer-specific GPU resources. Add font, text, layout or widget caching only for demonstrated needs. |
+| Deliverables | UI engine, styled reference components, and deterministic tests for interaction, text, layout, and semantics. |
+| Dependencies | Phase 2 scene, input, windowing, and headless test foundation. |
+| Acceptance criteria | Representative components compose through public Rust APIs. State and style changes invalidate affected output. Keyboard navigation, focus, text behavior, and accessible semantics pass targeted tests. Reference screens demonstrate the visual target. |
+| Non-goals | Custom UI language or compiler, exhaustive widget catalog, and foreign bindings. |
+| Completion criteria | Reference screens and behavior tests verify the component model and styling API used by Phase 4. |
+
+### Phase 3 batches
+
+The approved order groups the remaining work into three tasks with internal acceptance checkpoints. Full Phase 3 remains open. New dependencies and platform profiles retain separate approval gates. Apply the [permanent review](AGENTS.md#permanent-anti-slop-review) and resource preflight at each applicable checkpoint.
+
+1. **Phase 3G · Batch 1 · Low complexity · Complete within scope.** Card, Badge and Separator compose with Row and Column. Avatar, geometric Icon and bounded caller-supplied RGBA Image share the scene. Progress Bar, Skeleton and static LoadingIndicator use explicit invalidation. [Visual summary](docs/foundation-summary.md#phase-3g-visual-components)
+2. **Phase 3H · Batch 2 · High complexity · Internal slices qualified, native/gated items partial.** [Verified slices and remaining gates](docs/foundation-summary.md#phase-3h-layout-and-advanced-ui) cover all internal checkpoints A through E across logic (`73`), CPU (`88`, 9 examples), Intel UHD 630 (`87`), and Lavapipe (`87`) with 53 gallery frames per renderer and zero dependency additions (`2/47/140` active external packages; `unicode-segmentation 1.14.0`, private low-level `taffy 0.15.1` with `std` and `flexbox`). Qualified internal capabilities include nested intrinsic/flex/shrink/wrap layout and composite runtime identity, fixed-extent `List`/`Table` O(1) keyboard navigation, automatic focus reveal, roving Tab and pinned header/cell semantics, wrapped caret affinity, ligatures, RTL run alignment, multiline `TextArea` scrolling, `Input::PreeditRange` and `Ui::ime_cursor_area()`, stacked nested overlays, oversized scrollable menus, lazy rich `Overlay::content`, demand-driven `Ui::export_hierarchy()`, `Action::{PageUp, PageDown, Dismiss}`, password redaction, and `winit` IME/shortcut hardening. Separately gated native desktop/clipboard/AccessKit/AT/non-Latin-font qualification items remain open ([open gates](docs/foundation-summary.md#open-gates)). The user approved parallel 3I entry only. Retain these obligations before Phase 3 exit.
+3. **Phase 3I · Batch 3 · Medium complexity · Internal scope qualified.** [Results and remaining limits](docs/foundation-summary.md#phase-3i-shell-and-motion) cover shell composition, Tabs, Sidebar, Toolbar, Menu Bar, Breadcrumb, Status Bar, Collapsible, Accordion, dismissible Toast, themed builders, Spinner, tooltip timing, reduced motion, basic FX, beginner examples and integrated gallery. Recheck architecture, resources, all component states, documentation and native delivery at full Phase 3 exit.
+4. **Phase 3J · Consolidated foundation hardening, optional native services integration & exit gate · Internal Linux foundation complete; physical desktop & non-Linux platform gates open.** [Phase 3J summary](docs/foundation-summary.md#phase-3j-final-integration) · [Platforms and features](docs/platforms-and-features.md). Integrated approved optional Linux `native-clipboard` (`arboard =3.7.0`, `+1` crate vs GPU), `desktop-cpu` (`softbuffer =0.4.8`, `103` crates / `0` GPU, shared `winit` lifecycle & `CpuSurface`, 60.06s `0/0/0` Xvfb quiet idle), strictly opt-in `accessibility` (`accesskit =0.25.2` + `accesskit_unix =0.24.2`, `+63` crates / `11` macros, lazy `update_if_active`, 1M-row bounds), and pinned external `NotoSansArabic` v2.012 OFL-1.1 fixture (`research/fixtures/arabic-font/`, CPU/Intel/Lavapipe deltas `1–2 <= 3`). Baseline graphs stay `2/47/140` (`80` logic, `99` CPU, `99` Intel UHD 630, `99` Lavapipe tests; `63` gallery + `2` Arabic + `2` counter frames; `0` warnings across all `11` verified profiles). Physical Linux X11 DRI3/Wayland/IME/AT-SPI Orca, Windows DX12 approval & host, and macOS `dispatch 0.2.0` notice & Metal host remain open gates.
+5. **GitHub Foundation Checkpoint · `v0.1.0-dev.1` · Private baseline complete.** Set initial SemVer development version `0.1.0-dev.1`, dual license notices (`MIT OR Apache-2.0`), `THIRD_PARTY_NOTICES.md`, sanitized project documentation (`README.md`, `docs/*`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`), portable provenance ledgers (`research/provenance/`), curated showcase PNGs (`docs/assets/`), private repository visibility on `kaivyy/lutara`, `main` baseline + annotated tag `v0.1.0-dev.1` + active `dev` branch for separately authorized Phase 4A.
+
+### Visual effects staging
+
+| Status and phase | Planned coverage |
+| --- | --- |
+| Phase 3I, internal qualification passed | Two-stop axis-linear and radial gradients, distance-based shadows, elevation, button fill transitions, app-controlled reduced motion, active-only Spinner and fill opacity in the existing ordered compositor. |
+| Phase 4 or separately approved future work | Advanced clipping and masking, more complex opacity and compositing, Gaussian and backdrop blur, and glassmorphism and translucent materials. |
+| Phase 5 | Measure visual correctness, passes and uploads, latency, compilation, artifact size, CPU/RAM, GPU/VRAM and energy. Optimize demonstrated bottlenecks and validate idle behavior and the CPU capability limits or fallback. |
+| Future, separately approved per platform | Optional native materials such as Acrylic and Mica. |
+
+Keep the Phase 3G image limits of 512 × 512 and 2 MiB per scene until separately reviewed. The 3I review retained geometric icons. Expanded icons and SVG need separate scope, parser and raster budgets and license review. Phase 4 or a separately approved renderer checkpoint should review PNG, JPEG and WebP decoding, resizing and fit, higher-resolution assets and general vector support. Require dependency, licensing and bounded allocation evidence before adoption.
+
+Existing rounded fills, clipped source-over and small mask coverage support current components. The planned effects require their own approval and evidence. Apply the [visual effects policy](AGENTS.md#visual-effects-policy) for scheduling and resource use.
+
+### Demos and showcases
+
+| Phase | Planned deliverable |
+| --- | --- |
+| 3I | [Integrated gallery](examples/native_gallery.rs) and deterministic component states cover responsive forms, dashboard, shell, navigation, basic motion and FX, with runnable beginner examples. Keep full gallery qualification at Phase 3 exit. |
+| 4 | Lutara FX gallery for glass, liquid glass, electric and lighting demonstrations. Pair it with an advanced visualization gallery covering charts, waveforms, heatmaps, large data views and an optional interactive 3D viewport. |
+| 4–5 | Lutara Lab for interactive effect parameters and a material and shader playground. Surface measured cache, upload, frame-time and allocation diagnostics. Phase 5 measures and optimizes the costs. |
+| 7 | Final Lutara showreel with curated screenshots and videos, a README, documentation and website showcase, and beginner onboarding. Publication retains its separate approval. |
+
+Keep runnable Rust in `examples/`, benchmark fixtures in their evidence lane,
+and curated output in a separate showcase location when needed. Share runnable
+examples across showcases. Keep research references, fixtures, Lab tooling and
+demo media outside mandatory runtime dependencies and release package payloads.
+
+## Phase 4 · Advanced visualization and 3D
+
+### Rune FX source audit
+
+**Phase 4A (opening gate, not yet started):** At the start of Phase 4, before advanced FX implementation, perform the approved targeted read-only audit at Rune revision `e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0`.
+Start with the [Phase 0 Rune audit](research/reports/04-rune-audit.md). Trace FX,
+Lab, demo and showreel structure. Investigate glassmorphism, backdrop sampling,
+Gaussian and backdrop blur, liquid glass and refraction or distortion,
+electric borders, procedural noise and glow, lighting and spotlight,
+holographic and iridescent materials, aurora, mesh and procedural gradients,
+and shadows and elevation. Trace shader composition and render passes,
+clipping, masking and compositing, texture, shader and pipeline reuse, intermediate
+texture lifetimes, springs, easing and transitions. Evaluate active-only
+scheduling, visibility, cancellation, idle behavior, CPU support and fallback,
+GPU budgets and energy implications.
+
+Treat these as investigation targets. For each topic record the exact revision, source paths, mechanisms and verified
+status. Check relevant licenses, forks and asset provenance before considering
+reuse. Favor independent implementations of optional effects with simple typed
+Rust APIs and lazy, bounded resources. Ordinary 2D apps should allocate no
+unused FX resources or schedule inactive FX work.
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Meet general-purpose visualization requirements for kiviTuner. |
+| Scope | Large virtualized tables with two-axis virtualization, variable row indexing, frozen bands, advanced selection and editing, hex editing, custom 2D canvas, charts, heatmaps, telemetry, waveforms, zoom and pan, docking and multiple windows, and optional interactive 3D surfaces. Compose bounded 3D content where the selected renderer supports it and evaluate sharing resources with 2D. Keep optional visualization and 3D allocations out of ordinary 2D use. |
+| Deliverables | Reusable visualization components, a 3D surface example, and representative workload fixtures. |
+| Dependencies | Phase 3 UI engine and Phase 2 shared scene/backend boundary. Advanced FX requires the opening Rune FX source audit. |
+| Acceptance criteria | Large views render the visible range with bounded overscan. Charts update under live input. Panels dock and can span multiple windows. The 3D feature can be omitted from a working 2D build. |
+| Non-goals | ECU business logic, full game-engine features, unrelated visualization components, and full CPU 3D parity. |
+| Completion criteria | Automated and desktop tests verify the required interactions. Workload fixtures are ready for Phase 5 measurement. |
+
+## Phase 5 · Performance, memory, and energy optimization
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Meet agreed resource budgets with correct rendering, text, and input. |
+| Scope | Optimize measured bottlenecks in clean and incremental compilation, binary size, cold and warm startup, layout and shaping, allocation pressure, cache trimming and lifetime, shader and pipeline reuse, long-duration operation, frame pacing, matched application benchmarks, idle wakeups, redraw scheduling, CPU/GPU work, input latency, and RAM and VRAM use. Use the measurements to assess whether crate partitioning or a future renderer proposal is justified. Optimize cache and allocation behavior where a measured bottleneck warrants it. |
+| Deliverables | Comparable before-and-after results, budget checks, and regression coverage for optimized paths. |
+| Dependencies | Phase 1 protocol and budgets, plus the Phase 4 workloads. |
+| Acceptance criteria | Equivalent workloads demonstrate compliance with agreed budgets. Idle and active energy are measured on physical hardware. Correctness and accessibility checks pass after optimization. |
+| Non-goals | Speculative tuning, hardware-independent power claims, size savings that sacrifice correctness, and implementing additional renderers. |
+| Completion criteria | Measurements and regression results verify the agreed budgets on the covered configurations. Remaining targets stay open in the checklist. |
+
+## Phase 6 · kiviTuner integration
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Validate Lutara through kiviTuner as an independent real-world consumer. |
+| Scope | Integrate Lutara through Cargo as an independent UI dependency in kiviTuner. Keep Rust business logic, ECU communication and hardware safety in kiviTuner, independent of UI rendering, scheduling, and power-saving policies. Migrate React/Tauri capabilities with general-purpose APIs. Validate simulated hardware workflows and compare with the matched React/Tauri baseline before physical use. Validate resource use on representative kiviTuner datasets and interactions with application storage outside the framework. |
+| Deliverables | Integrated kiviTuner UI, workflow test results, and a record of any general-purpose framework fixes. |
+| Dependencies | Phase 4 capabilities and Phase 5 budget verification. |
+| Acceptance criteria | Representative calibration and telemetry workflows pass. Slow rendering and inactive windows leave critical hardware operations independent. ECU-specific behavior resides in the application. |
+| Non-goals | ECU logic in Lutara, hardware-protocol redesign, and unrelated application features. |
+| Completion criteria | End-to-end integration evidence verifies the workflows and the UI/hardware boundary. |
+
+## Phase 7 · Production validation and release
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Establish desktop release readiness under MIT OR Apache-2.0. |
+| Scope | Linux, Windows, and macOS compatibility, architecture review and production validation, headless regression runs, accessibility and performance checks, distribution-level provenance and notices, documentation, onboarding, CI, packaging and release artifacts. Validate resource teardown, correctness after invalidation and memory stability. |
+| Deliverables | Desktop test matrix, stable APIs, license and provenance records, developer documentation and tooling, packaging and verified release candidate artifacts. GitHub release and crates.io publication each need explicit approval. |
+| Dependencies | Phase 6 integration and the earlier correctness and measurement evidence. |
+| Acceptance criteria | Required desktop and headless checks pass. Documentation reproduces supported workflows. Artifacts and notices match the intended release. |
+| Non-goals | Future platform expansion and publishing or pushing without explicit authorization. |
+| Completion criteria | Release evidence verifies readiness. Record publication as complete only after an explicitly authorized release is verified. |
+
+## Future · Bindings, mobile, web, and native backends
+
+| Gate | Definition |
+| --- | --- |
+| Objectives | Evaluate expansion after the Rust desktop framework matures. |
+| Scope | C ABI, C/C++, Go and Python bindings, Android and iOS, web targets via WebAssembly and optional external agent tooling such as MCP or RPC. Potential independent renderers include direct Metal, Vulkan, DirectX 11/12, and OpenGL/GLES. Consider other APIs only for concrete requirements. Optional persistent caches or other renderer-specific strategies require measured benefit and separate approval under the existing gate. |
+| Deliverables | For each approved initiative, an evidence-based proposal and a validated implementation with documentation. |
+| Dependencies | A mature Rust framework, Phase 7 desktop validation, and explicit approval for the initiative. |
+| Acceptance criteria | Each addition has a justified maintenance cost and passes compatibility, correctness, licensing, and resource checks. Direct renderers require representative comparisons with the selected path. The core keeps its lean Rust-first configuration and ordinary application UI code stays portable. |
+| Non-goals | Mandatory foreign runtimes, scope expansion without approval, and speculative backend duplication. |
+| Completion criteria | Track and verify completion per approved initiative. Unapproved initiatives remain deferred. |

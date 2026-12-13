@@ -1,0 +1,389 @@
+# Lutara — Engineering Constitution
+
+## Identity
+
+- Project: Lutara
+- Developer: KaivyLabs
+- Origin: Indonesia
+- Inspiration: Javan langur and Nusantara
+- License target: MIT OR Apache-2.0
+- Repository: kaivyy/lutara
+
+## Mission
+
+Build an independently implemented, reusable, general-purpose native Rust GUI
+framework and rendering engine. Example windows, galleries, dashboards, and
+visualizations serve demonstration, testing, validation, and benchmarking.
+End-user applications, browser engines, game engines, graphics API
+replacements, and ECU-specific frameworks are outside Lutara's scope.
+
+Beautiful by default. Simple by design. Native by nature.
+
+## Permanent product principles
+
+Apply these acceptance criteria in each phase where the milestone can supply
+evidence. Record which claims still need qualification.
+
+1. **Easy to use, including for beginners.** Verify the ordinary path with a
+   small runnable example and clear, predictable defaults.
+2. **Rapid development with minimal boilerplate.** Use typed Rust composition
+   and app-owned state. Offer progressive customization through tokens, themes,
+   variants, local overrides and custom composition. Keep rendering, resource
+   management and native integration inside Lutara.
+3. **Agentic-friendly without AI runtimes.** Reuse the component tree,
+   semantic identity, layout, and ordinary event dispatch for logic tests.
+   Capture screenshots on demand. Keep optional external agent tooling outside
+   the production runtime. General CLI, MCP and RPC integration remain deferred.
+4. **Exceptionally fast and responsive.** Check invalidation and input behavior
+   and measure representative workloads before making performance claims.
+5. **Premium, elegant and professional by default.** Inspect rendered states
+   for hierarchy, contrast, alignment and focus. Take visual inspiration from
+   shadcn and typed styling inspiration from Tailwind. Use official docs or
+   targeted source inspection where useful and implement independently.
+6. **Exceptionally resource and energy efficient.** Track applicable CPU,
+   GPU, RAM, VRAM, storage, compilation and energy costs with reproducible
+   evidence. Measure physical energy separately from headless correctness.
+
+## Primary goals
+
+- Minimal CPU, RAM, VRAM and power consumption.
+- Fast clean and incremental compilation.
+- Small executable and dependency footprint.
+- Modern React-like component architecture.
+- Tailwind-like styling ergonomics.
+- shadcn-like visual quality.
+- Native 2D and optional 3D rendering.
+- Linux headless-first development.
+- Windows, macOS and Linux desktop support.
+- First-class automated UI testing.
+- Independent frontend and backend architecture.
+- Excellent Rust developer experience.
+- Long-term maintainability and minimal implementation complexity.
+
+## Architecture direction
+
+- Keep the UI core and ordinary Rust API independent of concrete GPU types.
+  Use a small backend-neutral 2D scene and keep device resources and
+  presentation inside the renderer. Define boundaries by ownership and
+  responsibility. Start with internal modules.
+- Evaluate wgpu as the preferred initial GPU renderer candidate. Preserve a
+  separate CPU software path for headless pixels and supported 2D fallback.
+  Keep 3D optional and evaluate sharing resources with 2D where supported.
+- Use event-driven rendering with explicit invalidation, coalesced wakeups, and
+  sleeping idle event loops. Track redraw requests, renderer submissions,
+  presentation, and native wakeups separately. Prefer compatible integrated or
+  low-power adapters and validate the actual selection on physical hardware.
+- Use viewport virtualization, bounded caches, lazy allocation, minimal render
+  targets, and resource reuse where beneficial. Keep heavyweight dependencies
+  optional where practical. Preserve accessibility, text shaping, typography,
+  and input correctness.
+- Require Phase 1 evidence and explicit user approval before adopting an
+  architecture or dependency. Follow the [foundation proposal](research/reports/16-architecture-recommendations.md#phase-1-foundation-proposal)
+  and [roadmap gates](ROADMAP.md) for evaluation and implementation.
+
+## Architecture and code quality
+
+Apply these standards in every milestone. Give each module a cohesive
+responsibility. Keep coupling low through encapsulation and clear ownership.
+Keep dependency types at their implementation boundaries so a dependency can
+be replaced without changing ordinary UI code. Make state and resource
+lifetimes explicit. Apply SOLID pragmatically with KISS, YAGNI, and DRY. Share
+proven behavior without hiding it behind speculative abstractions. Keep Rust
+code testable, with predictable names and documented public behavior.
+
+Keep the single crate. Place components, layout, input, and scene assembly in
+`src/ui/`. Share resolved geometry and identity for drawing, dispatch, and
+semantic inspection. Keep editor, choice and Slider behavior renderer-free.
+Applications own committed values and can accept or decline proposals.
+During a Slider drag, retain only the grab offset and last sample alongside
+the existing pointer target. Keep the readout and thumb tied to the same
+committed snapshot. [Phase 3F interaction policy](docs/foundation-summary.md#phase-3f-interaction)
+Keep themes, text shaping and glyph resources, ordered
+scene commands, renderers, and native integration in their owner modules.
+
+## Permanent anti-slop review
+
+At each acceptance checkpoint, verify the public path against real behavior.
+Keep fixtures outside production. Reject inert controls, placeholder APIs,
+unnecessary wrappers, duplicate state or layout, and silent substitutions.
+Name constrained capabilities precisely. Test invalid inputs and teardown.
+Review actual pixels, contrast, themes, clipping and keyboard behavior where
+applicable. Record the scoped review, source, measurements and open limits.
+Keep raw qualification files and their hard links immutable. Count shared
+inodes once when checking storage.
+
+Use the [three Phase 3 batches](ROADMAP.md#phase-3-batches) in order. Keep
+internal checkpoints, dependency approvals and resource guards in force.
+Only the current authorized batch may proceed. For visual content, keep
+validated RGBA inputs with their owners and bound both scene references
+and renderer uploads. [Phase 3G evidence](docs/foundation-summary.md#phase-3g-visual-components)
+
+For Phase 3H, preserve keyed identity across insertion and reorder. Mount
+only viewport rows for fixed-extent collections. Reuse the resolved nodes for
+overlay order, clipping and semantic ancestry. Reject stale actions. Keep
+password payloads out of inspection, clipboard output, diagnostics and paint.
+Use the approved grapheme dependency in logic tests. Separate internal
+dispatch from native transport and assistive-technology qualification.
+Re-render against retained gallery goldens in memory when fresh copies would
+duplicate verified evidence. Retain separate adapter traces and preserve the
+original PNG and PPM files.
+[Phase 3H boundaries](docs/foundation-summary.md#phase-3h-layout-and-advanced-ui)
+
+The [3H layout decision](docs/foundation-summary.md#phase-3h-layout-and-advanced-ui)
+uses approved stock Taffy 0.15.1 with defaults off and only std and
+flexbox. Preserve the [MIT notice](research/provenance/taffy-0.15.1-LICENSE).
+Verify locked offline inputs and Cargo artifact features. Keep solver indices
+and the two measurement slots per measured leaf local to one solve. Preserve one
+committed layout and the public builders. Count local isolated trial outputs
+and local 3H/3I evidence directories alongside
+the existing supervised scope in one inode-aware scan before more builds.
+The original supervisor alone omits these additions. The user permanently
+raised the scoped development storage ceiling to **50 GiB (`53,687,091,200 B`)**
+for authorized development artifacts, compilation outputs, verified Cargo caches,
+and evidence (superseding prior 8 GiB and 10 GiB caps without relaxing runtime
+RAM, VRAM, cache, binary-size, startup, or energy targets). Keep the nine
+previously absent standalone Phase 2E–2F / 3A–3G evidence directories recorded
+as a historical limitation. Scoped parallel entry authorized the [3I internal qualification](docs/foundation-summary.md#phase-3i-shell-and-motion).
+Keep shell state in the application, reuse the ordinary dispatch and semantic
+tree, and restrict motion scheduling to visible, drawable work. Preserve
+controlled-time tests, reduced motion and zero idle deadlines. [Phase 3J hardening and final production integration](docs/foundation-summary.md#phase-3j-final-integration)
+integrated the approved optional Linux features (`native-clipboard` with
+`arboard =3.7.0`, `desktop-cpu` with `softbuffer =0.4.8` / `tiny-xlib 0.2.5`,
+strictly opt-in `accessibility` with `accesskit =0.25.2` + `accesskit_unix =0.24.2`,
+and the external pinned `NotoSansArabic` v2.012 OFL-1.1 fixture in
+`research/fixtures/arabic-font/`) while keeping `#![forbid(unsafe_code)]`, zero
+third-party public UI API leakage, and `smithay-clipboard 0.7.3` rejected for
+direct use. Default/headless/GPU baseline graphs stay at `2/47/140` external
+packages (`desktop-cpu` `103` with `0` GPU crates, `native-clipboard` `18` / `+1`
+over GPU, `accessibility` `88` / `+63` over GPU) across `80` logic, `99` CPU,
+`99` Intel UHD 630, and `99` Lavapipe tests (`63` gallery + `2` Arabic + `2`
+counter frames, `0` warnings). The GitHub Foundation Checkpoint (`v0.1.0-dev.1`,
+`main` baseline + `dev` branch, dual-licensed `MIT OR Apache-2.0`) is established
+ahead of a separately authorized Phase 4A read-only pinned Rune FX source audit;
+full Phase 1–3 cross-platform closure and Phase 4 implementation remain gated.
+[Platform readiness and open gates](docs/platforms-and-features.md)
+
+## Anti-bloat rules
+
+- No WebView.
+- No Electron.
+- No mandatory JavaScript runtime.
+- No mandatory Node.js toolchain.
+- No mandatory async runtime.
+- No full game engine.
+- No unnecessary procedural macros.
+- No premature custom DSL or compiler.
+- No unnecessary data copies.
+- No unbounded caches.
+- No speculative abstractions.
+- Do not sacrifice correctness for binary size.
+- Follow KISS and YAGNI. Build the smallest coherent architecture in working
+  vertical slices with minimal public APIs. Add crates and layers only for
+  concrete requirements that existing modules cannot meet simply.
+- Avoid unnecessary traits, generics, macros, dynamic dispatch, indirection, and
+  speculative extensibility. Keep unsafe Rust minimal, isolated, documented,
+  and justified with explicit safety invariants.
+- Prefer mature lightweight libraries when justified. Reimplement complex
+  algorithms only for a concrete benefit. Evaluate every dependency's
+  maintenance, build, runtime, and licensing costs.
+- Require benchmark evidence before adding substantial optimization complexity,
+  including schedulers, allocators, batching, or caching. Prioritize correctness
+  and maintainability over insignificant micro-optimizations.
+
+## Cache, resource, and storage policy
+
+- Cache for concrete reuse. Prefer existing library facilities and standard Rust
+  collections. Allocate lazily, define ownership, invalidation and release, and
+  bound substantial growth using workload-based, format-aware byte estimates
+  where practical. Add complex eviction, concurrency or allocators only when
+  measurements justify them.
+- Renderers own backend resources and release or recycle them after their last
+  safe use. Keep cache maintenance on existing work or lifecycle events where
+  practical so idle loops can sleep. Keep optional 3D backing out of ordinary
+  2D apps.
+- Application data and persistence belong to consumers. Core UI and
+  virtualization require no database, durable key-value store or cache service.
+  Keep data indexing and pagination separate from rendering and avoid
+  unnecessary copies.
+- Prefer Cargo's build and dependency caches and record their state in
+  comparisons. Consider sccache only after measuring build cost. Use Git and
+  source search for repository navigation and reuse the pinned audits and
+  continuity documents. Custom indexers, vector stores and retrieval
+  infrastructure require a concrete future need.
+- See the [resource policy](research/reports/09-memory-and-performance.md#lutara-cache-and-storage-policy)
+  and [benchmark protocol](docs/foundation-summary.md#cache-and-lifecycle-measurement).
+
+## Visual effects policy
+
+Implement effects only inside their approved roadmap slice. Keep heavyweight
+effects optional, allocate resources on first use, and reuse bounded
+intermediate textures, buffers and pipelines where measured. Explicitly
+invalidate affected work and avoid redundant passes and uploads. Keep the idle
+loop asleep and stop animation scheduling at completion. Document CPU support
+or a lightweight fallback. Measure visual correctness, build and runtime
+costs before broad adoption. Future capabilities by themselves justify no
+effect dependencies, shader framework or offscreen render graph.
+Begin Phase 4 with the [pinned Rune FX source audit](ROADMAP.md#rune-fx-source-audit).
+Keep runnable examples, benchmark fixtures, Lab tooling and curated showcase
+assets separate from framework runtime and release packages.
+[Visual effects staging](ROADMAP.md#visual-effects-staging) · [Demos and showcases](ROADMAP.md#demos-and-showcases)
+
+## Reference repositories
+
+All reference source code is located in:
+
+`research/references/` (local read-only checkouts, excluded from Git)
+
+Study the following repositories:
+
+- slint
+- makepad
+- wxDragon
+- rune
+- gpui
+
+Treat reference repositories as read-only.
+
+Study architecture, algorithms, rendering, event handling,
+state management, text, layout, memory, accessibility,
+platform integration, compilation and power efficiency.
+
+Implement Lutara independently.
+Respect all licenses and record code provenance.
+Never blindly copy or merge reference implementations.
+
+## Research before implementation
+
+Produce evidence-based research reports before locking
+architecture or adding production dependencies.
+
+Every technical claim must reference actual source files,
+symbols, commit hashes or reproducible measurements.
+
+Distinguish verified facts from assumptions.
+
+Do not fabricate benchmarks.
+
+## Development environment
+
+- Project working directory: repository root (local reference environment: headless Linux x86_64, 3 online CPU cores, 12–16 GiB RAM)
+- Windows and macOS available for separate native testing once approved
+
+Resource constraints:
+
+- Default to at most 2 parallel Cargo build jobs.
+- Build one reference framework at a time.
+- Keep each framework's manifests, lockfiles and build directories independent.
+  Use a fresh build directory for each clean run and reuse its warm directory
+  for no-op and incremental measurements. Keep reference frameworks outside
+  Lutara's root Cargo workspace. Preserve verified dependency caches in place.
+- After all required framework workloads finish, validate the results and
+  retain evidence and required artifacts. Propose only verified, unneeded
+  compiled paths for cleanup and obtain explicit approval before deletion.
+  Follow the [benchmark artifact policy](docs/foundation-summary.md#build-artifact-lifecycle).
+- Check available RAM, swap and storage before builds.
+- Avoid downloading unnecessary dependencies.
+- Avoid expensive builds during source-code research.
+- Do not modify system configuration without approval.
+- Do not delete unrelated files or caches.
+
+## Benchmark requirements
+
+Use pinned source evidence and decision-specific validation for Phase 1.
+Prioritize Lutara performance as its workloads become available. Preserve
+W0–W7 and all six comparators for targeted use under the
+[benchmark protocol](docs/foundation-summary.md#phase-1-targeted-validation).
+
+Track the following when the workload and test environment support it:
+
+- Clean build time.
+- Incremental build time.
+- Peak compilation memory.
+- Dependency count.
+- Build artifact storage.
+- Stripped executable size.
+- Cold and warm startup.
+- Idle and active CPU usage.
+- Idle and active RAM usage.
+- GPU and VRAM usage.
+- Frame time and input latency.
+- Energy consumption.
+- CPU wakeups.
+- Large table virtualization.
+- 2D and 3D rendering performance.
+
+For comparative claims use identical workloads and equivalent visual quality.
+Keep the matched Tauri/WebView baseline for kiviTuner migration comparisons.
+Record hardware, OS, compiler, features and revisions.
+
+Headless software rendering is not representative
+of physical GPU performance or energy consumption.
+
+## Initial production application
+
+kiviTuner is the intended first real-world consumer and remains an independent
+application.
+
+Lutara must remain a general-purpose UI framework.
+Do not embed ECU-specific business logic into Lutara.
+
+Support future requirements such as:
+
+- Virtualized hex editor.
+- Large calibration tables.
+- Heatmaps.
+- Real-time telemetry.
+- Waveforms and charts.
+- Interactive 3D surface visualization.
+- Dockable panels and multiple windows.
+
+Keep critical hardware operations independent of UI
+rendering, scheduling and power-saving policies.
+
+## Future roadmap
+
+Defer the following until the Rust framework matures:
+
+- C ABI.
+- Go bindings.
+- C and C++ bindings.
+- Python bindings.
+- Android and iOS.
+- WebAssembly.
+- Independent direct Metal, Vulkan, DirectX 11/12, and OpenGL/GLES renderers.
+- Other renderer implementations only where concrete requirements justify them.
+
+## Workflow
+
+1. Research.
+2. License audit.
+3. Benchmark planning.
+4. Architecture decisions.
+5. Technical specification.
+6. Minimal prototype.
+7. Validation.
+8. Optimization.
+9. Production integration.
+10. Documentation and release.
+
+Do not skip research and validation.
+
+Do not publish to crates.io, push to GitHub, access
+credentials or perform destructive operations without
+explicit user authorization.
+
+## Project continuity
+
+Before starting any task, read `PROJECT_CONTEXT.md`, `ROADMAP.md`,
+and `CHECKLIST.md`. Resume from the current unfinished milestone
+within the authorized task scope.
+
+After completing a task, synchronize the affected architecture, dependency,
+resource, product, and platform status in `AGENTS.md`, `PROJECT_CONTEXT.md`,
+`ROADMAP.md`, `CHECKLIST.md`, `README.md`, and relevant decision reports.
+Preserve historical measurements and distinguish approved, proposed,
+deferred, and blocked work. Mark work complete only when verified.
+Write each task report and completion record under the existing
+`research/reports/` directory. Link the record to the report and identify
+any pending gates. Keep local qualification artifacts ignored by Git.
+Do not expand the project scope without explicit user approval.

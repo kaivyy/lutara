@@ -1,0 +1,57 @@
+# Third-Party Notices and Provenance
+
+Lutara itself is dual-licensed under `MIT OR Apache-2.0` (`LICENSE-MIT` and `LICENSE-APACHE`).
+This document summarizes third-party font fixtures, independently authored assets, direct crate licenses, transitive provenance records, and open licensing gates.
+
+## 1. Included Font Fixtures
+
+Font fixtures live outside Lutara library binaries or are explicitly scoped to example and test verification so applications keep control over embedded font payloads:
+
+- **IBM Plex Sans Text (`v6.4.2`, commit `242c4cccd37e87985a5337815c99b960ef13c65c`):**
+  - Path: `research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf` (`202,284` bytes, SHA-256 `4abc4919d313b56a5e3ffdb249ed2450392a5df21478aa4e25ff23901398b1fb`).
+  - License: SIL Open Font License 1.1 (`OFL-1.1`), `Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"`.
+  - License text: [IBM Plex LICENSE.txt](research/benchmarks/foundation-input-review/font/LICENSE.txt) (`SHA256SUMS` in the same folder).
+  - Redistribution condition: preserve IBM's copyright notice and OFL-1.1 text when redistributing the font; do not use Reserved Font Name `"Plex"` on modified versions without explicit permission.
+
+- **Noto Sans Arabic Variable (`Version 2.012`, external pinned test fixture):**
+  - Path: `research/fixtures/arabic-font/NotoSansArabic-vf.ttf` (`844,676` bytes, SHA-256 `63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e`).
+  - License: SIL Open Font License 1.1 (`OFL-1.1`), `Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)`.
+  - License text: [Noto Sans Arabic OFL.txt](research/fixtures/arabic-font/OFL.txt) (`SHA256SUMS` in the same folder).
+  - Usage boundary: loaded explicitly at runtime via `TextEngine::with_fallbacks` in RTL fallback tests; never embedded into default production binaries.
+
+## 2. Independently Authored Assets and Fixtures
+
+The following repository assets were authored independently for Lutara under `MIT OR Apache-2.0`:
+
+- GPU quad shader: `src/gpu/quad.wgsl`
+- Vector-free geometric UI icons rendered via `src/ui/` (`src/ui/visual_paint.rs`)
+- Procedural example illustration pixel array: `examples/shared/landscape.rs`
+- Phase 2A counter golden captures (`research/benchmarks/lutara-cpu-foundation/screenshots/{before,after}.{ppm,png}`)
+- Curated showcase PNG captures (`docs/assets/*.png`)
+
+## 3. Pinned Direct Crate Dependencies
+
+Exact pins and resolved graph ledger live in `Cargo.toml`, `Cargo.lock`, [research/provenance/approved-phase3j-pins.tsv](research/provenance/approved-phase3j-pins.tsv), [research/provenance/verified-archives.tsv](research/provenance/verified-archives.tsv), and [research/provenance/license-provenance.tsv](research/provenance/license-provenance.tsv).
+
+| Direct crate | Pinned version | Enabled features | Declared SPDX / terms | Notice notes |
+| --- | --- | --- | --- | --- |
+| `taffy` | `=0.15.1` | `std`, `flexbox` (defaults off) | `MIT` | Archive omits `LICENSE`; verified upstream notice (`Copyright (c) 2018 Visly Inc.`, `Copyright (c) 2026 Taffy Authors`) preserved in [taffy-0.15.1-LICENSE](research/provenance/taffy-0.15.1-LICENSE). |
+| `unicode-segmentation` | `=1.14.0` | default (`0` extra deps) | `MIT OR Apache-2.0` | Verified archive SHA-256 `8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc`. |
+| `tiny-skia` | `=0.12.0` | `std` (`cpu-headless` / `desktop-cpu`) | `BSD-3-Clause` | Preserve BSD-3-Clause conditions and upstream Skia attribution in binary distributions. |
+| `cosmic-text` | `=0.19.0` | `std`, `swash` | `MIT OR Apache-2.0` | Includes fontdb/HarfRust/Skrifa/Unicode tables; `unicode-linebreak` derived data carries Unicode terms. |
+| `winit` | `=0.30.13` | `rwh_06`, `x11`, `wayland`, `wayland-dlopen` (Linux) | `Apache-2.0` | Linux dynamic loading (`wayland-dlopen`, X11/XCB discovery); generated Wayland XML notices recorded in provenance ledger. |
+| `wgpu` | `=31.0.1` | `std`, `wgsl`, `vulkan` (Linux `desktop-gpu`) | `MIT OR Apache-2.0` | Includes Naga WGSL/SPIR-V translation; preserve MIT/Apache notices and Khronos/WGSL attribution where applicable. |
+| `softbuffer` | `=0.4.8` | `x11`, `x11-dlopen`, `wayland`, `wayland-dlopen` (Linux `desktop-cpu`) | `MIT OR Apache-2.0` | Uses `tiny-xlib 0.2.5` (`MIT OR Apache-2.0 OR Zlib`). |
+| `arboard` | `=3.7.0` | defaults off (Linux `native-clipboard`) | `MIT OR Apache-2.0` | Text-only X11 clipboard path; optional Wayland feature excluded. |
+| `accesskit` | `=0.25.2` | defaults off (Linux `accessibility`) | `MIT OR Apache-2.0` | Preserved notices: [accesskit-LICENSE-MIT](research/provenance/accesskit-LICENSE-MIT) and [accesskit-LICENSE-APACHE](research/provenance/accesskit-LICENSE-APACHE). |
+| `accesskit_unix` | `=0.24.2` | `async-io` (Linux `accessibility`) | `MIT OR Apache-2.0` | Strictly opt-in; excluded from logic, CPU, and default GPU profiles. |
+
+Full binary distribution notices across all transitive crates, dynamically loaded system libraries, and platform installers will undergo final verification in Phase 7 before any public crate or binary release.
+
+## 4. Excluded Materials and Unresolved Licensing Gates
+
+- **Reference framework clones (`research/references/`):** Slint, Makepad, wxDragon, Rune, and GPUI checkouts are local read-only study references and are intentionally excluded from this repository. Lutara source is independently authored and does not incorporate copied or relicensed code from those repositories (note in particular Slint's GPL/commercial terms and wxWidgets' Library Licence terms). See [research/reports/13-license-audit.md](research/reports/13-license-audit.md).
+- **macOS `dispatch 0.2.0` notice blocker:** Stock `winit 0.30.13` reaches `dispatch 0.2.0` via `objc2-foundation 0.2.2` on macOS targets. Upstream tag `0.2.0` omits a release-applicable MIT copyright and permission notice. macOS `desktop-gpu`, `desktop-cpu`, `native-clipboard`, and `accessibility` profiles remain unapproved until this notice gap closes.
+- **Windows desktop adoption gate:** Windows dependency/notice graphs (`2 / 46 / 111` for foundation DX12) remain approval-gated pending Windows service audits (`arboard`, `softbuffer`, `accesskit_windows`) and native qualification.
+- **Wayland native clipboard (`smithay-clipboard 0.7.3`):** Rejected for direct integration due to unsafe FFI signature (`pub unsafe fn new(*mut c_void)`) conflicting with `#![forbid(unsafe_code)]` and duplicate `sctk` dependencies.
+- **Deferred fallback fonts:** `NotoSansHebrew` (`v3.001` notice year discrepancy) and `NotoSansSC` (Adobe `"Source"` Reserved Font Name and Simplified Chinese scope) remain unapproved and excluded.

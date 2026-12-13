@@ -1,0 +1,54 @@
+[package]
+name = "lutara"
+version = "0.1.0-dev.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "General-purpose native Rust GUI framework and 2D rendering engine by KaivyLabs"
+repository = "https://github.com/kaivyy/lutara"
+readme = "README.md"
+
+[features]
+default = []
+cpu-headless = ["dep:cosmic-text", "dep:tiny-skia"]
+desktop-gpu = ["dep:cosmic-text", "dep:winit", "dep:wgpu"]
+desktop-cpu = ["cpu-headless", "dep:winit", "dep:softbuffer"]
+native-clipboard = ["dep:arboard"]
+accessibility = ["dep:accesskit", "dep:accesskit_unix"]
+
+[dependencies]
+taffy = { version = "=0.15.1", default-features = false, features = ["std", "flexbox"] }
+unicode-segmentation = "=1.14.0"
+cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"], optional = true }
+tiny-skia = { version = "=0.12.0", default-features = false, features = ["std"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"], optional = true }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "wgsl", "vulkan"], optional = true }
+softbuffer = { version = "=0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
+arboard = { version = "=3.7.0", default-features = false, optional = true }
+accesskit = { version = "=0.25.2", default-features = false, optional = true }
+accesskit_unix = { version = "=0.24.2", default-features = false, features = ["async-io"], optional = true }
+
+[[example]]
+name = "cpu_counter"
+required-features = ["cpu-headless"]
+
+[[example]]
+name = "native_counter"
+required-features = ["desktop-gpu"]
+
+[[example]]
+name = "native_gallery"
+required-features = ["desktop-gpu"]
+
+[[example]]
+name = "cpu_gallery"
+required-features = ["cpu-headless"]
+
+[[example]]
+name = "cpu_window_counter"
+required-features = ["desktop-cpu"]
+
+[[example]]
+name = "cpu_window_gallery"
+required-features = ["desktop-cpu"]

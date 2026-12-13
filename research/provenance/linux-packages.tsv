@@ -1,0 +1,327 @@
+lutara-foundation-input-review v0.0.0 (<review-root>)|desktop-gpu
+cosmic-text v0.19.0|std,swash,sys-locale
+bitflags v2.13.2|std
+fontdb v0.23.0|fs,memmap,memmap2,std
+log v0.4.35|
+memmap2 v0.9.12|
+libc v0.2.191|default,std
+slotmap v1.1.1|
+version_check v0.9.5|
+tinyvec v1.13.3|alloc,default
+ttf-parser v0.25.1|apple-layout,core_maths,glyph-names,no-std-float,opentype-layout,std,variable-fonts
+core_maths v0.1.1|
+libm v0.2.16|arch,default
+harfrust v0.5.2|std
+bitflags v2.13.2|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics
+bytemuck_derive v1.12.1 (proc-macro)|
+proc-macro2 v1.0.107|default,proc-macro
+unicode-ident v1.0.27|
+quote v1.0.47|default,proc-macro
+proc-macro2 v1.0.107|default,proc-macro (*)
+syn v3.0.10|clone-impls,default,derive,parsing,printing,proc-macro
+proc-macro2 v1.0.107|default,proc-macro (*)
+quote v1.0.47|default,proc-macro (*)
+unicode-ident v1.0.27|
+core_maths v0.1.1| (*)
+read-fonts v0.37.0|libm,std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+core_maths v0.1.1| (*)
+font-types v0.11.3|bytemuck,std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+smallvec v1.16.6|const_generics,const_new,union
+linebender_resource_handle v0.1.1|std
+log v0.4.35|
+rangemap v1.9.0|
+rustc-hash v2.1.4|
+self_cell v1.3.0|
+skrifa v0.40.0|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+read-fonts v0.37.0|libm,std (*)
+smol_str v0.3.7|
+swash v0.2.10|render,scale,std
+skrifa v0.44.0|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+read-fonts v0.41.0|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+font-types v0.12.7|bytemuck,std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+once_cell v1.21.4|alloc,default,race,std
+yazi v0.2.2|std
+zeno v0.3.3|eval,std
+sys-locale v0.3.2|
+unicode-bidi v0.3.18|hardcoded-data,std
+unicode-linebreak v0.1.5|
+unicode-script v0.5.9|
+unicode-segmentation v1.14.0|
+wgpu v31.0.1|std,vulkan,wgsl
+arrayvec v0.7.9|
+bitflags v2.13.2|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+cfg-if v1.0.5|
+concurrent-queue v2.5.0|std
+crossbeam-utils v0.8.23|
+document-features v0.2.12 (proc-macro)|default
+litrs v1.1.0|
+hashbrown v0.17.2|default-hasher,inline-more
+foldhash v0.2.0|
+log v0.4.35|
+profiling v1.0.18|
+raw-window-handle v0.6.2|alloc,std
+smallvec v1.16.6|const_generics,const_new,union
+static_assertions v1.1.0|
+wgpu-core v31.0.1|default,portable-atomic,renderdoc,std,vulkan,wgpu-core-deps-linux-android-bsd,wgsl
+arrayvec v0.7.9|
+bit-set v0.11.1|
+bit-vec v0.10.2|
+bit-vec v0.10.2|
+bitflags v2.13.2|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+document-features v0.2.12 (proc-macro)|default (*)
+hashbrown v0.17.2|default-hasher,inline-more (*)
+indexmap v2.15.0|
+equivalent v1.0.3|
+hashbrown v0.17.2|default-hasher,inline-more (*)
+log v0.4.35|
+naga v31.0.1|default,spv-out,wgsl-in
+arrayvec v0.7.9|
+bit-set v0.11.1| (*)
+bitflags v2.13.2|std
+cfg-if v1.0.5|
+codespan-reporting v0.13.1|
+unicode-width v0.2.3|cjk,default
+half v2.7.1|num-traits
+cfg-if v1.0.5|
+num-traits v0.2.19|libm
+libm v0.2.16|arch,default
+autocfg v1.5.1|
+zerocopy v0.8.66|derive,simd,zerocopy-derive
+zerocopy-derive v0.8.66 (proc-macro)|
+proc-macro2 v1.0.107|default,proc-macro (*)
+quote v1.0.47|default,proc-macro (*)
+syn v2.0.119|clone-impls,default,derive,full,parsing,printing,proc-macro
+proc-macro2 v1.0.107|default,proc-macro (*)
+quote v1.0.47|default,proc-macro (*)
+unicode-ident v1.0.27|
+hashbrown v0.17.2|default-hasher,inline-more (*)
+indexmap v2.15.0| (*)
+libm v0.2.16|arch,default
+log v0.4.35|
+naga-types v31.0.1|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+hashbrown v0.17.2|default-hasher,inline-more (*)
+indexmap v2.15.0| (*)
+rustc-hash v1.1.0|
+num-traits v0.2.19|libm (*)
+once_cell v1.21.4|alloc,default,race,std
+rustc-hash v1.1.0|
+spirv v0.4.0+sdk-1.4.341.0|
+bitflags v2.13.2|std
+thiserror v2.0.21|
+thiserror-impl v2.0.21 (proc-macro)|
+proc-macro2 v1.0.107|default,proc-macro (*)
+quote v1.0.47|default,proc-macro (*)
+syn v3.0.10|clone-impls,default,derive,parsing,printing,proc-macro (*)
+unicode-ident v1.0.27|
+cfg_aliases v0.2.2|
+naga-types v31.0.1|std (*)
+num-traits v0.2.19|libm (*)
+profiling v1.0.18|
+raw-window-handle v0.6.2|alloc,std
+rustc-hash v1.1.0|
+scopeguard v1.2.0|
+smallvec v1.16.6|const_generics,const_new,union
+thiserror v2.0.21| (*)
+wgpu-core-deps-linux-android-bsd v31.0.1|renderdoc,vulkan
+wgpu-hal v31.0.1|portable-atomic,renderdoc,vulkan
+arrayvec v0.7.9|
+ash v0.38.0+1.3.281|debug,default,libloading,loaded,std
+libloading v0.8.9|
+cfg-if v1.0.5|
+bitflags v2.13.2|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+cfg-if v1.0.5|
+gpu-allocator v0.28.0|hashbrown,vulkan
+ash v0.38.0+1.3.281|debug,default,libloading,loaded,std (*)
+hashbrown v0.16.1|allocator-api2,default,default-hasher,equivalent,inline-more,raw-entry
+allocator-api2 v0.2.22|alloc
+equivalent v1.0.3|
+foldhash v0.2.0|
+log v0.4.35|
+presser v0.3.1|
+thiserror v2.0.21| (*)
+hashbrown v0.17.2|default-hasher,inline-more (*)
+libc v0.2.191|default,std
+libloading v0.8.9| (*)
+log v0.4.35|
+naga v31.0.1|default,spv-out,wgsl-in (*)
+naga-types v31.0.1|std (*)
+ordered-float v5.5.1|
+num-traits v0.2.19|libm (*)
+profiling v1.0.18|
+raw-window-handle v0.6.2|alloc,std
+renderdoc-sys v1.1.0|
+scopeguard v1.2.0|
+smallvec v1.16.6|const_generics,const_new,union
+static_assertions v1.1.0|
+thiserror v2.0.21| (*)
+wgpu-naga-bridge v31.0.1|
+naga v31.0.1|default,spv-out,wgsl-in (*)
+wgpu-types v31.0.1|std
+bitflags v2.13.2|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+log v0.4.35|
+macro_rules_attribute v0.2.3|default
+macro_rules_attribute-proc_macro v0.2.3 (proc-macro)|
+pastey v0.2.3 (proc-macro)|
+naga-types v31.0.1|std (*)
+raw-window-handle v0.6.2|alloc,std
+static_assertions v1.1.0|
+wgpu-sync v31.0.1|portable-atomic,std
+cfg-if v1.0.5|
+lock_api v0.4.14|atomic_usize,default
+scopeguard v1.2.0|
+once_cell v1.21.4|alloc,default,race,std
+parking_lot v0.12.5|default
+lock_api v0.4.14|atomic_usize,default (*)
+parking_lot_core v0.9.12|
+cfg-if v1.0.5|
+libc v0.2.191|default,std
+smallvec v1.16.6|const_generics,const_new,union
+wgpu-types v31.0.1|std (*)
+cfg_aliases v0.2.2|
+wgpu-hal v31.0.1|portable-atomic,renderdoc,vulkan (*)
+wgpu-naga-bridge v31.0.1| (*)
+wgpu-sync v31.0.1|portable-atomic,std (*)
+wgpu-types v31.0.1|std (*)
+cfg_aliases v0.2.2|
+wgpu-hal v31.0.1|portable-atomic,renderdoc,vulkan (*)
+wgpu-sync v31.0.1|portable-atomic,std (*)
+wgpu-types v31.0.1|std (*)
+cfg_aliases v0.2.2|
+winit v0.30.13|ahash,bytemuck,memmap2,percent-encoding,rwh_06,sctk,wayland,wayland-backend,wayland-client,wayland-dlopen,wayland-protocols,wayland-protocols-plasma,x11,x11-dl,x11rb
+ahash v0.8.17|default,getrandom,no-rng,runtime-rng,std
+cfg-if v1.0.5|
+getrandom v0.4.4|
+cfg-if v1.0.5|
+libc v0.2.191|default,std
+once_cell v1.21.4|alloc,default,race,std
+zerocopy v0.8.66|derive,simd,zerocopy-derive (*)
+version_check v0.9.5|
+bitflags v2.13.2|std
+bytemuck v1.25.2|bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+calloop v0.13.0|
+bitflags v2.13.2|std
+log v0.4.35|
+polling v3.12.0|
+cfg-if v1.0.5|
+rustix v1.1.6|alloc,default,event,fs,net,pipe,process,shm,std,system,time
+bitflags v2.13.2|std
+linux-raw-sys v0.12.1|auxvec,elf,errno,general,if_ether,ioctl,net,netlink,no_std,prctl,system,xdp
+rustix v0.38.44|alloc,default,event,fs,libc-extra-traits,pipe,process,shm,std,system,thread,use-libc-auxv
+bitflags v2.13.2|std
+linux-raw-sys v0.4.15|elf,errno,general,ioctl,no_std,prctl,system
+slab v0.4.12|default,std
+thiserror v1.0.69|
+thiserror-impl v1.0.69 (proc-macro)|
+proc-macro2 v1.0.107|default,proc-macro (*)
+quote v1.0.47|default,proc-macro (*)
+syn v2.0.119|clone-impls,default,derive,full,parsing,printing,proc-macro (*)
+cursor-icon v1.2.0|alloc,default,std
+dpi v0.1.2|default,std
+libc v0.2.191|default,std
+memmap2 v0.9.12| (*)
+percent-encoding v2.3.2|alloc,default,std
+raw-window-handle v0.6.2|alloc,std
+rustix v0.38.44|alloc,default,event,fs,libc-extra-traits,pipe,process,shm,std,system,thread,use-libc-auxv (*)
+smithay-client-toolkit v0.19.2|calloop,calloop-wayland-source
+bitflags v2.13.2|std
+calloop v0.13.0| (*)
+calloop-wayland-source v0.3.0|
+calloop v0.13.0| (*)
+rustix v0.38.44|alloc,default,event,fs,libc-extra-traits,pipe,process,shm,std,system,thread,use-libc-auxv (*)
+wayland-backend v0.3.17|client_system,dlopen
+downcast-rs v1.2.1|default,std
+rustix v1.1.6|alloc,default,event,fs,net,pipe,process,shm,std,system,time (*)
+scoped-tls v1.0.1|
+smallvec v1.16.6|const_generics,const_new,union
+wayland-sys v0.31.11|client,dlopen,once_cell
+dlib v0.5.3|
+libloading v0.8.9| (*)
+log v0.4.35|
+once_cell v1.21.4|alloc,default,race,std
+pkg-config v0.3.34|
+cc v1.14.0|
+find-msvc-tools v0.1.18|
+shlex v2.0.1|default,std
+wayland-client v0.31.15|
+bitflags v2.13.2|std
+rustix v1.1.6|alloc,default,event,fs,net,pipe,process,shm,std,system,time (*)
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-scanner v0.31.11 (proc-macro)|
+proc-macro2 v1.0.107|default,proc-macro (*)
+quick-xml v0.41.0|default
+memchr v2.8.4|alloc,default,std
+quote v1.0.47|default,proc-macro (*)
+cursor-icon v1.2.0|alloc,default,std
+libc v0.2.191|default,std
+log v0.4.35|
+memmap2 v0.9.12| (*)
+rustix v0.38.44|alloc,default,event,fs,libc-extra-traits,pipe,process,shm,std,system,thread,use-libc-auxv (*)
+thiserror v1.0.69| (*)
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-client v0.31.15| (*)
+wayland-csd-frame v0.3.0|
+bitflags v2.13.2|std
+cursor-icon v1.2.0|alloc,default,std
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-cursor v0.31.14|
+rustix v1.1.6|alloc,default,event,fs,net,pipe,process,shm,std,system,time (*)
+wayland-client v0.31.15| (*)
+xcursor v0.3.12|
+wayland-protocols v0.32.13|client,staging,unstable,wayland-client
+bitflags v2.13.2|std
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-client v0.31.15| (*)
+wayland-scanner v0.31.11 (proc-macro)| (*)
+wayland-protocols-wlr v0.3.12|client,wayland-client
+bitflags v2.13.2|std
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-client v0.31.15| (*)
+wayland-protocols v0.32.13|client,staging,unstable,wayland-client (*)
+wayland-scanner v0.31.11 (proc-macro)| (*)
+wayland-scanner v0.31.11 (proc-macro)| (*)
+xkeysym v0.2.1|
+smol_str v0.2.2|default,std
+tracing v0.1.44|
+pin-project-lite v0.2.19|
+tracing-core v0.1.37|
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-client v0.31.15| (*)
+wayland-protocols v0.32.13|client,staging,unstable,wayland-client (*)
+wayland-protocols-plasma v0.3.12|client,wayland-client
+bitflags v2.13.2|std
+wayland-backend v0.3.17|client_system,dlopen (*)
+wayland-client v0.31.15| (*)
+wayland-protocols v0.32.13|client,staging,unstable,wayland-client (*)
+wayland-scanner v0.31.11 (proc-macro)| (*)
+x11-dl v2.21.0|
+libc v0.2.191|default,std
+once_cell v1.21.4|alloc,default,race,std
+pkg-config v0.3.34|
+x11rb v0.13.2|allow-unsafe-code,as-raw-xcb-connection,dl-libxcb,libc,libloading,once_cell,randr,render,resource_manager,shape,xfixes,xinput,xkb
+as-raw-xcb-connection v1.0.1|alloc,default
+gethostname v1.1.0|
+rustix v1.1.6|alloc,default,event,fs,net,pipe,process,shm,std,system,time (*)
+libc v0.2.191|default,std
+libloading v0.8.9| (*)
+once_cell v1.21.4|alloc,default,race,std
+rustix v1.1.6|alloc,default,event,fs,net,pipe,process,shm,std,system,time (*)
+x11rb-protocol v0.13.2|randr,render,resource_manager,shape,std,xfixes,xinput,xkb
+xkbcommon-dl v0.4.2|x11
+bitflags v2.13.2|std
+dlib v0.5.3| (*)
+log v0.4.35|
+once_cell v1.21.4|alloc,default,race,std
+xkeysym v0.2.1|
+cfg_aliases v0.2.2|

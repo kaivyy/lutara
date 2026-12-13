@@ -1,0 +1,18 @@
+# Phase 0G · Energy efficiency
+
+## Verified scheduling differences
+
+- Slint's winit branch resets to wait mode, computes timer deadlines and coalesces redraws. Minimized windows gate animation redraws. Makepad's HAL distinguishes frame work, clock requests and completion and can sleep while waiting. [Slint scheduling](01-slint-audit.md#scheduling-builds-testing-and-extensibility) · [Makepad scheduling](02-makepad-audit.md#lifecycle-state-layout-and-scheduling)
+- wxDragon coalesces producer notifications for a main-thread queue and invokes callbacks outside its lock. Native idle scheduling and modal wakeups are delegated to wxWidgets and remain UNVERIFIED. [wxDragon event loop](03-wxdragon-audit.md#rust-api-ffi-and-event-loop)
+- Rune selects wait, deadline or poll based on active work and separates frame eligibility from swap-chain availability. Its default GPU picker can prioritize compositor affinity before a low-power request. [Rune scheduling and adapter selection](04-rune-audit.md#presentation-gpu-selection-and-scheduling)
+- GPUI can park its Wayland frame loop while visible X11 windows use periodic refresh timers. Apple display links and a Windows vsync waiter can wake without requiring UI reconstruction. GPUI's native wgpu ranks compositor match, then discrete ahead of integrated after an explicit override. Its Metal path has a low-power preference and the D3D11 path takes the first enumerated compatible adapter. [GPUI scheduling](05-gpui-audit.md#scheduling-and-gpu-selection)
+
+## Policies to evaluate
+
+1. Block between UI turns when there is no actionable work. Queue a single producer wake per pending drain, run callbacks outside queue locks, impose fair drain limits and rearm if work arrives during the drain. Use a monotonic deadline for the next timer or frame that can actually change output.
+2. Track dirty state, layout/scene rebuild, redraw request, GPU submit and presentation as separate events. Coalesce per-window work and bound in-flight frames. Wakeups from native timers, compositor callbacks, readbacks and GPU completion require their own counters.
+3. Throttle or park visual-only animation when hidden or minimized, and test occlusion where the platform reports it. Keep animation deadlines tied to actual activity and honor reduced-motion settings. Coalesce telemetry display updates to visible demand while application-owned acquisition and hardware operations continue independently.
+4. Compare display-compatible integrated/low-power preference, compositor affinity, system default and explicit override. Log selected adapter and device fallback reasons. A preference provides no guarantee of placement or low energy. Cross-adapter transfers, display wiring, native callbacks, and OS power policy affect the result.
+5. Keep idle residency bounded with measured trim and lazy allocation policies. Share relevant 2D/3D resources when this avoids duplicated uploads. Record churn after animation or idle transitions. Turning caches over too eagerly can raise work on reactivation. [Memory policies](09-memory-and-performance.md)
+
+These policies are **INFERRED** from mechanisms. Quiet dirty flags or an empty submission trace alone leave CPU wakeups, GPU engine activity and physical power unresolved. Use physical machines to compare visible static, background, occluded, minimized, animated and telemetry conditions. Record timer/wake sources, submission and present counts, process and system energy, GPU selection and display setup. Measure baseline and active energy per unit of completed work as well as idle power. [Measurement protocol](../../docs/foundation-summary.md#phase-1-targeted-validation)

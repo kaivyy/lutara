@@ -1,0 +1,62 @@
+# Cargo build outputs and isolated caches
+/target
+/target/
+*.rs.bk
+/Cargo.rs.bk
+
+# Third-party reference clones (read-only local research only)
+/research/references/
+.gitmodules
+
+# Local historical benchmark logs, raw machine-specific captures, and evidence directories
+# Keep only the verified IBM Plex Sans font fixture and Phase 2A counter goldens
+/research/benchmarks/*
+!/research/benchmarks/foundation-input-review/
+/research/benchmarks/foundation-input-review/*
+!/research/benchmarks/foundation-input-review/font/
+/research/benchmarks/foundation-input-review/font/*
+!/research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf
+!/research/benchmarks/foundation-input-review/font/LICENSE.txt
+!/research/benchmarks/foundation-input-review/font/SHA256SUMS
+!/research/benchmarks/lutara-cpu-foundation/
+/research/benchmarks/lutara-cpu-foundation/*
+!/research/benchmarks/lutara-cpu-foundation/screenshots/
+/research/benchmarks/lutara-cpu-foundation/screenshots/*
+!/research/benchmarks/lutara-cpu-foundation/screenshots/before.ppm
+!/research/benchmarks/lutara-cpu-foundation/screenshots/after.ppm
+!/research/benchmarks/lutara-cpu-foundation/screenshots/before.png
+!/research/benchmarks/lutara-cpu-foundation/screenshots/after.png
+
+# Local phase logs, host inventories, machine-specific benchmark plans, and raw capture bundles
+/research/reports/15-benchmark-plan.md
+/research/reports/phase-*
+/tools/supervise-cpu.py
+
+# Environment, credentials, and private key material
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs, temporary files, archives, databases, and crash dumps
+*.log
+*.tmp
+*.swp
+*~
+*.tar.gz
+*.tgz
+*.zip
+*.crate
+*.sqlite
+*.db
+core.*
+
+# Editor, OS, and Python bytecode metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+__pycache__/
+*.pyc

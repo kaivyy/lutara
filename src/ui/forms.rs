@@ -1,0 +1,95 @@
+//! Field policies. All three builders share TextInput editing and painting.
+use super::{Role, TextInput};
+use std::ops::RangeInclusive;
+
+pub struct TextArea(pub(super) TextInput);
+pub struct NumericInput(pub(super) TextInput);
+pub struct PasswordInput(pub(super) TextInput);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Line,
+    Area(u8),
+    Password,
+    Number { value: i32, min: i32, max: i32 },
+}
+impl Kind {
+    pub fn role(self) -> Role {
+        match self {
+            Self::Line => Role::TextInput,
+            Self::Password => Role::PasswordInput,
+            Self::Area(_) => Role::TextArea,
+            Self::Number { .. } => Role::NumericInput,
+        }
+    }
+    pub fn extra_lines(self) -> i32 {
+        if let Self::Area(n) = self {
+            i32::from(n) - 1
+        } else {
+            0
+        }
+    }
+}
+impl TextArea {
+    /// Multiline document with LF separators. At least two visible lines.
+    pub fn new(
+        key: &'static str,
+        label: impl Into<String>,
+        value: impl Into<String>,
+        rows: u8,
+    ) -> Self {
+        let mut field = TextInput::new(key, label, "");
+        let mut value = value.into();
+        value.retain(|c| c == '\n' || super::text_input::single_line_char(c));
+        field.field.value = value;
+        field.field.kind = Kind::Area(rows.max(2));
+        Self(field)
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.0.disabled = disabled;
+        self
+    }
+}
+impl PasswordInput {
+    pub fn new(key: &'static str, label: impl Into<String>, value: impl Into<String>) -> Self {
+        let mut field = TextInput::new(key, label, value);
+        field.field.kind = Kind::Password;
+        Self(field)
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.0.disabled = disabled;
+        self
+    }
+}
+impl NumericInput {
+    /// The application keeps a draft separately from the committed integer.
+    pub fn new(
+        key: &'static str,
+        label: impl Into<String>,
+        value: i32,
+        range: RangeInclusive<i32>,
+    ) -> Self {
+        let (min, max) = range.into_inner();
+        let value = value.clamp(min, max);
+        let mut field = TextInput::new(key, label, value.to_string());
+        field.field.kind = Kind::Number { value, min, max };
+        Self(field)
+    }
+    pub fn draft(mut self, draft: impl Into<String>) -> Self {
+        let draft = draft.into();
+        assert!(valid_draft(&draft), "invalid integer draft");
+        self.0.field.value = draft;
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.0.disabled = disabled;
+        self
+    }
+}
+pub(super) fn valid_draft(s: &str) -> bool {
+    s.len() <= 11
+        && s.strip_prefix('-')
+            .unwrap_or(s)
+            .bytes()
+            .all(|c| c.is_ascii_digit())
+}

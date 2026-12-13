@@ -1,0 +1,539 @@
+use super::{
+    ElementId, Role, Slider, SliderState, Switch, TextInput, text_input::Field, visual::Visual,
+};
+use crate::{ButtonStyle, ButtonVariant, Color, LabelTone, Theme};
+
+#[derive(Clone, Copy, Debug)]
+/// Explicit single-line text size and color.
+pub struct TextStyle {
+    pub size: u8,
+    pub color: Color,
+}
+
+impl TextStyle {
+    pub const fn new(size: u8, color: Color) -> Self {
+        Self { size, color }
+    }
+
+    pub(crate) fn line_height(self) -> i32 {
+        i32::from(self.size.max(1)) + 8
+    }
+}
+
+/// A keyed text label. Single-line by default.
+pub struct Label {
+    key: &'static str,
+    text: String,
+    style: Option<TextStyle>,
+    tone: LabelTone,
+    wrap: bool,
+}
+
+impl Label {
+    pub fn new(key: &'static str, text: impl Into<String>, style: TextStyle) -> Self {
+        Self {
+            key,
+            text: text.into(),
+            style: Some(style),
+            tone: LabelTone::Body,
+            wrap: false,
+        }
+    }
+    pub fn themed(key: &'static str, text: impl Into<String>) -> Self {
+        Self {
+            key,
+            text: text.into(),
+            style: None,
+            tone: LabelTone::Body,
+            wrap: false,
+        }
+    }
+
+    /// Wrap at the resolved cell width. Use a measured view for font-backed lines.
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
+        self
+    }
+
+    pub fn tone(mut self, tone: LabelTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    fn resolve(&self, theme: Theme) -> TextStyle {
+        self.style.unwrap_or_else(|| {
+            let (size, color) = match self.tone {
+                LabelTone::Heading => (theme.typography.heading, theme.colors.foreground),
+                LabelTone::Body => (theme.typography.body, theme.colors.foreground),
+                LabelTone::Muted => (theme.typography.body, theme.colors.muted),
+                LabelTone::Caption => (theme.typography.small, theme.colors.muted),
+            };
+            TextStyle::new(size, color)
+        })
+    }
+}
+
+/// A keyed action with keyboard and pointer activation.
+pub struct Button {
+    label: Label,
+    appearance: ButtonAppearance,
+    disabled: bool,
+    pub(super) role: Role,
+    pub(super) active: bool,
+}
+
+pub(super) enum ButtonAppearance {
+    Explicit {
+        fill: Color,
+        focus: Color,
+    },
+    Themed {
+        variant: ButtonVariant,
+        style: ButtonStyle,
+    },
+}
+
+impl Button {
+    pub(super) fn navigation(mut self, role: Role, selected: Option<&str>) -> Self {
+        self.role = role;
+        self.active = selected == Some(self.label.key);
+        let variant = if self.active && role != Role::Collapsible {
+            ButtonVariant::Primary
+        } else {
+            ButtonVariant::Secondary
+        };
+        self.variant(variant)
+    }
+
+    pub(super) fn key(&self) -> &'static str {
+        self.label.key
+    }
+    /// Construct a button with an explicit text style and the foundation appearance.
+    pub fn new(key: &'static str, text: impl Into<String>, style: TextStyle) -> Self {
+        Self {
+            label: Label::new(key, text, style),
+            role: Role::Button,
+            active: false,
+            appearance: ButtonAppearance::Explicit {
+                fill: Color::rgb(115, 226, 195),
+                focus: Color::rgb(221, 255, 243),
+            },
+            disabled: false,
+        }
+    }
+
+    /// A primary button using the column's design tokens.
+    pub fn themed(key: &'static str, text: impl Into<String>) -> Self {
+        Self {
+            label: Label::themed(key, text),
+            role: Role::Button,
+            active: false,
+            appearance: ButtonAppearance::Themed {
+                variant: ButtonVariant::Primary,
+                style: ButtonStyle::default(),
+            },
+            disabled: false,
+        }
+    }
+
+    pub fn colors(mut self, fill: Color, focus_ring: Color) -> Self {
+        match &mut self.appearance {
+            ButtonAppearance::Explicit { fill: base, focus } => {
+                *base = fill;
+                *focus = focus_ring;
+            }
+            ButtonAppearance::Themed { style, .. } => {
+                style.fill = Some(fill);
+                style.focus = Some(focus_ring);
+            }
+        }
+        self
+    }
+
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        match &mut self.appearance {
+            ButtonAppearance::Themed { variant: base, .. } => *base = variant,
+            ButtonAppearance::Explicit { .. } => {
+                self.appearance = ButtonAppearance::Themed {
+                    variant,
+                    style: ButtonStyle::default(),
+                };
+            }
+        }
+        self
+    }
+
+    pub fn style(mut self, style: ButtonStyle) -> Self {
+        match &mut self.appearance {
+            ButtonAppearance::Themed { style: base, .. } => *base = style,
+            ButtonAppearance::Explicit { .. } => {
+                self.appearance = ButtonAppearance::Themed {
+                    variant: ButtonVariant::Primary,
+                    style,
+                };
+            }
+        }
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+/// A labelled toggle. The application owns its checked value.
+pub struct Checkbox {
+    label: Label,
+    checked: bool,
+    disabled: bool,
+    accent: Option<(Color, Color)>,
+}
+
+impl Checkbox {
+    /// Set the label and current checked value, using the inherited theme.
+    pub fn new(key: &'static str, text: impl Into<String>, checked: bool) -> Self {
+        Self {
+            label: Label::themed(key, text),
+            checked,
+            disabled: false,
+            accent: None,
+        }
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Override the checked fill and the contrasting checkmark color.
+    pub fn accent(mut self, fill: Color, checkmark: Color) -> Self {
+        self.accent = Some((fill, checkmark));
+        self
+    }
+}
+
+pub(super) const CHECKBOX_SIZE: i32 = 18;
+
+pub(super) enum Appearance {
+    Overlay(super::overlay::Spec),
+    Entry(bool),
+    Scroll(super::ScrollState, i32),
+    Item {
+        selected: Option<bool>,
+    },
+    Split(super::SplitState),
+    Visual(Visual),
+    Slider {
+        state: SliderState,
+        #[cfg_attr(
+            not(any(feature = "cpu-headless", feature = "desktop-gpu")),
+            allow(dead_code)
+        )]
+        accent: Option<Color>,
+    },
+    Button(ButtonAppearance, bool),
+    Checkbox {
+        checked: bool,
+        #[cfg_attr(
+            not(any(
+                feature = "cpu-headless",
+                all(feature = "desktop-gpu", target_os = "linux")
+            )),
+            allow(dead_code, reason = "local accent is only used when painting")
+        )]
+        accent: Option<(Color, Color)>,
+    },
+    Label {
+        wrap: bool,
+    },
+    TextInput(Field),
+    Switch {
+        on: bool,
+        #[cfg_attr(
+            not(any(feature = "cpu-headless", feature = "desktop-gpu")),
+            allow(dead_code)
+        )]
+        accent: Option<(Color, Color)>,
+    },
+    RadioCaption {
+        selected: Option<&'static str>,
+    },
+    RadioOption {
+        #[cfg_attr(
+            not(any(feature = "cpu-headless", feature = "desktop-gpu")),
+            allow(dead_code)
+        )]
+        accent: Option<Color>,
+    },
+}
+
+pub(super) enum Leaf {
+    Overlay(super::Overlay),
+    Split(Label, super::SplitState),
+    Scroll(Label, Role, super::ScrollState, bool),
+    Item(Label, Role, Option<bool>, bool),
+    Visual(Label, Visual),
+    Slider(Slider),
+    Label(Label),
+    Button(Button),
+    Checkbox(Checkbox),
+    TextInput(TextInput),
+    Switch(Switch),
+    RadioCaption {
+        label: Label,
+        selected: Option<&'static str>,
+        disabled: bool,
+    },
+    RadioOption {
+        label: Label,
+        disabled: bool,
+        accent: Option<Color>,
+    },
+}
+
+impl Leaf {
+    pub(super) fn key(&self) -> &'static str {
+        match self {
+            Self::Overlay(trigger) => trigger.label.key,
+            Self::Split(label, _)
+            | Self::Scroll(label, ..)
+            | Self::Item(label, ..)
+            | Self::Visual(label, _) => label.key,
+            Self::Slider(slider) => slider.label.key,
+            Self::Label(label) => label.key,
+            Self::Button(button) => button.label.key,
+            Self::Checkbox(checkbox) => checkbox.label.key,
+            Self::TextInput(input) => input.label.key,
+            Self::Switch(switch) => switch.label.key,
+            Self::RadioCaption { label, .. } | Self::RadioOption { label, .. } => label.key,
+        }
+    }
+
+    pub(super) fn resolve(self, scope: &'static str, theme: Theme) -> LeafNode {
+        let (role, label, appearance, disabled) = match self {
+            Self::Scroll(label, role, state, disabled) => (
+                role,
+                label,
+                Appearance::Scroll(state, 0),
+                disabled
+                    || if state.count.is_some() {
+                        state.count == Some(0)
+                    } else {
+                        state.extent <= state.viewport
+                    },
+            ),
+            Self::Item(label, role, selected, disabled) => {
+                (role, label, Appearance::Item { selected }, disabled)
+            }
+            Self::Overlay(trigger) => {
+                let disabled = trigger.disabled
+                    || trigger.spec.items.is_empty()
+                        && matches!(
+                            trigger.spec.role,
+                            Role::Select | Role::Dropdown | Role::ContextMenu
+                        );
+                (
+                    trigger.spec.role,
+                    trigger.label,
+                    Appearance::Overlay(trigger.spec),
+                    disabled,
+                )
+            }
+            Self::Split(label, state) => (
+                Role::Splitter,
+                label,
+                Appearance::Split(state),
+                state.min == state.max,
+            ),
+            Self::Visual(label, visual) => {
+                (visual.role(), label, Appearance::Visual(visual), false)
+            }
+            Self::Slider(slider) => (
+                Role::Slider,
+                slider.label,
+                Appearance::Slider {
+                    state: slider.state,
+                    accent: slider.accent,
+                },
+                slider.disabled,
+            ),
+            Self::Label(label) => {
+                let wrap = label.wrap;
+                (Role::Label, label, Appearance::Label { wrap }, false)
+            }
+            Self::Switch(switch) => (
+                Role::Switch,
+                switch.label,
+                Appearance::Switch {
+                    on: switch.on,
+                    accent: switch.accent,
+                },
+                switch.disabled,
+            ),
+            Self::RadioCaption {
+                label,
+                selected,
+                disabled,
+            } => (
+                Role::RadioGroup,
+                label,
+                Appearance::RadioCaption { selected },
+                disabled,
+            ),
+            Self::RadioOption {
+                label,
+                disabled,
+                accent,
+            } => (
+                Role::RadioOption,
+                label,
+                Appearance::RadioOption { accent },
+                disabled,
+            ),
+            Self::TextInput(input) => (
+                input.field.kind.role(),
+                input.label,
+                Appearance::TextInput(input.field),
+                input.disabled,
+            ),
+            Self::Button(button) => (
+                button.role,
+                button.label,
+                Appearance::Button(button.appearance, button.active),
+                button.disabled,
+            ),
+            Self::Checkbox(checkbox) => (
+                Role::Checkbox,
+                checkbox.label,
+                Appearance::Checkbox {
+                    checked: checkbox.checked,
+                    accent: checkbox.accent,
+                },
+                checkbox.disabled,
+            ),
+        };
+        let text_style = label.resolve(theme);
+        LeafNode {
+            id: ElementId {
+                option: None,
+                item: None,
+                lineage: 0,
+                scope,
+                key: label.key,
+                role,
+            },
+            text: label.text,
+            text_style,
+            appearance,
+            disabled,
+            theme,
+        }
+    }
+}
+
+/// Resolved leaf data shared by layout, dispatch, inspection and painting.
+pub(super) struct LeafNode {
+    pub(super) id: ElementId,
+    pub(super) text: String,
+    pub(super) text_style: TextStyle,
+    pub(super) appearance: Appearance,
+    pub(super) disabled: bool,
+    pub(super) theme: Theme,
+}
+
+impl LeafNode {
+    pub(super) fn intrinsic(&self, measure: &mut dyn FnMut(&str, TextStyle) -> i32) -> i32 {
+        let extra = match &self.appearance {
+            Appearance::Visual(Visual::Image(image)) => return image.width as i32,
+            Appearance::Visual(Visual::Badge { width, .. }) => return i32::from(*width),
+            Appearance::Button(ButtonAppearance::Themed { .. }, _) => {
+                2 * i32::from(self.theme.spacing.button_x)
+            }
+            Appearance::Button(..) => 20,
+            Appearance::Label { .. } => 0,
+            _ => 48,
+        };
+        measure(&self.text, self.text_style).saturating_add(extra)
+    }
+
+    pub(super) fn size(&self, width: i32) -> (i32, i32) {
+        let line_height = self.text_style.line_height();
+        let height = match self.appearance {
+            Appearance::Scroll(s, h) => s.viewport.saturating_add(h),
+            Appearance::Item { .. } => 0,
+            Appearance::Entry(_) | Appearance::Overlay(_) => line_height + 16,
+            Appearance::Split(s) => s.height.into(),
+            Appearance::Visual(ref visual) => return visual.size(width, line_height),
+            Appearance::Button(ButtonAppearance::Themed { .. }, _) => {
+                line_height + 2 * i32::from(self.theme.spacing.button_y)
+            }
+            Appearance::Button(ButtonAppearance::Explicit { .. }, _) => line_height + 20,
+            Appearance::Checkbox { .. } => line_height.max(CHECKBOX_SIZE) + 8,
+            Appearance::Label { .. } | Appearance::RadioCaption { .. } => line_height,
+            Appearance::Switch { .. } | Appearance::RadioOption { .. } => line_height.max(20) + 4,
+            Appearance::TextInput(ref field) => {
+                Field::height(self.text_style) + field.kind.extra_lines() * line_height
+            }
+            Appearance::Slider { .. } => line_height + Slider::TRACK_HEIGHT,
+        };
+        (width, height)
+    }
+
+    pub(super) fn passive_display(&self) -> bool {
+        matches!(
+            self.appearance,
+            Appearance::Label { .. } | Appearance::RadioCaption { .. } | Appearance::Visual(_)
+        )
+    }
+
+    pub(super) fn actionable(&self) -> bool {
+        !self.passive_display() && !self.disabled
+    }
+
+    pub(super) fn interactive_appearance(&self) -> bool {
+        matches!(
+            self.appearance,
+            Appearance::Entry(_)
+                | Appearance::Overlay(_)
+                | Appearance::Item { .. }
+                | Appearance::Button(ButtonAppearance::Themed { .. }, _)
+                | Appearance::Checkbox { .. }
+                | Appearance::Slider { .. }
+                | Appearance::Switch { .. }
+                | Appearance::RadioOption { .. }
+        )
+    }
+
+    pub(super) fn field(&self) -> Option<&Field> {
+        if let Appearance::TextInput(field) = &self.appearance {
+            Some(field)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn slider(&self) -> Option<SliderState> {
+        match self.appearance {
+            Appearance::Slider { state, .. } => Some(state),
+            _ => None,
+        }
+    }
+
+    pub(super) fn checked(&self) -> Option<bool> {
+        match self.appearance {
+            Appearance::Checkbox { checked, .. } => Some(checked),
+            Appearance::Switch { on, .. } => Some(on),
+            _ => None,
+        }
+    }
+}

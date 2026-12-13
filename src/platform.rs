@@ -1,0 +1,801 @@
+//! Linux desktop event translation and shared window lifecycle for GPU and CPU presenters.
+use std::io;
+use std::sync::Arc;
+use std::time::Instant;
+
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
+use winit::window::{Window, WindowId};
+
+use crate::{ElementId, Input, Key, KeyState, Rect, Scene, Ui};
+
+fn drawable_size(width: u32, height: u32) -> bool {
+    width > 0 && height > 0
+}
+
+enum Wake {
+    Error(String),
+    #[cfg(feature = "accessibility")]
+    Accessibility,
+}
+
+trait Presenter: Sized {
+    fn new(
+        window: Arc<Window>,
+        report_loss: impl Fn(String) + Send + 'static,
+        trace: bool,
+    ) -> Result<Self, String>;
+    fn scene_changed(&mut self);
+    fn motion_changed(&mut self, scene: &Scene);
+    fn surface_suspended(&mut self);
+    fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String>;
+}
+
+#[cfg(feature = "desktop-gpu")]
+impl Presenter for crate::gpu::Renderer {
+    fn new(
+        window: Arc<Window>,
+        report_loss: impl Fn(String) + Send + 'static,
+        trace: bool,
+    ) -> Result<Self, String> {
+        crate::gpu::Renderer::new(window, report_loss, trace)
+    }
+
+    fn scene_changed(&mut self) {
+        crate::gpu::Renderer::scene_changed(self);
+    }
+
+    fn motion_changed(&mut self, scene: &Scene) {
+        crate::gpu::Renderer::motion_changed(self, scene);
+    }
+
+    fn surface_suspended(&mut self) {
+        crate::gpu::Renderer::surface_suspended(self);
+    }
+
+    fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
+        crate::gpu::Renderer::draw(self, window, scene)
+    }
+}
+
+#[cfg(feature = "desktop-cpu")]
+impl Presenter for crate::soft::SoftPresenter {
+    fn new(
+        window: Arc<Window>,
+        _report_loss: impl Fn(String) + Send + 'static,
+        trace: bool,
+    ) -> Result<Self, String> {
+        crate::soft::SoftPresenter::new(window, trace)
+    }
+
+    fn scene_changed(&mut self) {
+        crate::soft::SoftPresenter::scene_changed(self);
+    }
+
+    fn motion_changed(&mut self, scene: &Scene) {
+        crate::soft::SoftPresenter::motion_changed(self, scene);
+    }
+
+    fn surface_suspended(&mut self) {
+        crate::soft::SoftPresenter::surface_suspended(self);
+    }
+
+    fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
+        crate::soft::SoftPresenter::draw(self, window, scene)
+    }
+}
+
+/// Open one Linux desktop GPU window. App updates run after dispatch, and the scene
+/// is rebuilt only when the UI is dirty.
+#[cfg(feature = "desktop-gpu")]
+pub fn run_window(
+    title: &str,
+    size: [u32; 2],
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_responsive_window(title, size, ui, activate, |_, _| {}, paint, trace)
+}
+
+/// As in [`run_window`], with a layout callback on changes to the logical viewport.
+#[cfg(feature = "desktop-gpu")]
+pub fn run_responsive_window(
+    title: &str,
+    size: [u32; 2],
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    resize: impl FnMut(Rect, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_desktop::<crate::gpu::Renderer>(title, size, ui, activate, resize, paint, trace)
+}
+
+/// Open one Linux desktop CPU window using Lutara's shared [`crate::CpuSurface`] and stock
+/// `softbuffer`. Requires no GPU or Vulkan dependencies.
+#[cfg(feature = "desktop-cpu")]
+pub fn run_cpu_window(
+    title: &str,
+    size: [u32; 2],
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_responsive_cpu_window(title, size, ui, activate, |_, _| {}, paint, trace)
+}
+
+/// As in [`run_cpu_window`], with a layout callback on changes to the logical viewport.
+#[cfg(feature = "desktop-cpu")]
+pub fn run_responsive_cpu_window(
+    title: &str,
+    size: [u32; 2],
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    resize: impl FnMut(Rect, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_desktop::<crate::soft::SoftPresenter>(title, size, ui, activate, resize, paint, trace)
+}
+
+fn run_desktop<R: Presenter>(
+    title: &str,
+    size: [u32; 2],
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    let event_loop = EventLoop::<Wake>::with_user_event()
+        .build()
+        .map_err(io::Error::other)?;
+    event_loop.set_control_flow(ControlFlow::Wait);
+    let mut app = Desktop::<_, _, R> {
+        title,
+        size,
+        ui,
+        activate,
+        resize: &mut resize,
+        bounds: None,
+        paint,
+        trace,
+        proxy: event_loop.create_proxy(),
+        live: None,
+        error: None,
+        requests: 0,
+        redraws: 0,
+        submissions: 0,
+        presentation_requests: 0,
+    };
+    event_loop.run_app(&mut app).map_err(io::Error::other)?;
+    app.error
+        .map_or(Ok(()), |error| Err(io::Error::other(error)))
+}
+
+struct Desktop<'a, A, P, R> {
+    resize: &'a mut dyn FnMut(Rect, &mut Ui),
+    bounds: Option<Rect>,
+    title: &'a str,
+    size: [u32; 2],
+    ui: Ui,
+    activate: A,
+    paint: P,
+    trace: bool,
+    proxy: EventLoopProxy<Wake>,
+    live: Option<Live<R>>,
+    error: Option<String>,
+    requests: u64,
+    redraws: u64,
+    submissions: u64,
+    presentation_requests: u64,
+}
+
+struct Live<R> {
+    motion_clock: Option<Instant>,
+    renderer: R,
+    window: Arc<Window>,
+    scene: Option<Scene>,
+    cursor: Option<PhysicalPosition<f64>>,
+    modifiers: ModifiersState,
+    redraw_queued: bool,
+    viewport_changed: bool,
+    occluded: bool,
+    ime_allowed: bool,
+    ime_area: Option<crate::Rect>,
+    #[cfg(feature = "native-clipboard")]
+    clipboard: crate::clipboard::LazyClipboard,
+    #[cfg(feature = "accessibility")]
+    a11y: crate::accessibility::LinuxAccessibility,
+}
+
+fn sanitized_scale_factor(scale: f64) -> f64 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+fn primary_shortcut(modifiers: ModifiersState) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        modifiers.super_key() && !modifiers.control_key() && !modifiers.alt_key()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        modifiers.control_key() && !modifiers.super_key() && !modifiers.alt_key()
+    }
+}
+
+#[cfg(feature = "accessibility")]
+fn window_logical_bounds(window: &Window) -> (Rect, Rect) {
+    let scale = sanitized_scale_factor(window.scale_factor());
+    let inner_size = window.inner_size().to_logical::<f64>(scale);
+    let inner_pos = window
+        .inner_position()
+        .map(|p| p.to_logical::<f64>(scale))
+        .unwrap_or(LogicalPosition::new(0.0, 0.0));
+    let outer_size = window.outer_size().to_logical::<f64>(scale);
+    let outer_pos = window
+        .outer_position()
+        .map(|p| p.to_logical::<f64>(scale))
+        .unwrap_or(inner_pos);
+    let inner = Rect::new(
+        inner_pos.x.round() as i32,
+        inner_pos.y.round() as i32,
+        inner_size.width.round() as i32,
+        inner_size.height.round() as i32,
+    );
+    let outer = Rect::new(
+        outer_pos.x.round() as i32,
+        outer_pos.y.round() as i32,
+        outer_size.width.round() as i32,
+        outer_size.height.round() as i32,
+    );
+    (outer, inner)
+}
+
+impl<R> Live<R> {
+    fn drawable(&self) -> bool {
+        let size = self.window.inner_size();
+        !self.occluded && drawable_size(size.width, size.height)
+    }
+
+    fn scale_factor(&self) -> f64 {
+        sanitized_scale_factor(self.window.scale_factor())
+    }
+
+    fn cursor_position(&self) -> (i32, i32) {
+        self.cursor.map_or((i32::MIN, i32::MIN), |cursor| {
+            let point = cursor.to_logical::<f64>(self.scale_factor());
+            (point.x.floor() as i32, point.y.floor() as i32)
+        })
+    }
+
+    fn pointer(&self, state: ElementState) -> Input<'static> {
+        let (x, y) = self.cursor_position();
+        match state {
+            ElementState::Pressed => Input::PointerDown { x, y },
+            ElementState::Released => Input::PointerUp { x, y },
+        }
+    }
+}
+
+impl<A, P, R> Desktop<'_, A, P, R>
+where
+    A: FnMut(ElementId, &mut Ui),
+    P: FnMut(&Ui) -> io::Result<Scene>,
+    R: Presenter,
+{
+    fn sync_ime(&mut self) {
+        let ime_now = self.ui.ime_allowed();
+        let ime_area = self.ui.ime_cursor_area();
+        if let Some(live) = &mut self.live {
+            if live.ime_allowed != ime_now {
+                live.ime_allowed = ime_now;
+                live.window.set_ime_allowed(ime_now);
+            }
+            if live.ime_area != ime_area {
+                live.ime_area = ime_area;
+                if let Some(area) = ime_area {
+                    live.window.set_ime_cursor_area(
+                        LogicalPosition::new(area.left, area.top),
+                        LogicalSize::new(
+                            area.right.saturating_sub(area.left).max(1),
+                            area.bottom.saturating_sub(area.top).max(1),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    fn sync_accessibility(&mut self) {
+        #[cfg(feature = "accessibility")]
+        if let Some(live) = &mut self.live {
+            live.a11y.sync_if_active(&self.ui);
+        }
+    }
+
+    fn dispatch(&mut self, input: Input<'_>) {
+        if let Some(id) = self.ui.dispatch(input) {
+            (self.activate)(id, &mut self.ui);
+            if self.trace {
+                eprintln!("activation {id:?}");
+            }
+        }
+        self.sync_ime();
+        self.sync_accessibility();
+    }
+
+    fn stop(&mut self, event_loop: &ActiveEventLoop, error: String) {
+        self.error = Some(error);
+        event_loop.exit();
+    }
+
+    fn redraw(&mut self) -> Result<(), String> {
+        let live = self.live.as_mut().expect("live window");
+        live.redraw_queued = false;
+        self.redraws += 1;
+        if !live.drawable() {
+            return Ok(());
+        }
+        if live.viewport_changed {
+            let size = live
+                .window
+                .inner_size()
+                .to_logical::<u32>(live.scale_factor());
+            let bounds = Rect::new(0, 0, size.width as i32, size.height as i32);
+            if self.bounds != Some(bounds) {
+                self.bounds = Some(bounds);
+                (self.resize)(bounds, &mut self.ui);
+                self.sync_ime();
+                self.sync_accessibility();
+            }
+            if let Some(live) = &mut self.live {
+                live.viewport_changed = false;
+            }
+        }
+        let live = self.live.as_mut().expect("live window");
+        if self.ui.take_redraw() || live.scene.is_none() {
+            if let Some(scene) = &mut live.scene
+                && self.ui.refresh_motion(scene)
+            {
+                live.renderer.motion_changed(scene);
+            } else {
+                live.scene = Some((self.paint)(&self.ui).map_err(|e| e.to_string())?);
+                live.renderer.scene_changed();
+            }
+        }
+        if live
+            .renderer
+            .draw(&live.window, live.scene.as_ref().expect("committed scene"))?
+        {
+            self.submissions += 1;
+            self.presentation_requests += 1;
+            if self.trace {
+                let size = live.window.inner_size();
+                eprintln!(
+                    "frame redraws={} submissions={} presentation_requests={} size={}x{} scale={}",
+                    self.redraws,
+                    self.submissions,
+                    self.presentation_requests,
+                    size.width,
+                    size.height,
+                    live.window.scale_factor()
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<A, P, R> ApplicationHandler<Wake> for Desktop<'_, A, P, R>
+where
+    A: FnMut(ElementId, &mut Ui),
+    P: FnMut(&Ui) -> io::Result<Scene>,
+    R: Presenter,
+{
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.live.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title(self.title)
+            .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
+        let window = match event_loop.create_window(attrs) {
+            Ok(window) => Arc::new(window),
+            Err(error) => return self.stop(event_loop, format!("create native window: {error}")),
+        };
+        let ime_allowed = self.ui.ime_allowed();
+        let ime_area = self.ui.ime_cursor_area();
+        window.set_ime_allowed(ime_allowed);
+        if let Some(area) = ime_area {
+            window.set_ime_cursor_area(
+                LogicalPosition::new(area.left, area.top),
+                LogicalSize::new(
+                    area.right.saturating_sub(area.left).max(1),
+                    area.bottom.saturating_sub(area.top).max(1),
+                ),
+            );
+        }
+        let proxy = self.proxy.clone();
+        let renderer = match R::new(
+            Arc::clone(&window),
+            move |detail| {
+                let _ = proxy.send_event(Wake::Error(detail));
+            },
+            self.trace,
+        ) {
+            Ok(renderer) => renderer,
+            Err(error) => return self.stop(event_loop, error),
+        };
+        #[cfg(feature = "accessibility")]
+        let mut a11y = {
+            let a11y_proxy = self.proxy.clone();
+            crate::accessibility::LinuxAccessibility::new(self.title, move || {
+                let _ = a11y_proxy.send_event(Wake::Accessibility);
+            })
+        };
+        #[cfg(feature = "accessibility")]
+        {
+            let (outer, inner) = window_logical_bounds(&window);
+            a11y.set_bounds(outer, inner);
+            a11y.update_focus(window.has_focus());
+        }
+        self.live = Some(Live {
+            motion_clock: None,
+            renderer,
+            window,
+            scene: None,
+            cursor: None,
+            modifiers: ModifiersState::empty(),
+            redraw_queued: false,
+            viewport_changed: true,
+            occluded: false,
+            ime_allowed,
+            ime_area,
+            #[cfg(feature = "native-clipboard")]
+            clipboard: crate::clipboard::LazyClipboard::new(),
+            #[cfg(feature = "accessibility")]
+            a11y,
+        });
+        self.ui.invalidate();
+    }
+
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.ui.dispatch(Input::Cancel);
+        self.live = None;
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, message: Wake) {
+        match message {
+            Wake::Error(error) => self.stop(event_loop, error),
+            #[cfg(feature = "accessibility")]
+            Wake::Accessibility => {
+                if let Some(live) = &mut self.live {
+                    let activate = &mut self.activate;
+                    let ui = &mut self.ui;
+                    let trace = self.trace;
+                    live.a11y.drain_actions(ui, |id, ui| {
+                        activate(id, ui);
+                        if trace {
+                            eprintln!("accessibility activation {id:?}");
+                        }
+                    });
+                }
+                self.sync_ime();
+                self.sync_accessibility();
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(live) = &mut self.live else { return };
+        if id != live.window.id() {
+            return;
+        }
+        match event {
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => event_loop.exit(),
+            WindowEvent::Resized(size) if !drawable_size(size.width, size.height) => {
+                live.renderer.surface_suspended();
+                live.viewport_changed = true;
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // A changed physical viewport needs presentation even when the scene is unchanged.
+                live.viewport_changed = true;
+                #[cfg(feature = "accessibility")]
+                {
+                    let (outer, inner) = window_logical_bounds(&live.window);
+                    live.a11y.set_bounds(outer, inner);
+                }
+            }
+            #[cfg(feature = "accessibility")]
+            WindowEvent::Moved(_) => {
+                let (outer, inner) = window_logical_bounds(&live.window);
+                live.a11y.set_bounds(outer, inner);
+            }
+            WindowEvent::Occluded(occluded) => {
+                live.occluded = occluded;
+                if !occluded {
+                    live.viewport_changed = true;
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if position.x.is_finite() && position.y.is_finite() {
+                    live.cursor = Some(position);
+                    let (x, y) = live.cursor_position();
+                    self.dispatch(Input::PointerMove { x, y });
+                }
+            }
+            WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                self.dispatch(Input::PreeditRange {
+                    text: &text,
+                    cursor,
+                });
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => self.dispatch(Input::Text(&text)),
+            WindowEvent::Ime(Ime::Disabled) => self.dispatch(Input::Preedit("")),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (x, y) = live.cursor_position();
+                let delta = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => -f64::from(lines) * 24.,
+                    MouseScrollDelta::PixelDelta(p) => -p.y / live.scale_factor(),
+                };
+                self.dispatch(Input::Wheel {
+                    x,
+                    y,
+                    delta: delta.round() as i32,
+                })
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => {
+                let (x, y) = live.cursor_position();
+                self.dispatch(Input::Context { x, y });
+            }
+            WindowEvent::CursorLeft { .. } => {
+                live.cursor = None;
+                self.dispatch(Input::PointerLeave);
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let input = live.pointer(state);
+                self.dispatch(input);
+            }
+            WindowEvent::Focused(focused) => {
+                #[cfg(feature = "accessibility")]
+                live.a11y.update_focus(focused);
+                if !focused {
+                    live.cursor = None;
+                    live.modifiers = ModifiersState::empty();
+                    self.dispatch(Input::Cancel);
+                }
+            }
+            WindowEvent::ModifiersChanged(modifiers) => live.modifiers = modifiers.state(),
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => {
+                let state = match (event.state, event.repeat) {
+                    (ElementState::Released, _) => KeyState::Up,
+                    (ElementState::Pressed, true) => KeyState::Repeat,
+                    (ElementState::Pressed, false) => KeyState::Down,
+                };
+                let editing = self.ui.is_editing_text();
+
+                let shortcut = live.modifiers.control_key()
+                    || live.modifiers.super_key()
+                    || live.modifiers.alt_key();
+                let key = match &event.logical_key {
+                    NativeKey::Named(NamedKey::Escape)
+                        if self.ui.handles_escape() && state == KeyState::Down =>
+                    {
+                        if self.ui.dragging_slider() {
+                            self.dispatch(Input::Cancel)
+                        } else {
+                            self.dispatch(Input::Key(Key::Escape, state))
+                        }
+                        return;
+                    }
+                    NativeKey::Character(c)
+                        if editing
+                            && primary_shortcut(live.modifiers)
+                            && c.eq_ignore_ascii_case("a") =>
+                    {
+                        Key::SelectAll
+                    }
+                    NativeKey::Character(c)
+                        if editing
+                            && primary_shortcut(live.modifiers)
+                            && c.eq_ignore_ascii_case("c") =>
+                    {
+                        Key::Copy
+                    }
+                    NativeKey::Character(c)
+                        if editing
+                            && primary_shortcut(live.modifiers)
+                            && c.eq_ignore_ascii_case("x") =>
+                    {
+                        Key::Cut
+                    }
+                    #[cfg(feature = "native-clipboard")]
+                    NativeKey::Character(c)
+                        if editing
+                            && primary_shortcut(live.modifiers)
+                            && c.eq_ignore_ascii_case("v") =>
+                    {
+                        if state != KeyState::Up {
+                            match live.clipboard.get_text() {
+                                Ok(text) => self.dispatch(Input::Paste(&text)),
+                                Err(err) if self.trace => {
+                                    eprintln!("clipboard read skipped: {err}");
+                                }
+                                Err(_) => {}
+                            }
+                        }
+                        return;
+                    }
+                    NativeKey::Named(NamedKey::PageUp) => Key::PageUp,
+                    NativeKey::Named(NamedKey::PageDown) => Key::PageDown,
+                    NativeKey::Named(NamedKey::Escape) if state == KeyState::Down => {
+                        event_loop.exit();
+                        return;
+                    }
+                    NativeKey::Named(NamedKey::Tab) if live.modifiers.shift_key() => Key::BackTab,
+                    NativeKey::Named(NamedKey::Tab) => Key::Tab,
+                    NativeKey::Named(NamedKey::Enter) => Key::Enter,
+                    NativeKey::Named(NamedKey::ArrowLeft) if !shortcut => Key::ArrowLeft,
+                    NativeKey::Named(NamedKey::ArrowRight) if !shortcut => Key::ArrowRight,
+                    NativeKey::Named(NamedKey::ArrowUp) if !shortcut => Key::ArrowUp,
+                    NativeKey::Named(NamedKey::ArrowDown) if !shortcut => Key::ArrowDown,
+                    NativeKey::Named(NamedKey::Home) if !shortcut => Key::Home,
+                    NativeKey::Named(NamedKey::End) if !shortcut => Key::End,
+                    NativeKey::Named(NamedKey::Backspace) if editing && !shortcut => Key::Backspace,
+                    NativeKey::Named(NamedKey::Delete) if editing && !shortcut => Key::Delete,
+                    NativeKey::Named(NamedKey::Space) if !editing => Key::Space,
+                    NativeKey::Character(c) if !editing && c.as_str() == " " => Key::Space,
+                    _ => {
+                        if editing
+                            && !shortcut
+                            && state != KeyState::Up
+                            && let Some(text) = event.text.as_deref()
+                        {
+                            self.dispatch(Input::Text(text));
+                        }
+                        return;
+                    }
+                };
+                if editing
+                    && live.modifiers.shift_key()
+                    && state != KeyState::Up
+                    && matches!(
+                        key,
+                        Key::ArrowLeft
+                            | Key::ArrowRight
+                            | Key::ArrowUp
+                            | Key::ArrowDown
+                            | Key::Home
+                            | Key::End
+                    )
+                {
+                    self.dispatch(Input::Shift(key));
+                } else {
+                    self.dispatch(Input::Key(key, state));
+                    #[cfg(feature = "native-clipboard")]
+                    if matches!(key, Key::Copy | Key::Cut)
+                        && state != KeyState::Up
+                        && let Some(copied) = self.ui.take_copy()
+                        && let Some(live) = &mut self.live
+                        && let Err(err) = live.clipboard.set_text(&copied)
+                        && self.trace
+                    {
+                        eprintln!("clipboard write skipped: {err}");
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if let Err(error) = self.redraw() {
+                    self.stop(event_loop, error);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let mut wait = ControlFlow::Wait;
+        if let Some(live) = &mut self.live {
+            if live.drawable()
+                && let Some(delay) = self.ui.next_frame()
+            {
+                let now = Instant::now();
+                let start = *live.motion_clock.get_or_insert(now);
+                if now.duration_since(start) >= delay {
+                    self.ui.advance_motion(now.duration_since(start));
+                    live.motion_clock = Some(now);
+                }
+                if let Some(next) = self.ui.next_frame() {
+                    wait = ControlFlow::WaitUntil(live.motion_clock.unwrap() + next);
+                } else {
+                    live.motion_clock = None
+                }
+            } else {
+                live.motion_clock = None
+            }
+        }
+        event_loop.set_control_flow(wait);
+        if let Some(live) = &mut self.live
+            && (self.ui.needs_redraw() || live.viewport_changed)
+            && live.drawable()
+            && !live.redraw_queued
+        {
+            live.redraw_queued = true;
+            self.requests += 1;
+            if self.trace {
+                eprintln!("request self_redraws={}", self.requests);
+            }
+            live.window.request_redraw();
+        }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        #[cfg(feature = "accessibility")]
+        let a11y_stats = self
+            .live
+            .as_ref()
+            .map(|l| (l.a11y.is_active(), l.a11y.updates_published()));
+        let released = self.live.take().is_some();
+        if self.trace {
+            #[cfg(feature = "accessibility")]
+            if let Some((active, updates)) = a11y_stats {
+                eprintln!("accessibility active={active} updates_published={updates}");
+            }
+            eprintln!("resources released window_state={released}");
+            eprintln!(
+                "closed self_redraws={} redraws={} submissions={} presentation_requests={}",
+                self.requests, self.redraws, self.submissions, self.presentation_requests
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scale_factor_and_primary_shortcut_modifiers_are_guarded() {
+        assert_eq!(sanitized_scale_factor(1.5), 1.5);
+        assert_eq!(sanitized_scale_factor(0.0), 1.0);
+        assert_eq!(sanitized_scale_factor(-2.0), 1.0);
+        assert_eq!(sanitized_scale_factor(f64::NAN), 1.0);
+        assert_eq!(sanitized_scale_factor(f64::INFINITY), 1.0);
+
+        assert!(primary_shortcut(ModifiersState::CONTROL));
+        assert!(primary_shortcut(
+            ModifiersState::CONTROL | ModifiersState::SHIFT
+        ));
+        assert!(!primary_shortcut(ModifiersState::empty()));
+        assert!(!primary_shortcut(
+            ModifiersState::CONTROL | ModifiersState::ALT
+        ));
+        assert!(!primary_shortcut(
+            ModifiersState::CONTROL | ModifiersState::SUPER
+        ));
+        assert!(!primary_shortcut(ModifiersState::SUPER));
+    }
+}

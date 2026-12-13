@@ -1,0 +1,66 @@
+lutara-foundation-input-review v0.0.0 (<review-root>)|cpu-headless
+cosmic-text v0.19.0|std,swash,sys-locale
+bitflags v2.13.2|
+fontdb v0.23.0|fs,memmap,memmap2,std
+log v0.4.35|
+memmap2 v0.9.12|
+libc v0.2.191|default,std
+slotmap v1.1.1|
+version_check v0.9.5|
+tinyvec v1.13.3|alloc,default
+ttf-parser v0.25.1|apple-layout,core_maths,glyph-names,no-std-float,opentype-layout,std,variable-fonts
+core_maths v0.1.1|
+libm v0.2.16|arch,default
+harfrust v0.5.2|std
+bitflags v2.13.2|
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics
+bytemuck_derive v1.12.1 (proc-macro)|
+proc-macro2 v1.0.107|default,proc-macro
+unicode-ident v1.0.27|
+quote v1.0.47|default,proc-macro
+proc-macro2 v1.0.107|default,proc-macro (*)
+syn v3.0.10|clone-impls,default,derive,parsing,printing,proc-macro
+proc-macro2 v1.0.107|default,proc-macro (*)
+quote v1.0.47|default,proc-macro (*)
+unicode-ident v1.0.27|
+core_maths v0.1.1| (*)
+read-fonts v0.37.0|libm,std
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+core_maths v0.1.1| (*)
+font-types v0.11.3|bytemuck,std
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+smallvec v1.16.6|
+linebender_resource_handle v0.1.1|std
+log v0.4.35|
+rangemap v1.9.0|
+rustc-hash v2.1.4|
+self_cell v1.3.0|
+skrifa v0.40.0|std
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+read-fonts v0.37.0|libm,std (*)
+smol_str v0.3.7|
+swash v0.2.10|render,scale,std
+skrifa v0.44.0|std
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+read-fonts v0.41.0|std
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+font-types v0.12.7|bytemuck,std
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+once_cell v1.21.4|alloc,race
+yazi v0.2.2|std
+zeno v0.3.3|eval,std
+sys-locale v0.3.2|
+unicode-bidi v0.3.18|hardcoded-data,std
+unicode-linebreak v0.1.5|
+unicode-script v0.5.9|
+unicode-segmentation v1.14.0|
+tiny-skia v0.12.0|std
+arrayref v0.3.9|
+arrayvec v0.7.9|
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+cfg-if v1.0.5|
+log v0.4.35|
+tiny-skia-path v0.12.0|std
+arrayref v0.3.9|
+bytemuck v1.25.2|aarch64_simd,bytemuck_derive,derive,extern_crate_alloc,min_const_generics (*)
+strict-num v0.1.1|

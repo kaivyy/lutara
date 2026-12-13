@@ -1,0 +1,82 @@
+# Getting Started with Lutara
+
+Lutara is an experimental (`0.1.0-dev.1`) native Rust GUI framework and 2D rendering engine targeting `MIT OR Apache-2.0`.
+Ordinary UI code stays identical across logic-only tests, CPU headless rendering, Linux native CPU windows (`desktop-cpu`), and Linux Vulkan GPU windows (`desktop-gpu`).
+
+## Prerequisites
+
+- **Rust toolchain:** Rust Edition `2024` (verified with `rustc 1.100.1` and `cargo 1.100.1`).
+- **Headless / Logic profiles (`--no-default-features` or `cpu-headless`):** Pure Rust crate builds with zero system windowing or GPU runtime requirements.
+- **Linux desktop profiles (`desktop-gpu`, `desktop-cpu`, `native-clipboard`, `accessibility`):** Dynamically discover/load standard Linux desktop client libraries (Vulkan loader + ICD for `desktop-gpu`; X11 or Wayland runtime libraries for `desktop-cpu`, `desktop-gpu`, and `native-clipboard`; D-Bus/AT-SPI runtime for `accessibility`).
+
+## Execution Profiles
+
+| Profile | Command flag | Purpose |
+| --- | --- | --- |
+| Logic-only | `--no-default-features` | Layout, dispatch, focus, text editing, overlays, and demand-driven semantics with `2` external crates. |
+| CPU headless | `--no-default-features --features cpu-headless` | Pixel rendering via `tiny-skia` + `cosmic-text` (`47` external crates, no GPU or display server needed). |
+| Linux Desktop CPU | `--no-default-features --features desktop-cpu` | Native Linux X11/Wayland window via `winit` + `softbuffer` reusing `CpuSurface` (`103` external crates, `0` GPU crates). |
+| Linux Desktop GPU | `--no-default-features --features desktop-gpu` | Native Linux window via `winit` + `wgpu` Vulkan (`140` external crates). |
+| Optional services | Combine `native-clipboard`, `accessibility` | Adds lazy X11 clipboard (`arboard`) and strictly opt-in AT-SPI accessibility (`accesskit_unix`). |
+
+## Your First Lutara UI
+
+Applications own their state, inspect proposals returned from `Ui::dispatch` (or semantic `Ui::perform`), and rebuild a lightweight typed view description via `Ui::set_view`:
+
+```rust
+use lutara::{Button, Checkbox, Column, Label, Rect, Row, Theme, Ui};
+
+fn preferences_view(updates: bool, bounds: Rect) -> Column {
+    Column::new("preferences", bounds)
+        .theme(Theme::light())
+        .spacing(16, 12)
+        .label(Label::themed("title", "Preferences"))
+        .row(
+            Row::new("actions")
+                .checkbox(Checkbox::new("updates", "Product updates", updates))
+                .button(Button::themed("save", "Save")),
+        )
+}
+
+fn main() {
+    let mut ui = Ui::default();
+    let mut updates = false;
+    ui.set_view(preferences_view(updates, Rect::new(0, 0, 400, 240)));
+
+    // Inspect semantic state without initializing any renderer or GPU device.
+    let tree = ui.export_hierarchy();
+    assert!(tree.node_count() >= 3);
+    println!("{}", tree.to_text());
+}
+```
+
+### Key Rules for Beginners
+
+1. **Scoped identity:** Give every `Column`/`Row` group a unique `&'static str` scope and each leaf inside that group a unique key (`"save"`, `"updates"`). For dynamic lists or tables, attach `.keyed(record_id)` using a stable `u64` from your data.
+2. **App-owned values:** Components propose changes (`ui.checkbox_change(id)`, `ui.take_text_change(id)`, `ui.slider_change(id)`, `ui.menu_change(id)`, `ui.scroll_change(id)`). Store the accepted value in your app and call `ui.set_view(...)`.
+3. **Proportional text measurement:** Logic-only mode uses a deterministic cell estimate. When rendering pixels, create one `TextEngine` (`TextEngine::new(...)` or `TextEngine::with_fallbacks(...)`) and pass it to `ui.set_measured_view(view, &mut text)` so pointer hit-testing, line wrapping, and caret affinity match pixel layout.
+4. **Password safety:** Use `PasswordInput` for sensitive tokens; Lutara masks rendered glyphs and redacts cleartext values from `Ui::semantics()`, `Ui::export_hierarchy()`, IME candidate areas, and clipboard copy/cut operations.
+
+## Running Included Examples
+
+With the verified offline cache active (or online crates.io fetch if on a clean developer environment):
+
+```sh
+# Renderer-free logic examples (fastest iteration)
+cargo test --locked --no-default-features --lib
+cargo run --locked --no-default-features --example text_input
+cargo run --locked --no-default-features --example collection
+cargo run --locked --no-default-features --example semantics
+cargo run --locked --no-default-features --example overlays
+
+# CPU headless pixel tests and captures
+cargo test --locked --no-default-features --features cpu-headless --all-targets
+cargo run --locked --no-default-features --features cpu-headless --example cpu_counter
+cargo run --locked --no-default-features --features cpu-headless --example cpu_gallery
+
+# Native Linux desktop windows (requires X11 or Wayland display; GPU requires Vulkan)
+cargo run --locked --no-default-features --features desktop-cpu --release --example cpu_window_gallery -- --trace
+cargo run --locked --no-default-features --features desktop-gpu --release --example native_gallery -- --trace
+```
+
+Use `--offline` alongside `--locked` whenever `CARGO_HOME` points to a pre-staged offline registry cache, and `-j 1` on constrained hosts. Pass `--features desktop-cpu,native-clipboard` or `--features desktop-gpu,native-clipboard,accessibility` to test optional native services.
