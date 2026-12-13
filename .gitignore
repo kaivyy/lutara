@@ -27,9 +27,8 @@
 !/research/benchmarks/lutara-cpu-foundation/screenshots/before.png
 !/research/benchmarks/lutara-cpu-foundation/screenshots/after.png
 
-# Local phase logs, host inventories, machine-specific benchmark plans, and raw capture bundles
-/research/reports/15-benchmark-plan.md
-/research/reports/phase-*
+# Local research reports, host inventories, phase task records, and raw evidence
+/research/reports/
 /tools/supervise-cpu.py
 
 # Environment, credentials, and private key material

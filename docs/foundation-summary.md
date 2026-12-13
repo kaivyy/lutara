@@ -4,12 +4,12 @@ This portable summary preserves the verified architecture decisions, milestone e
 
 ## Phase 0: Research Synthesis
 
-Five read-only source audits (`Slint`, `Makepad`, `wxDragon`, `Rune`, `GPUI`) and cross-framework license/architecture synthesis reports establish design leads and open provenance constraints.
+Five read-only source audits (`Slint`, `Makepad`, `wxDragon`, `Rune`, `GPUI`) and cross-framework license/architecture synthesis reports establish design leads and open provenance constraints. Detailed individual audit reports remain local-only under `research/reports/` (excluded by `.gitignore`).
 
-- [Research index](../research/reports/00-research-index.md)
-- [Source-level license review](../research/reports/13-license-audit.md)
-- [Architecture recommendations](../research/reports/16-architecture-recommendations.md)
-- [Dependency candidates ledger](../research/reports/14-dependency-candidates.md)
+- [Architecture overview](architecture.md)
+- [Platforms, features, and open gates](platforms-and-features.md)
+- [Third-party notices and provenance](../THIRD_PARTY_NOTICES.md)
+- [Transitive license provenance ledger](../research/provenance/license-provenance.tsv)
 
 ## Phase 1: Targeted Validation
 

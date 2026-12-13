@@ -78,7 +78,7 @@ evidence. Record which claims still need qualification.
   optional where practical. Preserve accessibility, text shaping, typography,
   and input correctness.
 - Require Phase 1 evidence and explicit user approval before adopting an
-  architecture or dependency. Follow the [foundation proposal](research/reports/16-architecture-recommendations.md#phase-1-foundation-proposal)
+  architecture or dependency. Follow the [architecture overview](docs/architecture.md)
   and [roadmap gates](ROADMAP.md) for evaluation and implementation.
 
 ## Architecture and code quality
@@ -210,7 +210,7 @@ full Phase 1–3 cross-platform closure and Phase 4 implementation remain gated.
   source search for repository navigation and reuse the pinned audits and
   continuity documents. Custom indexers, vector stores and retrieval
   infrastructure require a concrete future need.
-- See the [resource policy](research/reports/09-memory-and-performance.md#lutara-cache-and-storage-policy)
+- See the [resource policy](docs/foundation-summary.md#cache-and-lifecycle-measurement)
   and [benchmark protocol](docs/foundation-summary.md#cache-and-lifecycle-measurement).
 
 ## Visual effects policy

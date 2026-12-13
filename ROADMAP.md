@@ -1,12 +1,12 @@
 # Lutara roadmap
 
-[AGENTS.md](AGENTS.md) governs scope and engineering constraints. [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) records decisions, [CHECKLIST.md](CHECKLIST.md) records verified progress, and the [research index](research/reports/00-research-index.md) links the reference evidence. The [six product principles](AGENTS.md#permanent-product-principles) apply across phase gates. Use the checklist to track verified status.
+[AGENTS.md](AGENTS.md) governs scope and engineering constraints. [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) records decisions, [CHECKLIST.md](CHECKLIST.md) records verified progress, and the [foundation summary](docs/foundation-summary.md#phase-0-research-synthesis) summarizes the reference evidence (full local audits live outside Git in `research/reports/`). The [six product principles](AGENTS.md#permanent-product-principles) apply across phase gates. Use the checklist to track verified status.
 
 Lutara is an independently implemented, general-purpose native Rust GUI framework and rendering engine targeting MIT OR Apache-2.0. It pairs React-like component composition and Tailwind-like styling ergonomics with shadcn-like visual quality. The architecture prioritizes fast compilation, small binaries, and low CPU, RAM, VRAM, and power use. Develop Linux headless-first and support native Linux, Windows, and macOS desktops. Keep the UI independent of graphics APIs through a small shared 2D scene. The approved Linux GPU profile uses wgpu, paired with separate CPU headless rendering (`cpu-headless`), optional Linux native CPU window presentation (`desktop-cpu`), and optional 3D in Phase 4. kiviTuner remains an independent first consumer.
 
 ## Phase 0 · Research and source code audits
 
-Phase 0 is complete. The synthesis records measurement gaps and unresolved provenance questions for later validation. [Research index](research/reports/00-research-index.md#phase-0g--cross-framework-synthesis)
+Phase 0 is complete. The synthesis records measurement gaps and unresolved provenance questions for later validation. [Phase 0 synthesis](docs/foundation-summary.md#phase-0-research-synthesis)
 
 | Gate | Definition |
 | --- | --- |
@@ -34,7 +34,7 @@ Use the pinned source audits and synthesis as primary evidence. The Slint and Ma
 
 ## Phase 2 · Foundation and rendering
 
-**Phase 2A** covers the approved Linux CPU-headless slice, including a scripted counter, ordered 2D scene, pinned-font text and reproducible before/after PPM screenshots. **Phase 2B** presents the same scene in one Linux native window with the approved Vulkan profile. Functional presentation, interaction, resize and idle checks passed with Lavapipe on Xvfb. A physical GPU desktop run remains a separate validation lane. [Phase 2 summary](docs/foundation-summary.md#phase-2-foundation) **Phase 2C** hardens the approved foundation with bounded renderer-local reuse, logic-only inspection, recovery-policy tests and build-size baselines. Linux, Windows and macOS desktop validation remain required to complete Phase 2. [Foundation specification](research/reports/16-architecture-recommendations.md#phase-2-vertical-slice)
+**Phase 2A** covers the approved Linux CPU-headless slice, including a scripted counter, ordered 2D scene, pinned-font text and reproducible before/after PPM screenshots. **Phase 2B** presents the same scene in one Linux native window with the approved Vulkan profile. Functional presentation, interaction, resize and idle checks passed with Lavapipe on Xvfb. A physical GPU desktop run remains a separate validation lane. [Phase 2 summary](docs/foundation-summary.md#phase-2-foundation) **Phase 2C** hardens the approved foundation with bounded renderer-local reuse, logic-only inspection, recovery-policy tests and build-size baselines. Linux, Windows and macOS desktop validation remain required to complete Phase 2. [Architecture](docs/architecture.md)
 
 **Phase 2D** completed host and storage inventory and prepared the physical Linux handoff. Physical qualification is pending a desktop session with access to a compatible Vulkan GPU. [Physical qualification handoff](docs/platforms-and-features.md#five-target-native-qualification-handoff)
 
@@ -118,7 +118,7 @@ demo media outside mandatory runtime dependencies and release package payloads.
 ### Rune FX source audit
 
 **Phase 4A (opening gate, not yet started):** At the start of Phase 4, before advanced FX implementation, perform the approved targeted read-only audit at Rune revision `e1d68b5b3cc52b1a8ad1bbb4c1a4ecc14d9084d0`.
-Start with the [Phase 0 Rune audit](research/reports/04-rune-audit.md). Trace FX,
+Start with the local Phase 0 Rune audit (`research/reports/04-rune-audit.md`) and [foundation summary](docs/foundation-summary.md#phase-0-research-synthesis). Trace FX,
 Lab, demo and showreel structure. Investigate glassmorphism, backdrop sampling,
 Gaussian and backdrop blur, liquid glass and refraction or distortion,
 electric borders, procedural noise and glow, lighting and spotlight,
