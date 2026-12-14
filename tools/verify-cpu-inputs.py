@@ -162,6 +162,9 @@ if not cpu:
 if not gpu and not ({"desktop-cpu", "native-clipboard", "accessibility"} & set(features)):
     if "lutara-platform" in internal_selected:
         sys.exit(f"Platform crate leaked into non-platform profile: {profile}")
+if not ({"editor", "visualization"} & set(features)):
+    if "lutara-editor" in internal_selected:
+        sys.exit(f"Editor crate leaked into non-editor profile: {profile}")
 if not gpu and "desktop-cpu" not in features and "winit" in selected_names:
     sys.exit(f"Winit leaked into headless profile: {profile}")
 if not (gpu or cpu) and "cosmic-text" in selected_names:

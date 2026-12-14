@@ -7,15 +7,25 @@ mod accent;
 pub use accent::{Accent, Electric, Glow, Light, Material, Mesh, Ripple};
 mod fx;
 mod image;
+pub mod interop;
 mod scene;
+pub mod shader;
 mod style;
 
 pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, MultiGradient, Ramp};
 pub use image::{Filter, ImageFit, RgbaImage};
+pub use interop::{
+    ColorSpace, ExternalSurface, InteropStatus, MAX_EXTERNAL_SURFACES, SurfaceCapabilities,
+    SurfaceFormat,
+};
 pub use scene::{Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, Rect, Scene};
+pub use shader::{
+    CustomMaterial, MAX_CUSTOM_SHADERS_PER_SCENE, MAX_SHADER_SOURCE_BYTES,
+    MAX_SHADER_UNIFORM_FLOATS, ShaderSpec, ShaderUniforms,
+};
 pub use style::{
     BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, LabelTone, Palette, Spacing,
-    SurfaceStyle, TextStyle, Theme, Typography,
+    SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme, Typography,
 };
 
 #[doc(hidden)]

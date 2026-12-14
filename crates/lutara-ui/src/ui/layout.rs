@@ -684,17 +684,26 @@ impl Layout {
         }
         .group(view.group, Axis::Vertical, 0, Parent::default());
         plan.solve(&mut layout, bounds, measure);
+        let root_clip = bounds.intersect(bounds);
         layout.place(
             &plan,
             0,
             (bounds.left().into(), bounds.top().into()),
-            bounds.intersect(bounds),
+            root_clip,
+            root_clip,
         );
         layout
     }
 
     // Accumulate fractions before rounding shared edges. Float-to-int casts saturate.
-    fn place(&mut self, plan: &Plan, i: usize, origin: (f64, f64), clip: Option<Rect>) {
+    fn place(
+        &mut self,
+        plan: &Plan,
+        i: usize,
+        origin: (f64, f64),
+        clip: Option<Rect>,
+        outer_clip: Option<Rect>,
+    ) {
         let slot = &plan.slots[i];
         let b = &slot.rect;
         let x = origin.0 + f64::from(b.location.x);
@@ -723,6 +732,8 @@ impl Layout {
                 let group = &mut self.groups[index];
                 group.geometry.layout_bounds = bounds;
                 group.geometry.visible_bounds = visible;
+                let has_owner = group.owner.is_some();
+                let is_scroll = group.internal || gutter > 0 || shift != 0;
                 if let Some(owner) = group.owner
                     && group.radio.is_none()
                     && self.nodes[owner].group == index
@@ -732,12 +743,21 @@ impl Layout {
                     if let Appearance::Visual(Visual::Card { ancestor, .. }) =
                         &mut self.nodes[owner].leaf.appearance
                     {
-                        *ancestor = clip;
+                        *ancestor = outer_clip;
                     }
                 }
                 let mut content = bounds.inset(padding);
                 content.set_right(content.right().saturating_sub(gutter));
                 let clip = visible.and_then(|c| c.intersect(content));
+                let child_outer = if is_scroll {
+                    let mut vp = bounds;
+                    vp.set_right(vp.right().saturating_sub(gutter));
+                    outer_clip.and_then(|c| c.intersect(vp))
+                } else if index == 0 || has_owner || split.is_some() {
+                    outer_clip.and_then(|c| c.intersect(bounds))
+                } else {
+                    outer_clip
+                };
                 if let Some((position, min)) = split {
                     let Target::Leaf(divider) = plan.slots[slot.children.start + 1].target else {
                         unreachable!()
@@ -749,7 +769,7 @@ impl Layout {
                     self.nodes[divider].leaf.appearance = Appearance::Split(state);
                 }
                 for child in slot.children.clone() {
-                    self.place(plan, child, (x, y - f64::from(shift)), clip);
+                    self.place(plan, child, (x, y - f64::from(shift)), clip, child_outer);
                 }
                 if let Some(owner) = self.groups[index].owner
                     && slot.children.len() == 2

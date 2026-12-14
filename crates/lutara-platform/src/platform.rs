@@ -837,6 +837,6 @@ mod tests {
     }
 }
 
-#[cfg(feature = "desktop-cpu")]
+#[cfg(any(feature = "desktop-cpu", feature = "desktop-gpu"))]
 #[path = "windows.rs"]
 pub mod windows;

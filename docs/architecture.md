@@ -153,34 +153,47 @@ rectangles, gradients, materials and images still use `Scene` directly.
   up to 512² RGBA8. Advance the asset revision on source changes.
 - `plot::Samples` expects nondecreasing finite X. Search both visible endpoints
   then scan that interval, retaining first, low, high and last in source order
-  per column (up to 2048 columns). For wide zoom ranges the scan can still
-  touch the entire series. Provide application-level summaries for costly
-  sources. Scatter accepts at most 8192 preselected points. Heatmaps visit
-  at most 16384 visible cells. `Stream` caps storage at 1048576 pairs per
-  channel, drops old samples and coalesces changes through `take_dirty`.
-  Pause stops acceptance. Applications supply clocks and data.
-- `visual::Pointer` owns a gesture until release or cancellation. The application
-  validates IDs, scroll, clipping and document changes. `Ui::drawing` associates
-  at most 512 selectable visible subjects with a live card. Pass a current
-  document revision to `Ui::select_drawing` for both pointer and agent proposals.
-  This extra view is demand-driven and separate from the AccessKit export.
-- `workspace::Dock` holds stable panel IDs and split constraints, without panel
-  contents. Mount active content with ordinary builders. Validate `regions`
-  after restore and preview `dock_at` before applying moves. `DockDrag` validates the start revision and previews dividers without cloning the tree. A snapshot can
-  contain up to 127 groups and splits, depth 12, and 256 panel IDs.
-  `run_cpu_windows` multiplexes up to 16 predefined descriptors through one
-  native event loop. Closed windows keep the descriptor and UI for reopening,
-  releasing presentation state. GPU device sharing across windows remains open.
+  per column (up to 2048 columns). Implement optional `RangeSummaryProvider`
+  (`envelope_with_summary`) so 1M+ sample sources summarize in O(columns)
+  without full scans (`0.334 ms` vs `103.7 ms` raw scan on 1M samples). Scatter
+  accepts at most 8192 preselected points. Heatmaps visit at most 16384 visible
+  cells. `Stream` caps storage at 1048576 pairs per channel, drops old samples
+  and coalesces changes through `take_dirty`. Pause stops acceptance.
+- `visual::Pointer` owns a gesture until release or cancellation. `Ui::drawing`
+  associates at most 512 selectable visible subjects with a live card, and
+  `Ui::attach_drawing` exports them through `Ui::export_hierarchy()` and
+  `AccessKitBridge` (`AkRole::GraphicsObject`) with revision-checked
+  `Action::{SelectSubject, ActivateSubject}` routing.
+- `workspace::Dock` supports 5-zone directional splits (`DockZone`,
+  `DockAction::SplitDock`), `FloatingPanel` detachment, and `WorkspaceLayout`
+  active panel focus and cross-window panel moves (up to 127 groups/splits,
+  depth 12, 256 panel IDs). `run_cpu_windows` and `run_gpu_windows` multiplex
+  up to 16 predefined descriptors through one waiting native event loop;
+  `run_gpu_windows` shares one compatible Vulkan `SharedGpuContext` device and
+  queue across open windows with per-window surfaces and independent teardown.
+- Optional `crates/lutara-editor` (enabled via `editor` or `visualization`, zero
+  extra external dependencies) provides application-owned models for multitrack
+  `TimelineState` + cubic Bézier curves, `NodeGraphState`, `PropertyInspector`,
+  `SceneHierarchy`, `CommandRegistry` + `HistoryTransaction`, `GizmoState` +
+  `Input::Pen`, `ThumbnailCache`, and `LinkedSession`.
+- Bounded `CustomMaterial` (`ShaderSpec <= 16 KiB`, `ShaderUniforms = 256 B`,
+  max `8` per scene, dynamic `512 B` uniform offsets, validation error scope,
+  max `16` cached GPU pipelines, deterministic CPU fallback) and
+  `ExternalSurface` (`<= 4` per scene, zero-copy Vulkan `TextureView` on shared
+  device, honest CPU RGBA fallback, explicit `SurfaceCapabilities`/`ColorSpace`
+  reporting) extend customization without exposing `wgpu` types publicly.
 
 ### Optional surface rendering
 
-`viewport-3d` adds a single optional placement to the ordered scene. Its opaque
-background also serves as CPU fallback. The Vulkan renderer draws indexed
-triangles with depth into a viewport-sized target, then replaces the
-background quad at its paint slot with a clipped texture read. Later controls
-remain above the viewport. Use an opaque color, a finite camera, and positive
-uniform model scale. `Viewport::pick` takes normalized top-left coordinates
-and width/height, scans triangles only on request and returns the nearest index.
+`viewport-3d` supports up to `MAX_VIEWPORTS = 4` optional placements per scene
+within one combined `2048^2` physical pixel budget (`40 MiB` logical allowance).
+Each viewport's opaque background serves as CPU fallback. The Vulkan renderer
+draws indexed triangles with depth, optional `LineList` wireframe overlay (no
+`POLYGON_MODE_LINE` requirement), and `selected_triangle` highlight into each
+viewport target, then composites in painter order. `Viewport::pick` builds
+64-triangle chunked AABBs for large meshes (`> 2,048` tris), picking a 130,050-
+triangle surface in `170` to `221 us` on demand without GPU readback, and
+`Camera::axis_gizmo_2d()` projects 2D orientation gizmo axes cleanly.
 
 The independent 40 MiB logical allowance covers RGBA8 plus Depth32Float
 (2048² physical pixels maximum, 32 MiB), two buffers up to 2 MiB each,

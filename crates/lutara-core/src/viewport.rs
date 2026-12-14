@@ -1,6 +1,11 @@
-//! A single embedded technical viewport per ordered scene. Right handed, +Y up.
+//! Embedded technical 3D viewports per ordered scene (up to 4 within the 40 MiB budget). Right handed, +Y up.
 use crate::{Color, Rect, Scene};
 use std::sync::Arc;
+
+/// Maximum concurrent 3D viewports admitted in one ordered scene.
+pub const MAX_VIEWPORTS: usize = 4;
+const PICK_CHUNK_TRIS: usize = 64;
+const PICK_ACCEL_MIN_TRIS: usize = 2048;
 pub type Vec3 = [f32; 3];
 fn add(a: Vec3, b: Vec3) -> Vec3 {
     std::array::from_fn(|i| a[i] + b[i])
@@ -33,6 +38,9 @@ pub struct Vertex {
 pub struct Geometry {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
+    /// Optional 64-triangle chunk AABBs populated only for meshes > 2048 triangles
+    /// so simple meshes carry zero spatial-index overhead.
+    chunk_bounds: Vec<(Vec3, Vec3)>,
 }
 impl Geometry {
     pub fn new(vertices: Vec<Vertex>, indices: Vec<u32>) -> Option<Arc<Self>> {
@@ -51,7 +59,34 @@ impl Geometry {
         {
             return None;
         }
-        Some(Arc::new(Self { vertices, indices }))
+        let tri_count = indices.len() / 3;
+        let chunk_bounds = if tri_count > PICK_ACCEL_MIN_TRIS {
+            indices
+                .chunks(PICK_CHUNK_TRIS * 3)
+                .map(|chunk| {
+                    let mut lo = [f32::INFINITY; 3];
+                    let mut hi = [f32::NEG_INFINITY; 3];
+                    for &idx in chunk {
+                        let p = vertices[idx as usize].position;
+                        for k in 0..3 {
+                            lo[k] = lo[k].min(p[k]);
+                            hi[k] = hi[k].max(p[k]);
+                        }
+                    }
+                    (lo, hi)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Some(Arc::new(Self {
+            vertices,
+            indices,
+            chunk_bounds,
+        }))
+    }
+    pub fn has_pick_acceleration(&self) -> bool {
+        !self.chunk_bounds.is_empty()
     }
     pub fn vertices(&self) -> &[Vertex] {
         &self.vertices
@@ -163,8 +198,26 @@ pub struct Viewport {
     pub ambient: f32,
     /// XZ grid intervals across a two-unit surface. Zero disables the overlay.
     pub grid: u8,
+    /// Optional wireframe overlay rendered over triangles using a LineList pass.
+    pub wireframe: bool,
+    /// Wireframe edge tint when `wireframe` is enabled.
+    pub wireframe_color: Color,
+    /// Optional picked/selected triangle index highlighted on the surface.
+    pub selected_triangle: Option<usize>,
+    /// Highlight color for `selected_triangle`.
+    pub selection_color: Color,
 }
 impl Camera {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+    /// Project unit world X, Y, Z axes into 2D screen direction `[dx, dy]` (Y down) and depth `z`
+    /// for rendering a lightweight 3D orientation gizmo overlay.
+    pub fn axis_gizmo_2d(self) -> [([f32; 2], f32); 3] {
+        let [right, up, back] = self.basis();
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        axes.map(|axis| ([dot(axis, right), -dot(axis, up)], dot(axis, back)))
+    }
     fn basis(self) -> [Vec3; 3] {
         let (s, c) = self.yaw.sin_cos();
         let (h, k) = self.elevation.sin_cos();
@@ -205,7 +258,19 @@ impl Viewport {
             light: [-0.4, 1., 0.25],
             ambient: 0.38,
             grid: 0,
+            wireframe: false,
+            wireframe_color: Color(148, 196, 255, 210),
+            selected_triangle: None,
+            selection_color: Color::rgb(251, 191, 36),
         }
+    }
+    pub fn wireframe(mut self, enabled: bool) -> Self {
+        self.wireframe = enabled;
+        self
+    }
+    pub fn selected_triangle(mut self, triangle: Option<usize>) -> Self {
+        self.selected_triangle = triangle;
+        self
     }
     fn valid(&self) -> bool {
         let c = self.camera;
@@ -290,20 +355,76 @@ impl Viewport {
         let edge = |a: [f64; 3], b: [f64; 3]| a[0] * b[1] - b[0] * a[1];
         let mut best = f64::from(c.far);
         let mut found = None;
-        for (i, tri) in self.mesh.indices.chunks_exact(3).enumerate() {
-            let [a, b, c] = [tri[0], tri[1], tri[2]].map(project);
-            let (u, v, w) = (edge(b, c), edge(c, a), edge(a, b));
-            if (u < 0. || v < 0. || w < 0.) && (u > 0. || v > 0. || w > 0.) {
-                continue;
+        let near = f64::from(self.camera.near);
+        let scale = f64::from(m.scale);
+        let ray_hits_aabb = |lo: Vec3, hi: Vec3, max_t: f64| -> bool {
+            let mut tmin = near;
+            let mut tmax = max_t;
+            for k in 0..3 {
+                let bmin = f64::from(lo[k]) * scale - origin[k];
+                let bmax = f64::from(hi[k]) * scale - origin[k];
+                let d = ray[k];
+                if d.abs() < 1e-12 {
+                    if bmin > 0.0 || bmax < 0.0 {
+                        return false;
+                    }
+                } else {
+                    let inv_d = 1.0 / d;
+                    let mut t0 = bmin * inv_d;
+                    let mut t1 = bmax * inv_d;
+                    if t0 > t1 {
+                        std::mem::swap(&mut t0, &mut t1);
+                    }
+                    tmin = tmin.max(t0);
+                    tmax = tmax.min(t1);
+                    if tmax < tmin {
+                        return false;
+                    }
+                }
             }
-            let area = u + v + w;
-            if area == 0. {
-                continue;
+            true
+        };
+        if !self.mesh.chunk_bounds.is_empty() {
+            for (chunk_idx, &(lo, hi)) in self.mesh.chunk_bounds.iter().enumerate() {
+                if !ray_hits_aabb(lo, hi, best) {
+                    continue;
+                }
+                let start_tri = chunk_idx * PICK_CHUNK_TRIS;
+                let end_tri = ((chunk_idx + 1) * PICK_CHUNK_TRIS).min(self.mesh.indices.len() / 3);
+                for i in start_tri..end_tri {
+                    let tri = &self.mesh.indices[i * 3..i * 3 + 3];
+                    let [a, b, c] = [tri[0], tri[1], tri[2]].map(project);
+                    let (u, v, w) = (edge(b, c), edge(c, a), edge(a, b));
+                    if (u < 0. || v < 0. || w < 0.) && (u > 0. || v > 0. || w > 0.) {
+                        continue;
+                    }
+                    let area = u + v + w;
+                    if area == 0. {
+                        continue;
+                    }
+                    let t = (a[2] * u + b[2] * v + c[2] * w) / area;
+                    if t >= near && t < best {
+                        best = t;
+                        found = Some(i);
+                    }
+                }
             }
-            let t = (a[2] * u + b[2] * v + c[2] * w) / area;
-            if t >= f64::from(self.camera.near) && t < best {
-                best = t;
-                found = Some(i)
+        } else {
+            for (i, tri) in self.mesh.indices.chunks_exact(3).enumerate() {
+                let [a, b, c] = [tri[0], tri[1], tri[2]].map(project);
+                let (u, v, w) = (edge(b, c), edge(c, a), edge(a, b));
+                if (u < 0. || v < 0. || w < 0.) && (u > 0. || v > 0. || w > 0.) {
+                    continue;
+                }
+                let area = u + v + w;
+                if area == 0. {
+                    continue;
+                }
+                let t = (a[2] * u + b[2] * v + c[2] * w) / area;
+                if t >= near && t < best {
+                    best = t;
+                    found = Some(i)
+                }
             }
         }
         found
@@ -316,37 +437,57 @@ pub struct Placement {
     pub view: Viewport,
 }
 impl Scene {
-    /// One opaque viewport, at most 2048² physical pixels. CPU paint uses its background.
+    /// Place up to [`MAX_VIEWPORTS`] (4) opaque 3D viewports per scene within the combined
+    /// `2048 * 2048` physical pixel budget (`32 MiB` color+depth inside the `40 MiB` logical cap).
+    /// CPU paint uses each viewport's background color.
     pub fn viewport(
         &mut self,
         bounds: Rect,
         clip: Rect,
         view: Viewport,
     ) -> Result<(), &'static str> {
-        if self.viewport.is_some() || !view.valid() {
-            return Err("invalid or duplicate viewport");
+        if self.viewports.len() >= MAX_VIEWPORTS || !view.valid() {
+            return Err("invalid or excess viewport");
         }
         let [l, t, r, b] = bounds.edges();
-        if !(1..=2048).contains(&r.saturating_sub(l))
-            || !(1..=2048).contains(&b.saturating_sub(t))
+        let w = r.saturating_sub(l);
+        let h = b.saturating_sub(t);
+        if !(1..=2048).contains(&w)
+            || !(1..=2048).contains(&h)
             || [l, t].iter().any(|v| v.unsigned_abs() > 1_000_000)
         {
             return Err("viewport dimensions out of range");
         }
         if bounds.intersect(clip).is_some() {
+            let existing_pixels: u64 = self
+                .viewports
+                .iter()
+                .map(|p| {
+                    let [pl, pt, pr, pb] = p.bounds.edges();
+                    (pr - pl) as u64 * (pb - pt) as u64
+                })
+                .sum();
+            let add_pixels = w as u64 * h as u64;
+            if existing_pixels.saturating_add(add_pixels) > 2048_u64 * 2048_u64 {
+                return Err("combined viewport pixels exceed 40 MiB logical budget");
+            }
             let index = self.paint.len();
             self.rect(bounds, clip, view.background);
-            self.viewport = Some(Box::new(Placement {
+            self.viewports.push(Placement {
                 index,
                 bounds,
                 view,
-            }));
+            });
         }
         Ok(())
     }
     #[doc(hidden)]
     pub fn placement(&self) -> Option<&Placement> {
-        self.viewport.as_deref()
+        self.viewports.first()
+    }
+    #[doc(hidden)]
+    pub fn placements(&self) -> &[Placement] {
+        &self.viewports
     }
 }
 #[cfg(test)]
@@ -380,7 +521,17 @@ mod tests {
             .unwrap();
         assert!(scene.placement().is_none());
         scene.viewport(rect, rect, v.clone()).unwrap();
-        assert!(scene.viewport(rect, rect, v).is_err());
+        // A second 2048x2048 viewport exceeds the combined pixel budget.
+        assert!(scene.viewport(rect, rect, v.clone()).is_err());
+        // Up to 4 smaller viewports fit within the 40 MiB budget.
+        let mut multi = Scene::default();
+        let quad = Rect::new(0, 0, 512, 512);
+        for _ in 0..MAX_VIEWPORTS {
+            multi.viewport(quad, quad, v.clone()).unwrap();
+        }
+        assert_eq!(multi.placements().len(), MAX_VIEWPORTS);
+        assert!(multi.viewport(quad, quad, v).is_err());
+        drop(multi);
         assert!(weak.upgrade().is_some());
         drop(scene);
         assert!(weak.upgrade().is_none());
@@ -407,5 +558,29 @@ mod tests {
         assert!(v.pick([0.5; 2], 1.).is_some());
         v.camera.near = v.camera.far;
         assert!(!v.valid());
+    }
+
+    #[test]
+    fn wireframe_selection_and_gizmo_projection() {
+        let mesh = Geometry::surface(8, 8, |i, j| {
+            let u = i as f32 / 7.0;
+            let v = j as f32 / 7.0;
+            ((u * 2.0).sin() * 0.2 + v * 0.1, Color::rgb(90, 160, 240))
+        })
+        .unwrap();
+        let mut vp = Viewport::new(mesh);
+        vp.wireframe = true;
+        vp.wireframe_color = Color(230, 240, 255, 110);
+        vp.selected_triangle = Some(12);
+        vp.selection_color = Color::rgb(255, 196, 64);
+        assert!(vp.wireframe);
+        assert_eq!(vp.selected_triangle, Some(12));
+        let axes = vp.camera.axis_gizmo_2d();
+        for ([dx, dy], dz) in axes {
+            assert!(dx.is_finite() && dy.is_finite() && dz.is_finite());
+        }
+        vp.camera.orbit(0.8, 0.25);
+        vp.camera.reset();
+        assert!((vp.camera.distance - 3.6).abs() < 1e-4);
     }
 }

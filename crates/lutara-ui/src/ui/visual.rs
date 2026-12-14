@@ -10,6 +10,8 @@ pub(super) enum Fill {
     Blur(crate::BackdropBlur),
     Liquid(crate::LiquidGlass),
     Fluted(crate::FlutedGlass),
+    Custom(Box<lutara_core::CustomMaterial>),
+    External(Box<lutara_core::ExternalSurface>),
 }
 
 /// A labelled group. The nested column supplies its scope, content and theme.
@@ -89,6 +91,16 @@ impl Card {
         self.fill = Some(Fill::Fluted(glass));
         self
     }
+    /// Render a bounded custom WGSL fragment material (with deterministic CPU fallback) as this card's fill.
+    pub fn custom_material(mut self, material: lutara_core::CustomMaterial) -> Self {
+        self.fill = Some(Fill::Custom(Box::new(material)));
+        self
+    }
+    /// Composite a capability-checked external engine surface inside this card's bounds.
+    pub fn external_surface(mut self, surface: lutara_core::ExternalSurface) -> Self {
+        self.fill = Some(Fill::External(Box::new(surface)));
+        self
+    }
     /// Downward shadow softness, capped at 32 logical pixels. Zero is flat.
     pub fn elevation(mut self, pixels: u8) -> Self {
         self.elevation = pixels.min(32);
@@ -105,9 +117,14 @@ pub struct Badge {
 
 impl Badge {
     pub fn new(key: &'static str, text: impl Into<String>) -> Self {
+        let text: String = text.into();
+        let width = (text.chars().count() as u16)
+            .saturating_mul(8)
+            .saturating_add(24)
+            .clamp(96, 360);
         Self {
             label: Label::themed(key, text).tone(LabelTone::Caption),
-            width: 96,
+            width,
             variant: BadgeVariant::Neutral,
         }
     }
@@ -278,11 +295,35 @@ impl Avatar {
     }
 }
 
-/// Geometric symbols assembled from the same fills as the controls.
-#[derive(Clone, Copy, Debug)]
+/// Geometric vector icons rasterized from analytic signed-distance strokes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IconKind {
     Grid,
     Folder,
+    File,
+    Layers,
+    Sliders,
+    Cube,
+    Nodes,
+    Search,
+    Eye,
+    EyeOff,
+    Lock,
+    Unlock,
+    Play,
+    Pause,
+    Plus,
+    Minus,
+    Close,
+    Check,
+    ChevronDown,
+    ChevronRight,
+    Reset,
+    Move,
+    Rotate,
+    Scale,
+    Magnet,
+    Spark,
 }
 
 /// A small symbol with an optional visible caption. An empty caption is decorative.

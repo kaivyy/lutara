@@ -67,6 +67,65 @@ impl Palette {
     pub fn selected_surface(self) -> Color {
         self.surface.mix(self.accent, 27)
     }
+    /// True when the canvas luminance sits in the light regime.
+    pub fn is_light(self) -> bool {
+        self.background.luminance() > 0.4
+    }
+    /// Deeper recessed container surface (canvas well, timeline tracks, code/hex wells).
+    pub fn surface_well(self) -> Color {
+        if self.is_light() {
+            self.background.mix(self.border_subtle, 46)
+        } else {
+            self.background.mix(Color::rgb(6, 7, 10), 96)
+        }
+    }
+    /// Subtle structural chrome surface for headers, toolbars, and status bars.
+    pub fn surface_chrome(self) -> Color {
+        if self.is_light() {
+            self.surface.mix(self.background, 72)
+        } else {
+            self.surface.mix(self.background, 128)
+        }
+    }
+    /// Higher-contrast interactive border for hovered controls and active panels.
+    pub fn border_strong(self) -> Color {
+        self.border.mix(self.foreground, 68)
+    }
+    /// Soft translucent accent wash for active pills, tags, and hover accents.
+    pub fn accent_soft(self) -> Color {
+        self.surface
+            .mix(self.accent, if self.is_light() { 26 } else { 42 })
+    }
+    /// Soft outer keyboard focus ring halo derived from the focus token.
+    pub fn focus_halo(self) -> Color {
+        self.focus.opacity(if self.is_light() { 72 } else { 96 })
+    }
+    /// Subtle top-edge specular sheen for solid primary/destructive buttons.
+    pub fn top_sheen(self, fill: Color) -> Color {
+        if fill.luminance() > 0.55 {
+            Color(255, 255, 255, 42)
+        } else {
+            Color(255, 255, 255, 34)
+        }
+    }
+}
+
+/// Horizontal text alignment inside buttons, tree rows, and cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// Visual chrome for tab strips.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabStyle {
+    #[default]
+    Underline,
+    Segmented,
+    Panel,
 }
 
 /// Semantic font sizes in logical pixels.
@@ -183,6 +242,140 @@ impl Theme {
             card_padding: Some(12),
         };
         self
+    }
+
+    /// Balanced comfortable rhythm for modern productivity and consumer apps.
+    pub const fn comfortable(mut self) -> Self {
+        self.typography = Typography {
+            heading: 28,
+            subheading: 20,
+            body: 16,
+            small: 13,
+        };
+        self.spacing = Spacing {
+            gap: 10,
+            section: 18,
+            button_x: 16,
+            button_y: 9,
+            card_padding: Some(16),
+        };
+        self
+    }
+
+    /// Compact dark studio theme engineered for IDEs, motion, audio, CAD, and 3D editors.
+    pub const fn studio() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(16, 18, 23),
+                surface: Color::rgb(24, 27, 34),
+                surface_elevated: Color::rgb(33, 37, 47),
+                foreground: Color::rgb(236, 240, 246),
+                primary: Color::rgb(78, 154, 241),
+                on_primary: Color::rgb(12, 16, 22),
+                secondary: Color::rgb(35, 40, 51),
+                accent: Color::rgb(96, 168, 250),
+                on_accent: Color::rgb(12, 16, 22),
+                muted: Color::rgb(149, 159, 176),
+                border: Color::rgb(104, 113, 130),
+                border_subtle: Color::rgb(46, 51, 63),
+                focus: Color::rgb(125, 185, 255),
+                success: Color::rgb(72, 209, 138),
+                warning: Color::rgb(245, 186, 66),
+                danger: Color::rgb(210, 42, 46),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            button_radius: 6,
+            card_radius: 8,
+            overlay_radius: 10,
+            ..Self::dark().compact()
+        }
+    }
+
+    /// Crisp compact light studio theme for high-density technical workspaces.
+    pub const fn studio_light() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(239, 242, 246),
+                surface: Color::rgb(252, 253, 255),
+                surface_elevated: Color::rgb(255, 255, 255),
+                foreground: Color::rgb(20, 25, 34),
+                primary: Color::rgb(35, 86, 184),
+                on_primary: Color::rgb(255, 255, 255),
+                secondary: Color::rgb(231, 236, 243),
+                accent: Color::rgb(37, 94, 196),
+                on_accent: Color::rgb(255, 255, 255),
+                muted: Color::rgb(81, 91, 107),
+                border: Color::rgb(126, 136, 151),
+                border_subtle: Color::rgb(214, 220, 229),
+                focus: Color::rgb(44, 102, 212),
+                success: Color::rgb(17, 114, 61),
+                warning: Color::rgb(158, 76, 8),
+                danger: Color::rgb(185, 32, 32),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            button_radius: 6,
+            card_radius: 8,
+            overlay_radius: 10,
+            ..Self::light().compact()
+        }
+    }
+
+    /// Deep luxury obsidian theme with warm champagne-amber accent.
+    pub const fn obsidian() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(13, 14, 17),
+                surface: Color::rgb(22, 24, 29),
+                surface_elevated: Color::rgb(32, 35, 42),
+                foreground: Color::rgb(245, 243, 238),
+                primary: Color::rgb(228, 179, 99),
+                on_primary: Color::rgb(18, 16, 14),
+                secondary: Color::rgb(36, 39, 47),
+                accent: Color::rgb(234, 188, 112),
+                on_accent: Color::rgb(18, 16, 14),
+                muted: Color::rgb(160, 158, 152),
+                border: Color::rgb(112, 110, 106),
+                border_subtle: Color::rgb(49, 51, 58),
+                focus: Color::rgb(240, 200, 128),
+                success: Color::rgb(78, 214, 142),
+                warning: Color::rgb(246, 188, 72),
+                danger: Color::rgb(210, 42, 46),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            button_radius: 10,
+            card_radius: 14,
+            overlay_radius: 16,
+            ..Self::dark()
+        }
+    }
+
+    /// Calm steel-slate theme suited for dashboards and instrumentation.
+    pub const fn slate() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(20, 25, 32),
+                surface: Color::rgb(29, 36, 46),
+                surface_elevated: Color::rgb(39, 48, 61),
+                foreground: Color::rgb(237, 243, 250),
+                primary: Color::rgb(52, 202, 170),
+                on_primary: Color::rgb(12, 22, 24),
+                secondary: Color::rgb(40, 49, 62),
+                accent: Color::rgb(64, 214, 182),
+                on_accent: Color::rgb(12, 22, 24),
+                muted: Color::rgb(154, 168, 186),
+                border: Color::rgb(112, 126, 145),
+                border_subtle: Color::rgb(53, 64, 80),
+                focus: Color::rgb(96, 228, 198),
+                success: Color::rgb(66, 218, 150),
+                warning: Color::rgb(248, 190, 68),
+                danger: Color::rgb(210, 42, 46),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            button_radius: 8,
+            card_radius: 10,
+            overlay_radius: 12,
+            ..Self::dark()
+        }
     }
 
     /// Supply a contrasting foreground for the primary and accent tokens together.
@@ -713,7 +906,14 @@ mod tests {
 
     #[test]
     fn default_light_and_dark_themes_meet_wcag_aa_contrast() {
-        for (name, theme) in [("light", Theme::light()), ("dark", Theme::dark())] {
+        for (name, theme) in [
+            ("light", Theme::light()),
+            ("dark", Theme::dark()),
+            ("studio", Theme::studio()),
+            ("studio_light", Theme::studio_light()),
+            ("obsidian", Theme::obsidian()),
+            ("slate", Theme::slate()),
+        ] {
             let c = theme.colors;
             for (pair, a, b, min) in [
                 ("fg/bg", c.foreground, c.background, 4.5),

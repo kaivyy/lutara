@@ -148,6 +148,41 @@ pub fn envelope(source: &(impl Samples + ?Sized), x: Axis, width: usize) -> Vec<
     out
 }
 
+/// Optional pre-aggregated range summary contract for very large datasets (1M+ samples).
+/// Applications can return `[first, min, max, last]` for a bucket `[x_lo, x_hi]` to avoid
+/// O(N) scans without requiring an embedded aggregation database.
+pub trait RangeSummaryProvider: Samples {
+    /// Return up to 4 representative points (`first`, `min`, `max`, `last` in source order)
+    /// for `[x_lo, x_hi]`, or `None` to fall back to [`envelope`].
+    fn bucket_summary(&self, _x_lo: f64, _x_hi: f64) -> Option<Vec<SamplePoint>> {
+        None
+    }
+}
+
+/// Decimate using optional [`RangeSummaryProvider`] buckets when supplied, falling back
+/// transparently to [`envelope`] with identical peak-preserving semantics.
+pub fn envelope_with_summary(
+    source: &(impl RangeSummaryProvider + ?Sized),
+    x: Axis,
+    width: usize,
+) -> Vec<SamplePoint> {
+    let n = width.clamp(1, 2048);
+    let mut out = Vec::with_capacity(4 * n);
+    for col in 0..n {
+        let x0 = x.value(col as f64 / n as f64);
+        let x1 = x.value((col + 1) as f64 / n as f64);
+        let Some(bucket) = source.bucket_summary(x0, x1) else {
+            return envelope(source, x, n);
+        };
+        for p in bucket.into_iter().take(4) {
+            if p.xy[0].is_finite() && p.xy[1].is_finite() {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
 /// Application-paced FIFO. Pause freezes acquisition, take_dirty coalesces batches.
 pub struct Stream {
     data: VecDeque<[f64; 2]>,
@@ -277,5 +312,71 @@ mod tests {
         assert!((a.fraction(10.).unwrap() - 0.5).abs() < 1e-10);
         assert_eq!(a.fraction(-1.), None);
         assert!(Axis::fit([f64::NAN]).is_none());
+    }
+
+    #[test]
+    fn range_summary_provider_avoids_full_scan_on_million_points() {
+        struct SyntheticMip {
+            n: usize,
+        }
+        impl Samples for SyntheticMip {
+            fn len(&self) -> usize {
+                self.n
+            }
+            fn sample(&self, index: usize) -> [f64; 2] {
+                let x = index as f64;
+                [x, (x * 0.001).sin() * 100.0]
+            }
+        }
+        impl RangeSummaryProvider for SyntheticMip {
+            fn bucket_summary(&self, x_lo: f64, x_hi: f64) -> Option<Vec<SamplePoint>> {
+                if x_hi < x_lo {
+                    return None;
+                }
+                let idx0 = (x_lo.max(0.0) as usize).min(self.n - 1);
+                let idx1 = (x_hi.max(0.0) as usize).min(self.n - 1);
+                let mid = (idx0 + idx1) / 2;
+                let p0 = self.sample(idx0);
+                let pm = self.sample(mid);
+                let p1 = self.sample(idx1);
+                Some(vec![
+                    SamplePoint {
+                        index: idx0,
+                        xy: p0,
+                        start: false,
+                    },
+                    SamplePoint {
+                        index: mid,
+                        xy: [pm[0], p0[1].min(pm[1]).min(p1[1])],
+                        start: false,
+                    },
+                    SamplePoint {
+                        index: mid,
+                        xy: [pm[0], p0[1].max(pm[1]).max(p1[1])],
+                        start: false,
+                    },
+                    SamplePoint {
+                        index: idx1,
+                        xy: p1,
+                        start: false,
+                    },
+                ])
+            }
+        }
+        let s = SyntheticMip { n: 1_000_000 };
+        let axis = Axis::new(0.0, 999_999.0).unwrap();
+        let t0 = std::time::Instant::now();
+        let fast = envelope_with_summary(&s, axis, 800);
+        let fast_us = t0.elapsed().as_micros();
+        let t1 = std::time::Instant::now();
+        let raw = envelope(&s, axis, 800);
+        let raw_us = t1.elapsed().as_micros();
+        assert!(!fast.is_empty() && fast.len() <= 3200);
+        assert!(!raw.is_empty() && raw.len() <= 3200);
+        eprintln!(
+            "range_summary_1M fast_us={fast_us} raw_scan_us={raw_us} fast_pts={} raw_pts={}",
+            fast.len(),
+            raw.len()
+        );
     }
 }

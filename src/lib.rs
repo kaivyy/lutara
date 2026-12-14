@@ -3,6 +3,8 @@
 #[cfg(feature = "viewport-3d")]
 pub use lutara_core::viewport;
 pub use lutara_core::{Filter, ImageFit};
+#[cfg(feature = "editor")]
+pub use lutara_editor as editor;
 #[cfg(feature = "visualization")]
 pub use lutara_render_cpu::canvas::*;
 pub use lutara_ui::plot;
@@ -23,9 +25,11 @@ compile_error!("The accessibility profile is approved for Linux only.");
 
 pub use lutara_core::{
     Accent, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Color,
-    EffectDiagnostic, EffectLimit, EffectOutcome, Electric, FlutedGlass, Glow, Gradient, LabelTone,
-    Light, LiquidGlass, Material, Mesh, MultiGradient, Palette, Ramp, Rect, RgbaImage, Ripple,
-    Scene, Spacing, SurfaceStyle, TextStyle, Theme, Typography,
+    ColorSpace, CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, Electric,
+    ExternalSurface, FlutedGlass, Glow, Gradient, InteropStatus, LabelTone, Light, LiquidGlass,
+    Material, Mesh, MultiGradient, Palette, Ramp, Rect, RgbaImage, Ripple, Scene, ShaderSpec,
+    ShaderUniforms, Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign,
+    TextStyle, Theme, Typography,
 };
 pub use lutara_ui::{
     Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
@@ -36,18 +40,51 @@ pub use lutara_ui::{
     HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection, HexSemantic, HexSource,
     HexStyle, HexView, Icon, IconKind, Image, Input, Justify, Key, KeyState, Label, LayoutGroup,
     List, LoadingIndicator, MenuChange, MenuItem, NumericInput, Overlay, OverlayLayer,
-    PasswordInput, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState,
-    Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator,
-    SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState,
-    Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    PasswordInput, PenPhase, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
+    RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode,
+    Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane,
+    SplitState, Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
+#[cfg(all(
+    any(feature = "desktop-cpu", feature = "desktop-gpu"),
+    target_os = "linux"
+))]
+pub use lutara_platform::WindowRequest;
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
-pub use lutara_platform::{
-    CpuWindow, WindowRequest, run_cpu_window, run_cpu_windows, run_responsive_cpu_window,
-};
+pub use lutara_platform::{CpuWindow, run_cpu_window, run_cpu_windows, run_responsive_cpu_window};
 #[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
-pub use lutara_platform::{run_responsive_window, run_window};
+pub use lutara_platform::{GpuWindow, run_gpu_windows, run_responsive_window, run_window};
+
+/// Beginner-friendly prelude covering Lutara's everyday UI, theming, layout, input,
+/// and semantics API without importing third-party or backend types.
+pub mod prelude {
+    #[cfg(feature = "cpu-headless")]
+    pub use crate::CpuSurface;
+    #[cfg(any(
+        feature = "visualization",
+        feature = "cpu-headless",
+        all(
+            any(feature = "desktop-gpu", feature = "desktop-cpu"),
+            target_os = "linux"
+        )
+    ))]
+    pub use crate::TextEngine;
+    #[cfg(feature = "editor")]
+    pub use crate::editor;
+    #[cfg(feature = "viewport-3d")]
+    pub use crate::viewport;
+    #[cfg(feature = "visualization")]
+    pub use crate::visual;
+    pub use crate::{
+        Accent, Action, Align, Badge, BadgeVariant, Button, ButtonSize, ButtonStyle, ButtonVariant,
+        Card, CardStyle, Checkbox, Color, Column, Easing, ElementId, Gradient, Icon, IconKind,
+        Input, Justify, Key, KeyState, Label, LabelTone, Material, MultiGradient, NumericInput,
+        Overlay, Palette, ProgressBar, RadioGroup, RadioOption, Ramp, Rect, Role, Row, Scene,
+        ScrollArea, Separator, Slider, Spacing, Spinner, SplitPane, Spring, SurfaceStyle, Switch,
+        TextAlign, TextArea, TextInput, TextStyle, Theme, Typography, Ui, Width,
+    };
+}
 // Forwarding clipboard/a11y flags activates `lutara-platform` for desktop consumers even when built alone.
 #[cfg(all(
     any(feature = "native-clipboard", feature = "accessibility"),
@@ -260,3 +297,10 @@ mod phase4ea;
     any(feature = "cpu-headless", feature = "viewport-3d")
 ))]
 mod phase4ebc;
+
+#[cfg(all(
+    test,
+    feature = "visualization",
+    any(feature = "cpu-headless", feature = "viewport-3d")
+))]
+mod phase4ed;

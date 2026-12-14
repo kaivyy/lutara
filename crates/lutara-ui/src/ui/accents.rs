@@ -31,6 +31,30 @@ impl Spring {
             velocity: 0.,
         }
     }
+    /// Pointer-tied immediate settle without hand lag.
+    pub fn instant() -> Self {
+        Self::new(1600., 1.0)
+    }
+    /// Crisp control response for switches, tabs, and indicators.
+    pub fn snap() -> Self {
+        Self::new(620., 0.92)
+    }
+    /// Calm critically damped default state transition.
+    pub fn settle() -> Self {
+        Self::new(420., 0.96)
+    }
+    /// Measured container reflow and panel resize motion.
+    pub fn reflow() -> Self {
+        Self::new(260., 0.95)
+    }
+    /// Smooth sheet and drawer glide.
+    pub fn glide() -> Self {
+        Self::new(340., 0.90)
+    }
+    /// Tactile slight-bounce confirmation pop.
+    pub fn pop() -> Self {
+        Self::new(560., 0.68)
+    }
     /// Initial response in gain units per second, limited to ±10.
     pub fn velocity(mut self, value: f64) -> Self {
         self.velocity = if value.is_finite() {

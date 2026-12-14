@@ -55,9 +55,40 @@ impl TextInput {
                 focus_color: None,
                 surface: crate::SurfaceStyle::new(),
                 accents: None,
+                decor: None,
             },
             disabled: false,
         }
+    }
+
+    /// Display a leading inline prefix (e.g. `"X"`, `"$"`, `"Search"`).
+    pub fn prefix(mut self, text: impl Into<String>) -> Self {
+        self.field.decor.get_or_insert_with(Default::default).prefix = Some(one_line(text.into()));
+        self
+    }
+
+    /// Display a trailing inline unit suffix (e.g. `"px"`, `"%"`, `"Hz"`, `"°"`).
+    pub fn suffix(mut self, text: impl Into<String>) -> Self {
+        self.field.decor.get_or_insert_with(Default::default).suffix = Some(one_line(text.into()));
+        self
+    }
+
+    /// Attach a validation error message and highlight the input frame with the danger token.
+    pub fn error(mut self, message: impl Into<String>) -> Self {
+        let msg = one_line(message.into());
+        if !msg.is_empty() {
+            self.field.decor.get_or_insert_with(Default::default).error = Some(msg);
+        }
+        self
+    }
+
+    /// Mark the input read-only (focusable and selectable, while rejecting edits).
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.field
+            .decor
+            .get_or_insert_with(Default::default)
+            .read_only = read_only;
+        self
     }
 
     /// Display a hint while the committed value is empty.
@@ -106,6 +137,15 @@ impl TextInput {
     }
 }
 
+#[derive(Default)]
+#[cfg_attr(not(feature = "text"), allow(dead_code))]
+pub(super) struct FieldDecor {
+    pub(super) prefix: Option<String>,
+    pub(super) suffix: Option<String>,
+    pub(super) error: Option<String>,
+    pub(super) read_only: bool,
+}
+
 pub(super) struct Field {
     pub kind: Kind,
     pub stops: Vec<Stop>,
@@ -117,6 +157,7 @@ pub(super) struct Field {
     #[cfg_attr(not(feature = "text"), allow(dead_code))]
     pub(super) surface: crate::SurfaceStyle,
     pub(super) accents: Option<Box<super::accents::Accents>>,
+    pub(super) decor: Option<Box<FieldDecor>>,
 }
 
 impl Field {
@@ -594,6 +635,14 @@ impl Ui {
         end: usize,
         text: &str,
     ) -> Option<ElementId> {
+        if self
+            .field(id)?
+            .decor
+            .as_deref()
+            .is_some_and(|d| d.read_only)
+        {
+            return None;
+        }
         let value = self.text_value(id)?;
         if value[start..end] == *text {
             return None;

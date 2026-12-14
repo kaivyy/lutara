@@ -255,20 +255,41 @@ impl TextEngine {
                     continue;
                 }
                 Appearance::Split(_) => {
-                    let mut handle = node.bounds;
-                    handle.set_left(handle.left() + 4);
-                    handle.set_right(handle.right() - 4);
+                    let [l, t, r, b] = node.bounds.edges();
+                    let w = r.saturating_sub(l);
+                    let h = b.saturating_sub(t);
                     let colors = node.leaf.theme.colors;
-                    scene.rounded_rect(
-                        handle,
-                        clip,
-                        2,
-                        if state.focused {
-                            colors.focus
-                        } else {
-                            colors.border
-                        },
-                    );
+                    let line_color = if state.focused {
+                        colors.focus
+                    } else if state.hovered || state.pressed {
+                        colors.accent
+                    } else {
+                        colors.border_subtle
+                    };
+                    let grip_color = if state.focused {
+                        colors.focus
+                    } else if state.hovered || state.pressed {
+                        colors.accent
+                    } else {
+                        colors.border.opacity(145)
+                    };
+                    if h >= w {
+                        let cx = l.saturating_add(w / 2);
+                        scene.rect(Rect::new(cx, t, 1, h), clip, line_color);
+                        let gh = 24.min(h.saturating_sub(12));
+                        if gh >= 8 {
+                            let gy = t.saturating_add((h - gh) / 2);
+                            scene.rounded_rect(Rect::new(cx - 1, gy, 3, gh), clip, 1, grip_color);
+                        }
+                    } else {
+                        let cy = t.saturating_add(h / 2);
+                        scene.rect(Rect::new(l, cy, w, 1), clip, line_color);
+                        let gw = 24.min(w.saturating_sub(12));
+                        if gw >= 8 {
+                            let gx = l.saturating_add((w - gw) / 2);
+                            scene.rounded_rect(Rect::new(gx, cy - 1, gw, 3), clip, 1, grip_color);
+                        }
+                    }
                     continue;
                 }
                 Appearance::DataGrid(grid) => {
@@ -394,6 +415,8 @@ impl TextEngine {
                         variant,
                         size,
                         style: local,
+                        align,
+                        icon,
                         accents,
                         ..
                     },
@@ -411,12 +434,37 @@ impl TextEngine {
                         bounds = bounds.inset(1);
                         radius = radius.saturating_sub(1);
                     }
+                    let solid_elevated = !node.leaf.disabled
+                        && !state.pressed
+                        && !state.focused
+                        && node.leaf.id.role == super::Role::Button
+                        && matches!(
+                            variant,
+                            crate::ButtonVariant::Primary | crate::ButtonVariant::Destructive
+                        );
+                    if solid_elevated {
+                        let drop = crate::core::rect_from_edges(
+                            bounds.left(),
+                            bounds.top().saturating_add(1),
+                            bounds.right(),
+                            bounds.bottom().saturating_add(1),
+                        );
+                        let sa = if colors.is_light() { 24 } else { 64 };
+                        scene.shadow(drop, clip, radius, 3, crate::Color(0, 0, 0, sa));
+                    }
                     if state.focused {
                         scene.rounded_rect(bounds, clip, radius, paint.focus);
                         bounds = bounds.inset(2);
                         radius = radius.saturating_sub(2);
                     }
-                    if let Some(border) = paint.border {
+                    let border_color = paint.border.map(|b| {
+                        if !node.leaf.disabled && state.hovered {
+                            b.mix(colors.foreground, 56)
+                        } else {
+                            b
+                        }
+                    });
+                    if let Some(border) = border_color {
                         scene.rounded_rect(bounds, clip, radius, border);
                         bounds = bounds.inset(1);
                         radius = radius.saturating_sub(1);
@@ -427,6 +475,24 @@ impl TextEngine {
                         scene.rounded_rect(bounds, clip, radius, fill);
                     } else if fill.3 != 0 {
                         scene.rounded_rect(bounds, clip, radius, fill);
+                    }
+                    if solid_elevated && fill.3 != 0 {
+                        let [bl, bt, br, bb] = bounds.edges();
+                        let bh = bb.saturating_sub(bt);
+                        if bh >= 10 {
+                            let sheen_rect = Rect::new(bl, bt, br.saturating_sub(bl), bh / 2);
+                            if let Some(sclip) = sheen_rect.intersect(clip) {
+                                scene.gradient(
+                                    bounds,
+                                    sclip,
+                                    radius,
+                                    crate::Gradient::Vertical(
+                                        colors.top_sheen(fill),
+                                        crate::Color(255, 255, 255, 0),
+                                    ),
+                                );
+                            }
+                        }
                     }
                     if accents.is_some() {
                         ui.paint_accents(scene, index);
@@ -466,42 +532,118 @@ impl TextEngine {
                         };
                         scene.rounded_rect(line, clip, 2, local.focus.unwrap_or(colors.accent));
                     }
+                    let bh = b.saturating_sub(t);
                     if node.leaf.id.role == super::Role::Collapsible {
-                        let x = r.saturating_sub(20);
-                        let y = t.saturating_add(b.saturating_sub(t) / 2);
-                        scene.rect(Rect::new(x.saturating_sub(5), y, 11, 2), clip, style.color);
-                        if !active {
-                            scene.rect(Rect::new(x, y.saturating_sub(5), 2, 11), clip, style.color);
-                        }
+                        let cside = 14;
+                        let mark = Rect::new(
+                            r.saturating_sub(24),
+                            t.saturating_add((bh - cside) / 2),
+                            cside,
+                            cside,
+                        );
+                        let kind = if *active {
+                            crate::IconKind::Minus
+                        } else {
+                            crate::IconKind::Plus
+                        };
+                        self.paint_icon(scene, mark, clip, kind, style.color);
                     }
-                    centered = matches!(
-                        node.leaf.id.role,
-                        super::Role::Button | super::Role::Tab | super::Role::DismissButton
-                    );
-                    let (px, py) = local
+                    centered = match align {
+                        Some(crate::TextAlign::Center) => true,
+                        Some(crate::TextAlign::Start | crate::TextAlign::End) => false,
+                        None => matches!(
+                            node.leaf.id.role,
+                            super::Role::Button | super::Role::Tab | super::Role::DismissButton
+                        ),
+                    };
+                    let (px, _) = local
                         .padding
                         .unwrap_or_else(|| crate::core::button_padding(*size, theme.spacing));
                     let pad_x = if centered {
-                        px.min(4)
+                        px.min(6)
                     } else if node.leaf.id.role == super::Role::Link {
                         px.min(6)
                     } else {
                         px
                     };
-                    let x = i32::from(pad_x).saturating_add(l);
-                    let y = i32::from(py).saturating_add(t);
-                    Rect::new(
-                        x,
-                        y,
-                        r.saturating_sub(if node.leaf.id.role == super::Role::Collapsible {
-                            24
+                    let right_reserved = if node.leaf.id.role == super::Role::Collapsible {
+                        24
+                    } else {
+                        0
+                    };
+                    let avail_r = r.saturating_sub(right_reserved);
+                    let avail_w = avail_r.saturating_sub(l);
+                    let line_h = style.line_height();
+                    let y = t.saturating_add((bh - line_h) / 2);
+                    if let Some(kind) = *icon {
+                        let side = if bh <= 26 { 14 } else { 16 };
+                        let gap = 7;
+                        let iy = t.saturating_add((bh - side) / 2);
+                        if centered && node.leaf.text.is_empty() {
+                            let ix = l.saturating_add((avail_w - side) / 2);
+                            self.paint_icon(
+                                scene,
+                                Rect::new(ix, iy, side, side),
+                                clip,
+                                kind,
+                                style.color,
+                            );
+                            Rect::new(avail_r, y, 0, 0)
+                        } else if centered {
+                            let (tw, _) = self.measure(&node.leaf.text, style, None);
+                            let group_w = side + gap + tw;
+                            let min_x = l.saturating_add(i32::from(pad_x));
+                            let ix = l.saturating_add((avail_w - group_w).max(0) / 2).max(min_x);
+                            self.paint_icon(
+                                scene,
+                                Rect::new(ix, iy, side, side),
+                                clip,
+                                kind,
+                                style.color,
+                            );
+                            let tx = ix.saturating_add(side + gap);
+                            centered = false;
+                            Rect::new(
+                                tx,
+                                y,
+                                avail_r
+                                    .saturating_sub(tx)
+                                    .saturating_sub(i32::from(pad_x))
+                                    .max(0),
+                                line_h.max(1),
+                            )
                         } else {
-                            0
-                        })
-                        .saturating_sub(x)
-                        .saturating_sub(i32::from(pad_x)),
-                        b.saturating_sub(y).saturating_sub(i32::from(py)),
-                    )
+                            let ix = l.saturating_add(i32::from(pad_x));
+                            self.paint_icon(
+                                scene,
+                                Rect::new(ix, iy, side, side),
+                                clip,
+                                kind,
+                                style.color,
+                            );
+                            let tx = ix.saturating_add(side + gap);
+                            Rect::new(
+                                tx,
+                                y,
+                                avail_r
+                                    .saturating_sub(tx)
+                                    .saturating_sub(i32::from(pad_x))
+                                    .max(0),
+                                line_h.max(1),
+                            )
+                        }
+                    } else {
+                        let x = l.saturating_add(i32::from(pad_x));
+                        Rect::new(
+                            x,
+                            y,
+                            avail_r
+                                .saturating_sub(x)
+                                .saturating_sub(i32::from(pad_x))
+                                .max(0),
+                            line_h.max(1),
+                        )
+                    }
                 }
                 Appearance::Checkbox { checked, accent } => {
                     let theme = node.leaf.theme;
@@ -642,7 +784,14 @@ impl TextEngine {
             .or(field.surface.focus)
             .unwrap_or(colors.focus);
         let base_border = field.surface.border.unwrap_or(colors.border);
-        let border = if caret.is_some() {
+        let has_error = field
+            .decor
+            .as_deref()
+            .and_then(|d| d.error.as_deref())
+            .is_some();
+        let border = if has_error {
+            colors.danger
+        } else if caret.is_some() {
             focus
         } else if node.leaf.disabled {
             colors.border_subtle
@@ -651,6 +800,14 @@ impl TextEngine {
         } else {
             base_border
         };
+        if caret.is_some() && !node.leaf.disabled {
+            let halo_color = if has_error {
+                colors.danger.opacity(72)
+            } else {
+                focus.opacity(if colors.is_light() { 64 } else { 86 })
+            };
+            scene.rounded_rect(frame.inset(-2), clip, radius.saturating_add(2), halo_color);
+        }
         if let Some(elev) = field.surface.elevation.filter(|&e| e > 0) {
             let shadow_alpha = if colors.background.luminance() > 0.4 {
                 32
@@ -690,7 +847,31 @@ impl TextEngine {
         if field.accents.is_some() {
             ui.paint_accents(scene, index);
         }
-        let content = Field::content(node.bounds, style);
+        let mut content = Field::content(node.bounds, style);
+        if let Some(decor) = field.decor.as_deref() {
+            let mut affix_style = style;
+            affix_style.color = colors.muted;
+            if let Some(prefix) = &decor.prefix
+                && !prefix.is_empty()
+            {
+                let (pw, _) = self.measure(prefix, affix_style, None);
+                let pw = pw.min(content.right().saturating_sub(content.left()) / 3);
+                let pbox = Rect::new(
+                    content.left(),
+                    content.top(),
+                    pw,
+                    content.bottom().saturating_sub(content.top()),
+                );
+                self.append_text(scene, prefix, affix_style, pbox, clip)?;
+                content.set_left(content.left().saturating_add(pw + 6));
+            }
+            if let Some(suffix) = &decor.suffix
+                && !suffix.is_empty()
+            {
+                let sx = self.append_readout(scene, suffix, affix_style, content, clip)?;
+                content.set_right(sx.saturating_sub(6).max(content.left()));
+            }
+        }
         let mut value = field.display();
         let mut cursor = caret;
         let mut selection = ui.selection();

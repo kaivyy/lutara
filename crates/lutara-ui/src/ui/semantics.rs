@@ -50,6 +50,10 @@ pub enum Action {
         start: u64,
         end: u64,
     },
+    /// Select a visible drawing subject attached to a [`Role::Card`] (chart series, node, clip, etc.).
+    SelectSubject(Subject),
+    /// Activate a visible drawing subject attached to a [`Role::Card`].
+    ActivateSubject(Subject),
 }
 
 /// Active transient overlay metadata exported in a semantic hierarchy snapshot.
@@ -108,6 +112,7 @@ pub struct SemanticTreeNode {
     pub split: Option<SplitState>,
     pub grid: Option<GridSemantic>,
     pub hex: Option<HexSemantic>,
+    pub drawing_items: Vec<DrawingItem>,
     pub children: Vec<SemanticTreeNode>,
 }
 
@@ -329,6 +334,19 @@ impl Ui {
                     .hex_select_range(target.id, start, end)
                     .then_some(target.id);
             }
+            Action::SelectSubject(subject) | Action::ActivateSubject(subject) => {
+                let valid = self
+                    .drawings
+                    .iter()
+                    .find(|d| d.owner() == target)
+                    .is_some_and(|d| d.items().iter().any(|i| i.subject == subject));
+                if !valid {
+                    return None;
+                }
+                let activated = matches!(action, Action::ActivateSubject(_));
+                self.drawing_action = Some((target, subject, activated));
+                return Some(target.id);
+            }
             _ => {}
         }
         let key = match action {
@@ -449,7 +467,24 @@ impl Ui {
                     None
                 };
                 let actions: &'static [Action] = if blocked || !node.available() {
-                    &[]
+                    if !blocked
+                        && !node.leaf.disabled
+                        && id.role == Role::Card
+                        && self.drawings.iter().any(|d| {
+                            d.owner()
+                                == Target {
+                                    id,
+                                    revision: self.revision,
+                                }
+                        })
+                    {
+                        &[
+                            Action::SelectSubject(Subject::Playhead),
+                            Action::ActivateSubject(Subject::Playhead),
+                        ]
+                    } else {
+                        &[]
+                    }
                 } else if id.role == Role::DataGrid {
                     if in_top_overlay {
                         &[
@@ -804,6 +839,12 @@ impl Ui {
                             }
                         }),
                     hex: n.hex,
+                    drawing_items: self
+                        .drawings
+                        .iter()
+                        .find(|d| d.owner() == n.target)
+                        .map(|d| d.items().to_vec())
+                        .unwrap_or_default(),
                     children: Vec::new(),
                 },
             ));

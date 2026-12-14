@@ -94,6 +94,37 @@ impl Color {
         let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
         (hi + 0.05) / (lo + 0.05)
     }
+
+    /// Decode sRGB 8-bit RGB channels to linear-light `[0.0..=1.0]`.
+    pub fn to_linear_rgb(self) -> [f32; 3] {
+        let decode = |c: u8| {
+            let s = f32::from(c) / 255.0;
+            if s <= 0.04045 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        [decode(self.0), decode(self.1), decode(self.2)]
+    }
+
+    /// Encode linear-light `[0.0..=1.0]` RGB channels to 8-bit sRGB with given alpha.
+    pub fn from_linear_rgb(rgb: [f32; 3], alpha: u8) -> Self {
+        let encode = |v: f32| {
+            let c = if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let s = if c <= 0.0031308 {
+                c * 12.92
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            };
+            (s * 255.0).round().clamp(0.0, 255.0) as u8
+        };
+        Self(encode(rgb[0]), encode(rgb[1]), encode(rgb[2]), alpha)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +146,9 @@ pub enum EffectLimit {
     ForegroundBlurBudget,
     BackdropBudget,
     AccentInvalid,
+    CustomShaderBudget,
+    CustomShaderInvalid,
+    ExternalSurfaceBudget,
 }
 
 /// Deterministic handling applied when an effect hits a resource or validity limit.
@@ -142,6 +176,8 @@ pub enum Effect {
     Backdrop(crate::BackdropBlur, Option<crate::fx::BackdropOptics>),
     LayerBegin(u8),
     LayerEnd,
+    CustomShader(Box<crate::shader::CustomMaterial>),
+    ExternalSurface(Box<crate::interop::ExternalSurface>),
 }
 
 pub enum Paint {
@@ -177,8 +213,10 @@ pub enum Paint {
 #[derive(Default)]
 pub struct Scene {
     #[cfg(feature = "viewport-3d")]
-    pub(crate) viewport: Option<Box<crate::viewport::Placement>>,
+    pub(crate) viewports: Vec<crate::viewport::Placement>,
     pub(crate) accents: u8,
+    pub(crate) custom_shaders: u8,
+    pub(crate) external_surfaces: u8,
     pub(crate) motion: Vec<(usize, usize, Option<u8>)>,
     image_bytes: usize,
     blur_layer_open: bool,
@@ -198,6 +236,84 @@ impl Scene {
     /// Remaining local accent capacity in this scene.
     pub fn remaining_accents(&self) -> usize {
         Self::MAX_ACCENTS.saturating_sub(usize::from(self.accents))
+    }
+
+    /// Number of bounded custom shader materials admitted in this scene.
+    pub fn custom_shader_count(&self) -> usize {
+        usize::from(self.custom_shaders)
+    }
+
+    /// Number of external interop surfaces admitted in this scene.
+    pub fn external_surface_count(&self) -> usize {
+        usize::from(self.external_surfaces)
+    }
+
+    /// Emit a bounded custom fragment-shader material in painter order with explicit CPU fallback.
+    pub fn custom_material(
+        &mut self,
+        bounds: Rect,
+        clip: Rect,
+        radius: u8,
+        material: crate::shader::CustomMaterial,
+    ) -> bool {
+        let Some(visible) = bounds.intersect(clip) else {
+            return false;
+        };
+        if usize::from(self.custom_shaders) >= crate::shader::MAX_CUSTOM_SHADERS_PER_SCENE {
+            self.record_diagnostic(EffectDiagnostic {
+                limit: EffectLimit::CustomShaderBudget,
+                outcome: EffectOutcome::Fallback,
+                requested: u32::from(self.custom_shaders) + 1,
+                capacity: crate::shader::MAX_CUSTOM_SHADERS_PER_SCENE as u32,
+            });
+            if let Some(grad) = material.fallback_gradient {
+                self.gradient(bounds, clip, radius, grad);
+            } else {
+                self.rounded_rect(bounds, clip, radius, material.fallback);
+            }
+            return false;
+        }
+        self.custom_shaders += 1;
+        let fallback = material.fallback;
+        self.paint.push(Paint::Effect {
+            bounds,
+            visible,
+            radius,
+            color: fallback,
+            effect: Effect::CustomShader(Box::new(material)),
+        });
+        true
+    }
+
+    /// Emit a capability-checked external engine surface placement in painter order.
+    pub fn external_surface(
+        &mut self,
+        bounds: Rect,
+        clip: Rect,
+        radius: u8,
+        surface: crate::interop::ExternalSurface,
+    ) -> bool {
+        let Some(visible) = bounds.intersect(clip) else {
+            return false;
+        };
+        if usize::from(self.external_surfaces) >= crate::interop::MAX_EXTERNAL_SURFACES {
+            self.record_diagnostic(EffectDiagnostic {
+                limit: EffectLimit::ExternalSurfaceBudget,
+                outcome: EffectOutcome::Rejected,
+                requested: u32::from(self.external_surfaces) + 1,
+                capacity: crate::interop::MAX_EXTERNAL_SURFACES as u32,
+            });
+            return false;
+        }
+        self.external_surfaces += 1;
+        self.paint.push(Paint::Effect {
+            bounds,
+            visible,
+            radius,
+            color: Color::rgb(18, 22, 28),
+            effect: Effect::ExternalSurface(Box::new(surface)),
+        });
+        true
     }
 
     /// Demand-driven bounded diagnostics for rejected, omitted, or fallback effects.

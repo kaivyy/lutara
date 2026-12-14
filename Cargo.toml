@@ -3,6 +3,7 @@ members = [
     ".",
     "crates/lutara-core",
     "crates/lutara-ui",
+    "crates/lutara-editor",
     "crates/lutara-render-cpu",
     "crates/lutara-render-gpu",
     "crates/lutara-platform",
@@ -18,6 +19,7 @@ repository = "https://github.com/kaivyy/lutara"
 [workspace.dependencies]
 lutara-core = { path = "crates/lutara-core", version = "0.1.0-dev.1" }
 lutara-ui = { path = "crates/lutara-ui", version = "0.1.0-dev.1" }
+lutara-editor = { path = "crates/lutara-editor", version = "0.1.0-dev.1" }
 lutara-render-cpu = { path = "crates/lutara-render-cpu", version = "0.1.0-dev.1" }
 lutara-render-gpu = { path = "crates/lutara-render-gpu", version = "0.1.0-dev.1" }
 lutara-platform = { path = "crates/lutara-platform", version = "0.1.0-dev.1" }
@@ -43,8 +45,9 @@ readme = "README.md"
 
 [features]
 default = []
+editor = ["dep:lutara-editor"]
 viewport-3d = ["desktop-gpu", "lutara-render-gpu/viewport-3d", "lutara-core/viewport-3d"]
-visualization = ["dep:lutara-render-cpu", "lutara-render-cpu/canvas", "lutara-ui/text"]
+visualization = ["editor", "dep:lutara-render-cpu", "lutara-render-cpu/canvas", "lutara-ui/text"]
 cpu-headless = ["lutara-ui/text", "dep:lutara-render-cpu"]
 desktop-gpu = ["lutara-ui/text", "dep:lutara-render-gpu", "dep:lutara-platform", "lutara-platform/desktop-gpu"]
 desktop-cpu = ["cpu-headless", "dep:lutara-platform", "lutara-platform/desktop-cpu"]
@@ -54,6 +57,7 @@ accessibility = ["dep:lutara-platform", "lutara-platform/accessibility"]
 [dependencies]
 lutara-core.workspace = true
 lutara-ui.workspace = true
+lutara-editor = { workspace = true, optional = true }
 lutara-render-cpu = { workspace = true, optional = true }
 lutara-platform = { workspace = true, optional = true }
 
@@ -103,3 +107,11 @@ required-features = ["visualization", "desktop-cpu"]
 [[example]]
 name = "docking"
 required-features = ["visualization", "desktop-cpu"]
+
+[[example]]
+name = "editor_toolkit"
+required-features = ["editor"]
+
+[[example]]
+name = "gpu_windows"
+required-features = ["desktop-gpu"]

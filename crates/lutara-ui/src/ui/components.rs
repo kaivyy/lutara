@@ -86,6 +86,8 @@ pub(super) enum ButtonAppearance {
         size: ButtonSize,
         style: ButtonStyle,
         states: Option<[Color; 2]>,
+        align: Option<crate::TextAlign>,
+        icon: Option<super::IconKind>,
         accents: Option<Box<super::accents::Accents>>,
     },
 }
@@ -134,6 +136,8 @@ impl Button {
                 variant: ButtonVariant::Primary,
                 size: ButtonSize::Medium,
                 style: ButtonStyle::default(),
+                align: None,
+                icon: None,
                 accents: None,
             },
             disabled: false,
@@ -163,6 +167,8 @@ impl Button {
                     variant,
                     size: ButtonSize::Medium,
                     style: ButtonStyle::default(),
+                    align: None,
+                    icon: None,
                     accents: None,
                 };
             }
@@ -190,6 +196,8 @@ impl Button {
                     variant: ButtonVariant::Primary,
                     size,
                     style: ButtonStyle::default(),
+                    align: None,
+                    icon: None,
                     accents: None,
                 };
             }
@@ -206,6 +214,8 @@ impl Button {
                     variant: ButtonVariant::Primary,
                     size: ButtonSize::Medium,
                     style,
+                    align: None,
+                    icon: None,
                     accents: None,
                 };
             }
@@ -242,6 +252,33 @@ impl Button {
             }
         }
         self
+    }
+
+    /// Override horizontal text alignment inside this button (useful for tree rows, menus, and sidebars).
+    pub fn align(mut self, align: crate::TextAlign) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { align: slot, .. } = &mut self.appearance {
+            *slot = Some(align);
+        }
+        self
+    }
+
+    /// Add a leading geometric icon to this themed button.
+    pub fn icon(mut self, icon: super::IconKind) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { icon: slot, .. } = &mut self.appearance {
+            *slot = Some(icon);
+        }
+        self
+    }
+
+    /// Apply a zero-texture analytic material (`LiquidMetal`, `Iridescent`, `Plastic`) to this button.
+    pub fn material(self, material: lutara_core::Material) -> Self {
+        self.accent(material)
     }
 
     /// Layer up to four local accents (`Glow`, `Light`, `Material`, `Electric`, etc.)
@@ -556,11 +593,21 @@ impl LeafNode {
         let extra = match &self.appearance {
             Appearance::Visual(Visual::Image(image)) => return image.dimensions().0 as i32,
             Appearance::Visual(Visual::Badge { width, .. }) => return i32::from(*width),
-            Appearance::Button(ButtonAppearance::Themed { size, style, .. }, _) => {
+            Appearance::Button(
+                ButtonAppearance::Themed {
+                    size, style, icon, ..
+                },
+                _,
+            ) => {
                 let (px, _) = style
                     .padding
                     .unwrap_or_else(|| crate::core::button_padding(*size, self.theme.spacing));
-                2 * i32::from(px)
+                let icon_w = match icon {
+                    Some(_) if self.text.is_empty() => 16,
+                    Some(_) => 16 + 7,
+                    None => 0,
+                };
+                2 * i32::from(px) + icon_w
             }
             Appearance::Button(..) => 20,
             Appearance::Label { .. } => 0,

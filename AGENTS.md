@@ -94,12 +94,16 @@ lifetimes explicit. Apply SOLID pragmatically with KISS, YAGNI, and DRY. Share
 proven behavior without hiding it behind speculative abstractions. Keep Rust
 code testable, with predictable names and documented public behavior.
 
-Maintain the verified 6-crate workspace with strict acyclic boundaries: keep
-shared core types and the backend-neutral 2D scene in `crates/lutara-core/`,
-components, layout, input, semantics, and optional text in `crates/lutara-ui/`,
-CPU rasterization in `crates/lutara-render-cpu/`, Linux Vulkan/WGSL rendering in
-`crates/lutara-render-gpu/`, optional Linux window/clipboard/accessibility services
-in `crates/lutara-platform/`, and the public facade in `src/lib.rs`. Keep third-party
+Maintain the verified 7-crate workspace with strict acyclic boundaries: keep
+shared core types, custom shader/interop contracts, and the backend-neutral 2D
+scene in `crates/lutara-core/`, components, layout, input, semantics, plots,
+docking, and optional text in `crates/lutara-ui/`, optional professional editor
+toolkit models (timeline, node graph, inspector, hierarchy, commands, gizmos,
+thumbnails, linked sessions) in `crates/lutara-editor/` (zero extra external
+dependencies), CPU rasterization in `crates/lutara-render-cpu/`, Linux
+Vulkan/WGSL rendering in `crates/lutara-render-gpu/`, optional Linux
+window/clipboard/accessibility services in `crates/lutara-platform/`, and the
+public facade (`lutara` + `lutara::prelude`) in `src/lib.rs`. Keep third-party
 backend types (`taffy`, `cosmic-text`, `tiny-skia`, `winit`, `wgpu`, `softbuffer`,
 `arboard`, `accesskit`) inside their owning crates and out of ordinary public UI
 APIs. Share resolved geometry and identity for drawing, dispatch, and

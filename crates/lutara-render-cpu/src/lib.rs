@@ -39,6 +39,10 @@ impl CpuSurface {
         })
     }
 
+    pub fn capabilities() -> lutara_core::SurfaceCapabilities {
+        lutara_core::SurfaceCapabilities::cpu_software()
+    }
+
     pub fn render(&mut self, scene: &Scene) {
         self.render_scaled(scene, 1.0);
     }
@@ -223,6 +227,61 @@ impl CpuSurface {
                         self.glass(bounds, area, r_px, *blur, *optics, scale);
                         continue;
                     }
+                    if let Effect::ExternalSurface(surf) = effect
+                        && let Some(img) = &surf.fallback
+                    {
+                        let (iw, ih) = img.dimensions();
+                        let src = image_pixels(img);
+                        let [bl, bt, br, bb] = bounds.edges();
+                        let bw = (br - bl).max(1) as f32;
+                        let bh = (bb - bt).max(1) as f32;
+                        let hx = bw * 0.5;
+                        let hy = bh * 0.5;
+                        let r_px = (f32::from(*radius) * scale).min(hx).min(hy);
+                        let cx_f = bl as f32 + hx;
+                        let cy_f = bt as f32 + hy;
+                        let [al, at, ar, ab] = area.edges();
+                        let pixels = self.pixels.pixels_mut();
+                        for y in at..ab {
+                            let v_frac = ((y - bt) as f32 + 0.5) / bh;
+                            let sy = if surf.origin_top_left {
+                                ((v_frac * ih as f32).floor() as i32).clamp(0, ih as i32 - 1)
+                                    as usize
+                            } else {
+                                (((1.0 - v_frac) * ih as f32).floor() as i32)
+                                    .clamp(0, ih as i32 - 1)
+                                    as usize
+                            };
+                            let v = y as f32 + 0.5 - cy_f;
+                            let dy = v.abs() - (hy - r_px);
+                            let row = y as usize * width as usize;
+                            for x in al..ar {
+                                let u = x as f32 + 0.5 - cx_f;
+                                let dx = u.abs() - (hx - r_px);
+                                let dist = if dx > 0.0 && dy > 0.0 {
+                                    (dx * dx + dy * dy).sqrt() - r_px
+                                } else {
+                                    dx.max(dy) - r_px
+                                };
+                                let cov = (0.5 - dist).clamp(0.0, 1.0);
+                                if cov <= 0.0 {
+                                    continue;
+                                }
+                                let u_frac = ((x - bl) as f32 + 0.5) / bw;
+                                let sx = ((u_frac * iw as f32).floor() as i32)
+                                    .clamp(0, iw as i32 - 1)
+                                    as usize;
+                                let off = (sy * iw as usize + sx) * 4;
+                                let col = Color(src[off], src[off + 1], src[off + 2], src[off + 3]);
+                                let alpha = (255.0 * cov).round() as u8;
+                                if alpha != 0 {
+                                    let dst = &mut pixels[row + x as usize];
+                                    *dst = over(*dst, col, alpha);
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let [bl, bt, br, bb] = bounds.edges();
                     let hx = (br as f32 - bl as f32) * 0.5;
                     let hy = (bb as f32 - bt as f32) * 0.5;
@@ -310,6 +369,41 @@ impl CpuSurface {
                                 | Effect::Backdrop(..)
                                 | Effect::LayerBegin(_)
                                 | Effect::LayerEnd => unreachable!(),
+                                Effect::CustomShader(mat) => {
+                                    let cov = (0.5 - distance).clamp(0.0, 1.0);
+                                    if cov <= 0.0 {
+                                        continue;
+                                    }
+                                    let col = match mat.fallback_gradient {
+                                        Some(Gradient::Horizontal(a, b)) => {
+                                            let t = (0.5 + 0.5 * u * inv_hx).clamp(0.0, 1.0);
+                                            a.mix(b, (255.0 * t).round() as u8)
+                                        }
+                                        Some(Gradient::Vertical(a, b)) => {
+                                            let t = (0.5 + 0.5 * v * inv_hy).clamp(0.0, 1.0);
+                                            a.mix(b, (255.0 * t).round() as u8)
+                                        }
+                                        Some(Gradient::Radial(a, b)) => {
+                                            let t = (u * inv_hx).hypot(v * inv_hy).clamp(0.0, 1.0);
+                                            a.mix(b, (255.0 * t).round() as u8)
+                                        }
+                                        None => mat.fallback,
+                                    };
+                                    (col, cov)
+                                }
+                                Effect::ExternalSurface(_) => {
+                                    let cov = (0.5 - distance).clamp(0.0, 1.0);
+                                    if cov <= 0.0 {
+                                        continue;
+                                    }
+                                    let cell = (((x - bl) / 12) + ((y - bt) / 12)) & 1;
+                                    let col = if cell == 0 {
+                                        Color::rgb(26, 30, 38)
+                                    } else {
+                                        Color::rgb(34, 39, 49)
+                                    };
+                                    (col, cov)
+                                }
                                 Effect::Ramp(g) => {
                                     let cov = (0.5 - distance).clamp(0.0, 1.0);
                                     if cov <= 0.0 {

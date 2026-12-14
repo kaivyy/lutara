@@ -426,7 +426,11 @@ impl Compositor {
         plan: &Plan,
         frame: (&w::Texture, &w::TextureView),
         encoder: &mut w::CommandEncoder,
-        base: impl Fn(&mut w::CommandEncoder, std::ops::Range<u32>, Option<(&w::TextureView, [u32; 2])>),
+        mut base: impl FnMut(
+            &mut w::CommandEncoder,
+            std::ops::Range<u32>,
+            Option<(&w::TextureView, [u32; 2])>,
+        ),
         count: u32,
         trace: bool,
     ) {

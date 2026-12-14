@@ -1111,6 +1111,7 @@ name = "lutara"
 version = "0.1.0-dev.1"
 dependencies = [
  "lutara-core",
+ "lutara-editor",
  "lutara-platform",
  "lutara-render-cpu",
  "lutara-render-gpu",
@@ -1120,6 +1121,14 @@ dependencies = [
 [[package]]
 name = "lutara-core"
 version = "0.1.0-dev.1"
+
+[[package]]
+name = "lutara-editor"
+version = "0.1.0-dev.1"
+dependencies = [
+ "lutara-core",
+ "lutara-ui",
+]
 
 [[package]]
 name = "lutara-platform"

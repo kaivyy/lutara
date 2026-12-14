@@ -57,6 +57,22 @@ impl TextArea {
         self.0 = self.0.accent(layer);
         self
     }
+    pub fn prefix(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.prefix(text);
+        self
+    }
+    pub fn suffix(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.suffix(text);
+        self
+    }
+    pub fn error(mut self, message: impl Into<String>) -> Self {
+        self.0 = self.0.error(message);
+        self
+    }
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.0 = self.0.read_only(read_only);
+        self
+    }
 }
 impl PasswordInput {
     pub fn new(key: &'static str, label: impl Into<String>, value: impl Into<String>) -> Self {
@@ -74,6 +90,22 @@ impl PasswordInput {
     }
     pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
         self.0 = self.0.accent(layer);
+        self
+    }
+    pub fn prefix(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.prefix(text);
+        self
+    }
+    pub fn suffix(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.suffix(text);
+        self
+    }
+    pub fn error(mut self, message: impl Into<String>) -> Self {
+        self.0 = self.0.error(message);
+        self
+    }
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.0 = self.0.read_only(read_only);
         self
     }
 }
@@ -107,6 +139,22 @@ impl NumericInput {
     }
     pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
         self.0 = self.0.accent(layer);
+        self
+    }
+    pub fn prefix(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.prefix(text);
+        self
+    }
+    pub fn suffix(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.suffix(text);
+        self
+    }
+    pub fn error(mut self, message: impl Into<String>) -> Self {
+        self.0 = self.0.error(message);
+        self
+    }
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.0 = self.0.read_only(read_only);
         self
     }
 }

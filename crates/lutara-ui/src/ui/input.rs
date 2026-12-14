@@ -1,7 +1,7 @@
 use super::{ElementId, Role, Ui};
 use crate::core::Interaction;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     Tab,
     BackTab,
@@ -28,6 +28,14 @@ pub enum KeyState {
     Down,
     Repeat,
     Up,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PenPhase {
+    Down,
+    Move,
+    Up,
+    Cancel,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,8 +79,50 @@ pub enum Input<'a> {
         y: i32,
     },
     Key(Key, KeyState),
+    /// Logical or physical pen/stylus input with normalized pressure (`0..=65535`) and tilt (`-900..=900` tenths of a degree).
+    Pen {
+        x: i32,
+        y: i32,
+        pressure_q16: u16,
+        tilt_x: i16,
+        tilt_y: i16,
+        phase: PenPhase,
+    },
     /// Cancel gestures without rolling back committed values or moving focus.
     Cancel,
+}
+
+impl Input<'_> {
+    /// Construct a bounded pen/stylus input from floating-point pressure (`0.0..=1.0`) and tilt degrees (`-90.0..=90.0`).
+    pub fn pen(
+        x: i32,
+        y: i32,
+        pressure: f32,
+        tilt_x_deg: f32,
+        tilt_y_deg: f32,
+        phase: PenPhase,
+    ) -> Self {
+        let p = if pressure.is_finite() {
+            (pressure.clamp(0.0, 1.0) * 65535.0).round() as u16
+        } else {
+            0
+        };
+        let tilt = |deg: f32| {
+            if deg.is_finite() {
+                (deg.clamp(-90.0, 90.0) * 10.0).round() as i16
+            } else {
+                0
+            }
+        };
+        Self::Pen {
+            x,
+            y,
+            pressure_q16: p,
+            tilt_x: tilt(tilt_x_deg),
+            tilt_y: tilt(tilt_y_deg),
+            phase,
+        }
+    }
 }
 
 // Preserve Debug for diagnostics while keeping borrowed text out of logs.
@@ -91,6 +141,18 @@ impl std::fmt::Debug for Input<'_> {
             Self::Wheel { x, y, delta } => write!(f, "Wheel({x}, {y}, {delta})"),
             Self::WheelX { x, y, delta } => write!(f, "WheelX({x}, {y}, {delta})"),
             Self::Focus(t) => f.debug_tuple("Focus").field(t).finish(),
+            Self::Pen {
+                x,
+                y,
+                pressure_q16,
+                tilt_x,
+                tilt_y,
+                phase,
+            } => write!(
+                f,
+                "Pen({x}, {y}, p={:.2}, tilt=({tilt_x},{tilt_y}), {phase:?})",
+                f32::from(*pressure_q16) / 65535.0
+            ),
             Self::Cancel => f.write_str("Cancel"),
             Self::PointerLeave => f.write_str("PointerLeave"),
         }

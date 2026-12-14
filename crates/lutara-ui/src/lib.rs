@@ -10,9 +10,10 @@ pub mod workspace;
 
 pub use lutara_core::{
     BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Color,
-    EffectDiagnostic, EffectLimit, EffectOutcome, FlutedGlass, Gradient, LabelTone, LiquidGlass,
-    Material, MultiGradient, Palette, Ramp, Rect, RgbaImage, Scene, Spacing, SurfaceStyle,
-    TextStyle, Theme, Typography,
+    ColorSpace, CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, ExternalSurface,
+    FlutedGlass, Gradient, InteropStatus, LabelTone, LiquidGlass, Material, MultiGradient, Palette,
+    Ramp, Rect, RgbaImage, Scene, ShaderSpec, ShaderUniforms, Spacing, SurfaceCapabilities,
+    SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme, Typography,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
@@ -25,10 +26,10 @@ pub use ui::{
     HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection, HexSemantic, HexSource,
     HexStyle, HexView, Icon, IconKind, Image, Input, Justify, Key, KeyState, Label, LayoutGroup,
     List, LoadingIndicator, MenuChange, MenuItem, NumericInput, Overlay, OverlayLayer,
-    PasswordInput, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState,
-    Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator,
-    SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState,
-    Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    PasswordInput, PenPhase, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
+    RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode,
+    Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane,
+    SplitState, Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
 #[doc(hidden)]

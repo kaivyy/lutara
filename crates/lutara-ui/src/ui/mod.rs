@@ -58,7 +58,7 @@ pub use visual::{
 pub use crate::TextStyle;
 pub use choices::{RadioChange, RadioGroup, RadioOption, RadioState, Switch};
 pub use components::{Button, Checkbox, Label};
-pub use input::{Input, Key, KeyState};
+pub use input::{Input, Key, KeyState, PenPhase};
 pub use layout::{Column, LayoutGroup, Row};
 pub use slider::{Slider, SliderState};
 pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
@@ -350,6 +350,8 @@ pub struct Ui {
     slider_proposal: Option<i32>,
     grids: grid::GridTracker,
     hexes: hex::HexTracker,
+    drawings: Vec<drawing::Drawing>,
+    drawing_action: Option<(Target, Subject, bool)>,
 }
 
 impl Ui {
@@ -478,6 +480,8 @@ impl Ui {
         let old_origin = old_focus.and_then(|id| self.collection_origin(&self.layout, id));
         self.command = None;
         self.collection.navigation = None;
+        self.drawings.clear();
+        self.drawing_action = None;
         let previous = std::mem::replace(&mut self.layout, layout);
         for prev in open_stack {
             if !self.reopen(prev) {

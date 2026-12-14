@@ -12,7 +12,9 @@ use accesskit::{
     NodeId, Rect as AkRect, Role as AkRole, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
 
-use lutara_ui::{Action, ElementId, Rect, Role, SemanticTree, SemanticTreeNode, Target, Ui};
+use lutara_ui::{
+    Action, ElementId, Rect, Role, SemanticTree, SemanticTreeNode, Subject, Target, Ui,
+};
 
 const ROOT_ID: NodeId = NodeId(1);
 
@@ -27,6 +29,7 @@ const ROOT_ID: NodeId = NodeId(1);
 pub(crate) struct AccessKitBridge {
     title: String,
     targets: HashMap<NodeId, Target>,
+    drawing_targets: HashMap<NodeId, (Target, Subject)>,
     ids: HashMap<ElementId, NodeId>,
 }
 
@@ -39,12 +42,14 @@ impl AccessKitBridge {
         Self {
             title: title.into(),
             targets: HashMap::new(),
+            drawing_targets: HashMap::new(),
             ids: HashMap::new(),
         }
     }
 
     pub(crate) fn build_update(&mut self, tree: &SemanticTree) -> TreeUpdate {
         self.targets.clear();
+        self.drawing_targets.clear();
         self.ids.clear();
         let mut nodes = Vec::with_capacity(tree.node_count() + 1);
         let mut root = Node::new(AkRole::Window);
@@ -160,9 +165,38 @@ impl AccessKitBridge {
             }
         }
 
-        let mut child_ids = Vec::with_capacity(src.children.len());
+        let mut child_ids = Vec::with_capacity(src.children.len() + src.drawing_items.len());
         for child in &src.children {
             child_ids.push(self.convert_node(child, out));
+        }
+        for (idx, item) in src.drawing_items.iter().enumerate() {
+            let mut raw =
+                stable_hash(src.id) ^ ((idx as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            while raw < 2
+                || self.targets.contains_key(&NodeId(raw))
+                || self.drawing_targets.contains_key(&NodeId(raw))
+            {
+                raw = raw.wrapping_add(1).max(2);
+            }
+            let dnid = NodeId(raw);
+            self.drawing_targets
+                .insert(dnid, (src.target, item.subject));
+            let mut dnode = Node::new(AkRole::GraphicsObject);
+            dnode.set_label(
+                item.label
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| item.subject.default_label()),
+            );
+            dnode.set_bounds(ak_rect(item.bounds));
+            dnode.set_selected(item.selected);
+            if src.disabled || src.modal_blocked {
+                dnode.set_disabled();
+            } else {
+                dnode.add_action(AkAction::Focus);
+                dnode.add_action(AkAction::Click);
+            }
+            out.push((dnid, dnode));
+            child_ids.push(dnid);
         }
         if !child_ids.is_empty() {
             node.set_children(child_ids);
@@ -174,6 +208,14 @@ impl AccessKitBridge {
     pub(crate) fn dispatch_request(&self, ui: &mut Ui, req: ActionRequest) -> Option<ElementId> {
         if req.target_tree != TreeId::ROOT {
             return None;
+        }
+        if let Some(&(owner, subject)) = self.drawing_targets.get(&req.target_node) {
+            let action = match req.action {
+                AkAction::Focus => Action::SelectSubject(subject),
+                AkAction::Click => Action::ActivateSubject(subject),
+                _ => return None,
+            };
+            return ui.perform(owner, action);
         }
         let target = *self.targets.get(&req.target_node)?;
         let action = match req.action {
@@ -413,7 +455,9 @@ fn map_action(action: Action) -> Option<AkAction> {
         | Action::CommitEdit
         | Action::CancelEdit
         | Action::RevealOffset(_)
-        | Action::SelectByteRange { .. } => None,
+        | Action::SelectByteRange { .. }
+        | Action::SelectSubject(_)
+        | Action::ActivateSubject(_) => None,
     }
 }
 
@@ -616,5 +660,51 @@ mod tests {
         }
         a11y.drain_actions(&mut ui, |_, _| {});
         drop(a11y);
+    }
+
+    #[test]
+    fn bridge_exports_attached_drawing_subjects_and_routes_actions() {
+        let mut ui = Ui::default();
+        ui.set_view(Column::new("plot_root", Rect::new(0, 0, 600, 320)).card(
+            lutara_ui::Card::new("Signal Chart", Column::nested("chart_body").height(200)),
+        ));
+        let (card_target, card_bounds) = {
+            let n = ui.semantics().find(|n| n.role == Role::Card).unwrap();
+            (n.target, n.bounds)
+        };
+        let mut drawing = ui.drawing(card_target, 1).unwrap();
+        drawing
+            .add_labelled(
+                lutara_ui::Subject::Series(7),
+                card_bounds,
+                false,
+                Some("Channel A"),
+            )
+            .unwrap();
+        assert!(ui.attach_drawing(drawing));
+
+        let mut bridge = AccessKitBridge::new("Chart Window");
+        let upd = bridge.build_update(&ui.export_hierarchy());
+        let (sub_id, sub_node) = upd
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == AkRole::GraphicsObject)
+            .expect("drawing subject exported as GraphicsObject");
+        assert_eq!(sub_node.label(), Some("Channel A"));
+        let sub_id = *sub_id;
+        let dispatched = bridge.dispatch_request(
+            &mut ui,
+            ActionRequest {
+                action: AkAction::Click,
+                target_tree: TreeId::ROOT,
+                target_node: sub_id,
+                data: None,
+            },
+        );
+        assert!(dispatched.is_some());
+        assert_eq!(
+            ui.take_drawing_action(),
+            Some((card_target, lutara_ui::Subject::Series(7), true))
+        );
     }
 }

@@ -41,6 +41,7 @@ pub struct TextEngine {
     masks: Masks,
     pub(crate) checkmark: Option<Arc<[u8]>>,
     pub(crate) chevron: Option<Arc<[u8]>>,
+    pub(crate) icons: HashMap<(crate::IconKind, u16), Arc<[u8]>>,
 }
 
 enum LineKind {
@@ -292,12 +293,7 @@ impl TextEngine {
         Ok(())
     }
 
-    pub(crate) fn measure(
-        &mut self,
-        text: &str,
-        style: TextStyle,
-        width: Option<i32>,
-    ) -> (i32, i32) {
+    pub fn measure(&mut self, text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
         self.shape(text, style, width);
         let mut size = (0, style.line_height());
         for run in self.buffer.layout_runs() {
@@ -344,6 +340,7 @@ impl TextEngine {
             scale: 1.0,
             checkmark: None,
             chevron: None,
+            icons: HashMap::new(),
             masks: Masks {
                 scaler: SwashCache::new(),
                 entries: HashMap::new(),

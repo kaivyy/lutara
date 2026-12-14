@@ -31,6 +31,8 @@ use winit::window::Window;
 #[cfg(target_os = "linux")]
 mod accent;
 #[cfg(target_os = "linux")]
+mod custom;
+#[cfg(target_os = "linux")]
 mod glass;
 #[cfg(feature = "viewport-3d")]
 mod viewport;
@@ -45,6 +47,57 @@ const ATTRIBUTES: [w::VertexAttribute; 5] = w::vertex_attr_array![0 => Float32x4
 #[doc(hidden)]
 pub mod offscreen;
 
+/// Shared Linux Vulkan device/queue context allowing up to 16 native windows
+/// to present independent `wgpu::Surface` instances without duplicating device creation.
+#[cfg(all(target_os = "linux", feature = "window"))]
+#[derive(Clone)]
+pub struct SharedGpuContext {
+    instance: w::Instance,
+    adapter: w::Adapter,
+    device: w::Device,
+    queue: w::Queue,
+}
+
+#[cfg(all(target_os = "linux", feature = "window"))]
+impl SharedGpuContext {
+    pub fn new(
+        compatible_window: Arc<Window>,
+        report_loss: impl Fn(String) + Send + 'static,
+        trace: bool,
+    ) -> Result<(Self, Renderer), String> {
+        let instance = gpu_instance();
+        let surface = instance
+            .create_surface(compatible_window)
+            .map_err(|e| format!("create Vulkan surface: {e}"))?;
+        let adapter = select_adapter(&instance, Some(&surface))
+            .map_err(|err| surface_adapter_diagnostic(&instance, &err))?;
+        let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
+            label: Some("Lutara Shared Vulkan"),
+            ..Default::default()
+        }))?
+        .map_err(|e| format!("request shared Vulkan device: {e}"))?;
+        device.set_device_lost_callback(move |reason, detail| {
+            if let Some(message) = device_loss_diagnostic(reason, &detail) {
+                report_loss(message);
+            }
+        });
+        let ctx = Self {
+            instance,
+            adapter,
+            device,
+            queue,
+        };
+        let renderer = Renderer::from_shared_surface(&ctx, surface, trace)?;
+        Ok((ctx, renderer))
+    }
+
+    pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
+        lutara_core::SurfaceCapabilities::linux_vulkan_srgb(
+            self.device.limits().max_texture_dimension_2d,
+        )
+    }
+}
+
 #[cfg(all(target_os = "linux", feature = "window"))]
 pub struct Renderer {
     surface: w::Surface<'static>,
@@ -58,13 +111,15 @@ pub struct Renderer {
 #[cfg(target_os = "linux")]
 struct SceneRenderer {
     #[cfg(feature = "viewport-3d")]
-    port: Option<Box<viewport::Renderer>>,
+    ports: Vec<viewport::Renderer>,
     device: w::Device,
     queue: w::Queue,
     pipeline: w::RenderPipeline,
     format: w::TextureFormat,
     fx: Option<Box<glass::Compositor>>,
     accents: Option<Box<accent::Pipeline>>,
+    custom: Option<Box<custom::CustomCache>>,
+    external: Option<Box<custom::ExternalCompositor>>,
     quads: Option<w::Buffer>,
     masks: Option<w::Buffer>,
     mask_binding: Option<w::BindGroup>,
@@ -140,6 +195,94 @@ impl Renderer {
         })
     }
 
+    pub fn from_shared(
+        ctx: &SharedGpuContext,
+        window: Arc<Window>,
+        trace: bool,
+    ) -> Result<Self, String> {
+        let surface = ctx
+            .instance
+            .create_surface(window)
+            .map_err(|e| format!("create shared Vulkan surface: {e}"))?;
+        Self::from_shared_surface(ctx, surface, trace)
+    }
+
+    fn from_shared_surface(
+        ctx: &SharedGpuContext,
+        surface: w::Surface<'static>,
+        trace: bool,
+    ) -> Result<Self, String> {
+        let caps = surface.get_capabilities(&ctx.adapter);
+        let compatible = |format: w::TextureFormat| {
+            matches!(
+                format.remove_srgb_suffix(),
+                w::TextureFormat::Bgra8Unorm | w::TextureFormat::Rgba8Unorm
+            )
+        };
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|&format| compatible(format) && format == format.remove_srgb_suffix())
+            .or_else(|| {
+                caps.formats
+                    .iter()
+                    .copied()
+                    .find(|&format| compatible(format))
+            })
+            .ok_or("surface has no supported 8-bit RGBA or BGRA format")?;
+        let target = format.remove_srgb_suffix();
+        let mut config = surface
+            .get_default_config(&ctx.adapter, 1, 1)
+            .ok_or("shared adapter cannot present to window surface")?;
+        config.format = format;
+        if caps.usages.contains(w::TextureUsages::COPY_SRC) {
+            config.usage |= w::TextureUsages::COPY_SRC;
+        }
+        config.present_mode = w::PresentMode::Fifo;
+        if caps.alpha_modes.contains(&w::CompositeAlphaMode::Opaque) {
+            config.alpha_mode = w::CompositeAlphaMode::Opaque;
+        }
+        if target != format {
+            config.view_formats.push(target);
+        }
+        let scene = SceneRenderer::from_device(
+            &ctx.adapter,
+            ctx.device.clone(),
+            ctx.queue.clone(),
+            target,
+            trace,
+        )?;
+        Ok(Self {
+            surface,
+            instance: ctx.instance.clone(),
+            config,
+            target,
+            configured: false,
+            scene,
+        })
+    }
+
+    pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
+        self.scene.capabilities()
+    }
+
+    pub fn register_external_rgba(
+        &mut self,
+        id: u64,
+        revision: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), String> {
+        self.scene
+            .register_external_rgba(id, revision, width, height, rgba)
+    }
+
+    pub fn unregister_external(&mut self, id: u64) {
+        self.scene.unregister_external(id);
+    }
+
     pub fn scene_changed(&mut self) {
         self.scene.uploaded_viewport = None;
     }
@@ -150,10 +293,12 @@ impl Renderer {
     pub fn surface_suspended(&mut self) {
         #[cfg(feature = "viewport-3d")]
         {
-            self.scene.port = None;
+            self.scene.ports.clear();
         }
         self.scene.fx = None;
         self.scene.accents = None;
+        self.scene.custom = None;
+        self.scene.external = None;
         self.scene.uploaded_viewport = None;
         self.configured = false;
     }
@@ -246,7 +391,16 @@ impl SceneRenderer {
                 report_loss(message);
             }
         });
+        Self::from_device(adapter, device, queue, target, trace)
+    }
 
+    fn from_device(
+        adapter: &w::Adapter,
+        device: w::Device,
+        queue: w::Queue,
+        target: w::TextureFormat,
+        trace: bool,
+    ) -> Result<Self, String> {
         let validation = device.push_error_scope(w::ErrorFilter::Validation);
         let pipeline = quad_pipeline(
             &device,
@@ -270,9 +424,11 @@ impl SceneRenderer {
             pipeline,
             format: target,
             #[cfg(feature = "viewport-3d")]
-            port: None,
+            ports: Vec::new(),
             fx: None,
             accents: None,
+            custom: None,
+            external: None,
             quads: None,
             masks: None,
             mask_binding: None,
@@ -280,6 +436,45 @@ impl SceneRenderer {
             uploaded_viewport: None,
             trace,
         })
+    }
+
+    fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
+        lutara_core::SurfaceCapabilities::linux_vulkan_srgb(
+            self.device.limits().max_texture_dimension_2d,
+        )
+    }
+
+    fn register_external_rgba(
+        &mut self,
+        id: u64,
+        revision: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), String> {
+        let ext = self.external.get_or_insert_with(|| {
+            Box::new(custom::ExternalCompositor::new(&self.device, self.format))
+        });
+        ext.register_rgba(&self.device, &self.queue, id, revision, width, height, rgba)
+    }
+
+    #[cfg_attr(not(feature = "window"), allow(dead_code))]
+    fn unregister_external(&mut self, id: u64) {
+        if let Some(ext) = &mut self.external {
+            ext.unregister(id);
+        }
+    }
+
+    fn register_external_texture_view(
+        &mut self,
+        id: u64,
+        revision: u64,
+        view: Arc<w::TextureView>,
+    ) {
+        let ext = self.external.get_or_insert_with(|| {
+            Box::new(custom::ExternalCompositor::new(&self.device, self.format))
+        });
+        ext.register_texture_view(&self.device, id, revision, view);
     }
 
     /// One packed quad per admitted command. Patch colors and accent records in place.
@@ -408,17 +603,42 @@ impl SceneRenderer {
                 uploaded_images = self.batch.image_bytes.saturating_sub(skip);
             }
             #[cfg(feature = "viewport-3d")]
-            if let (Some((_, size)), Some(p)) = (self.batch.port, scene.placement()) {
-                let port = self.port.get_or_insert_with(|| {
-                    Box::new(viewport::Renderer::new(&self.device, self.format))
+            {
+                let needed = self.batch.ports.len();
+                if needed == 0 {
+                    self.ports.clear();
+                } else {
+                    self.ports.truncate(needed);
+                    while self.ports.len() < needed {
+                        self.ports
+                            .push(viewport::Renderer::new(&self.device, self.format));
+                    }
+                    let placements = scene.placements();
+                    for (slot_idx, &(_, placement_idx, size)) in self.batch.ports.iter().enumerate()
+                    {
+                        let p = &placements[placement_idx];
+                        let port = &mut self.ports[slot_idx];
+                        let before = port.stats;
+                        port.prepare(&self.device, &self.queue, encoder, &p.view, size);
+                        uploaded += (port.stats.mesh_upload - before.mesh_upload
+                            + port.stats.uniform_upload
+                            - before.uniform_upload) as usize;
+                    }
+                }
+            }
+            if !self.batch.customs.is_empty() {
+                let cache = self.custom.get_or_insert_with(|| {
+                    Box::new(custom::CustomCache::new(&self.device, self.format))
                 });
-                let before = port.stats;
-                port.prepare(&self.device, &self.queue, encoder, &p.view, size);
-                uploaded += (port.stats.mesh_upload - before.mesh_upload
-                    + port.stats.uniform_upload
-                    - before.uniform_upload) as usize;
-            } else {
-                self.port = None;
+                for slot in &self.batch.customs {
+                    cache.ensure_pipeline(&self.device, &slot.material);
+                }
+            }
+            if !self.batch.externals.is_empty() && self.external.is_none() {
+                self.external = Some(Box::new(custom::ExternalCompositor::new(
+                    &self.device,
+                    self.format,
+                )));
             }
             self.uploaded_viewport = Some(viewport);
         }
@@ -431,9 +651,11 @@ impl SceneRenderer {
         }
         if self.trace {
             #[cfg(feature = "viewport-3d")]
-            let extra = usize::from(self.port.is_some()) * 2;
+            let extra = self.ports.len() * 2;
             #[cfg(not(feature = "viewport-3d"))]
             let extra = 0;
+            let custom_pipes = self.custom.as_ref().map_or(0, |c| c.pipeline_count());
+            let ext_pipes = usize::from(self.external.is_some());
             if self.batch.plan.fallback() > 0 || (!active && self.batch.plan.active()) {
                 eprintln!(
                     "backdrop tint fallback budget={} unsupported_target={}",
@@ -453,16 +675,31 @@ impl SceneRenderer {
                     + self.masks.as_ref().map_or(0, w::Buffer::size),
                 (if active || self.fx.is_some() { 4 } else { 1 })
                     + usize::from(self.accents.is_some())
-                    + extra,
+                    + extra
+                    + custom_pipes
+                    + ext_pipes,
                 (if active { 2 } else { 0 }) + extra,
                 u64::from(width) * u64::from(height) * 4,
                 self.batch.image_bytes,
             );
         }
         let count = (self.batch.quads.len() / QUAD_BYTES) as u32;
-        let base = |encoder: &mut w::CommandEncoder,
-                    range: std::ops::Range<u32>,
-                    target: Option<(&w::TextureView, [u32; 2])>| {
+        let device = &self.device;
+        let queue = &self.queue;
+        let base_pipeline = &self.pipeline;
+        let quads_buf = self.quads.as_ref();
+        let mask_binding = self.mask_binding.as_ref();
+        let accents_pipe = self.accents.as_deref();
+        #[cfg(feature = "viewport-3d")]
+        let ports_slice = &self.ports;
+        let batch = &self.batch;
+        let trace = self.trace;
+        let mut custom_cache = self.custom.as_deref_mut();
+        let mut external_comp = self.external.as_deref_mut();
+
+        let mut base = |encoder: &mut w::CommandEncoder,
+                        range: std::ops::Range<u32>,
+                        target: Option<(&w::TextureView, [u32; 2])>| {
             let (target_view, load, layer_size) = if let Some((tv, sz)) = target {
                 (tv, w::LoadOp::Clear(w::Color::TRANSPARENT), Some(sz))
             } else {
@@ -479,60 +716,139 @@ impl SceneRenderer {
                 pass.set_scissor_rect(0, 0, lw, lh);
             }
             if !range.is_empty() {
-                pass.set_vertex_buffer(0, self.quads.as_ref().unwrap().slice(..));
+                pass.set_vertex_buffer(0, quads_buf.unwrap().slice(..));
                 let mut first = range.start;
                 let mut draws = 0;
-                let mut draw = |start, end, lit| {
-                    if start >= end {
-                        return;
-                    }
-                    let (pipeline, binding) = if lit {
-                        let p = self.accents.as_ref().unwrap();
-                        (&p.pipeline, &p.bind)
-                    } else {
-                        (&self.pipeline, self.mask_binding.as_ref().unwrap())
+                let mut draw_chunk =
+                    |pass: &mut w::RenderPass<'_>, start: u32, end: u32, lit: bool| {
+                        if start >= end {
+                            return;
+                        }
+                        let (pipeline, binding) = if lit {
+                            let p = accents_pipe.unwrap();
+                            (&p.pipeline, &p.bind)
+                        } else {
+                            (base_pipeline, mask_binding.unwrap())
+                        };
+                        // Split around special slots (3D viewports, custom shaders, external surfaces)
+                        // only when present in [start, end), keeping ordinary scenes on 1 draw call.
+                        let mut cur = start;
+                        while cur < end {
+                            let mut next_special: Option<(u32, u8, usize)> = None;
+                            #[cfg(feature = "viewport-3d")]
+                            for (slot_idx, &(qidx, _, _)) in batch.ports.iter().enumerate() {
+                                if qidx >= cur
+                                    && qidx < end
+                                    && next_special.is_none_or(|(best, _, _)| qidx < best)
+                                {
+                                    next_special = Some((qidx, 0, slot_idx));
+                                }
+                            }
+                            if layer_size.is_none() {
+                                for (cidx, slot) in batch.customs.iter().enumerate() {
+                                    if slot.quad_index >= cur
+                                        && slot.quad_index < end
+                                        && next_special
+                                            .is_none_or(|(best, _, _)| slot.quad_index < best)
+                                    {
+                                        next_special = Some((slot.quad_index, 1, cidx));
+                                    }
+                                }
+                                for (eidx, slot) in batch.externals.iter().enumerate() {
+                                    if slot.quad_index >= cur
+                                        && slot.quad_index < end
+                                        && next_special
+                                            .is_none_or(|(best, _, _)| slot.quad_index < best)
+                                    {
+                                        next_special = Some((slot.quad_index, 2, eidx));
+                                    }
+                                }
+                            }
+                            if let Some((qidx, kind, idx)) = next_special {
+                                if cur < qidx {
+                                    pass.set_pipeline(pipeline);
+                                    pass.set_bind_group(0, binding, &[]);
+                                    pass.draw(0..6, cur..qidx);
+                                    draws += 1;
+                                }
+                                match kind {
+                                    #[cfg(feature = "viewport-3d")]
+                                    0 => {
+                                        ports_slice[idx].composite(pass, qidx);
+                                        draws += 1;
+                                    }
+                                    1 => {
+                                        let drawn = custom_cache.as_deref_mut().is_some_and(|c| {
+                                            c.draw(
+                                                device,
+                                                queue,
+                                                pass,
+                                                &batch.customs[idx],
+                                                idx,
+                                                viewport,
+                                            )
+                                        });
+                                        if !drawn {
+                                            pass.set_pipeline(pipeline);
+                                            pass.set_bind_group(0, binding, &[]);
+                                            pass.draw(0..6, qidx..qidx + 1);
+                                        }
+                                        draws += 1;
+                                    }
+                                    2 => {
+                                        let status = external_comp.as_deref_mut().map_or(
+                                            lutara_core::InteropStatus::Unsupported,
+                                            |e| {
+                                                e.draw(
+                                                    device,
+                                                    queue,
+                                                    pass,
+                                                    &batch.externals[idx],
+                                                    idx,
+                                                    viewport,
+                                                )
+                                            },
+                                        );
+                                        if status == lutara_core::InteropStatus::Unsupported {
+                                            pass.set_pipeline(pipeline);
+                                            pass.set_bind_group(0, binding, &[]);
+                                            pass.draw(0..6, qidx..qidx + 1);
+                                        }
+                                        draws += 1;
+                                    }
+                                    _ => {}
+                                }
+                                cur = qidx + 1;
+                            } else {
+                                pass.set_pipeline(pipeline);
+                                pass.set_bind_group(0, binding, &[]);
+                                pass.draw(0..6, cur..end);
+                                draws += 1;
+                                break;
+                            }
+                        }
                     };
-                    #[cfg(feature = "viewport-3d")]
-                    if let Some((index, _)) =
-                        self.batch.port.filter(|(i, _)| start <= *i && *i < end)
-                    {
-                        if start < index {
-                            pass.set_pipeline(pipeline);
-                            pass.set_bind_group(0, binding, &[]);
-                            pass.draw(0..6, start..index);
-                            draws += 1;
-                        }
-                        self.port.as_ref().unwrap().composite(&mut pass, index);
-                        draws += 1;
-                        if index + 1 < end {
-                            pass.set_pipeline(pipeline);
-                            pass.set_bind_group(0, binding, &[]);
-                            pass.draw(0..6, index + 1..end);
-                            draws += 1;
-                        }
-                        return;
-                    }
-                    pass.set_pipeline(pipeline);
-                    pass.set_bind_group(0, binding, &[]);
-                    pass.draw(0..6, start..end);
-                    draws += 1;
-                };
-                for span in &self.batch.accents {
+                for span in &batch.accents {
                     if span.end <= first {
                         continue;
                     }
                     if span.start >= range.end {
                         break;
                     }
-                    draw(first, span.start, false);
-                    draw(first.max(span.start), span.end.min(range.end), true);
+                    draw_chunk(&mut pass, first, span.start, false);
+                    draw_chunk(
+                        &mut pass,
+                        first.max(span.start),
+                        span.end.min(range.end),
+                        true,
+                    );
                     first = span.end;
                 }
-                draw(first, range.end, false);
-                if self.trace {
+                draw_chunk(&mut pass, first, range.end, false);
+                if trace {
                     eprintln!(
                         "base_pass draws={draws} accent_runs={}",
-                        self.batch.accents.len()
+                        batch.accents.len()
                     );
                 }
             }
@@ -540,16 +856,16 @@ impl SceneRenderer {
         if active {
             let fx = self
                 .fx
-                .get_or_insert_with(|| Box::new(glass::Compositor::new(&self.device, self.format)));
+                .get_or_insert_with(|| Box::new(glass::Compositor::new(device, self.format)));
             fx.record(
-                &self.device,
+                device,
                 self.masks.as_ref().unwrap(),
-                &self.batch.plan,
+                &batch.plan,
                 (texture, view),
                 encoder,
                 base,
                 count,
-                self.trace,
+                trace,
             );
         } else {
             base(encoder, 0..count, None);
@@ -751,12 +1067,14 @@ fn upload(
 #[derive(Default)]
 struct Batch {
     #[cfg(feature = "viewport-3d")]
-    port: Option<(u32, [u32; 2])>,
+    ports: Vec<(u32, usize, [u32; 2])>,
     plan: glass::Plan,
     quads: Vec<u8>,
     masks: Vec<u8>,
     image_bytes: usize,
     accents: Vec<std::ops::Range<u32>>,
+    customs: Vec<custom::CustomDrawSlot>,
+    externals: Vec<custom::ExternalDrawSlot>,
 }
 
 #[cfg(target_os = "linux")]
@@ -770,9 +1088,11 @@ impl Batch {
         self.plan.reset();
         #[cfg(feature = "viewport-3d")]
         {
-            self.port = None;
+            self.ports.clear();
         }
         self.accents.clear();
+        self.customs.clear();
+        self.externals.clear();
         // Keep RGBA at the front of the storage buffer. A text-only change
         // can then upload just the suffix. Failed packs invalidate reuse.
         let previous = std::mem::take(&mut self.image_bytes);
@@ -914,6 +1234,37 @@ impl Batch {
                                 };
                                 [u32::from_le_bytes([r, g, b, a]), 0, kind]
                             }
+                            Effect::CustomShader(mat) => {
+                                let qidx = (self.quads.len() / QUAD_BYTES) as u32;
+                                self.customs.push(custom::CustomDrawSlot {
+                                    quad_index: qidx,
+                                    bounds: *bounds,
+                                    visible: *visible,
+                                    radius: *radius_input,
+                                    material: (**mat).clone(),
+                                });
+                                if let Some(g) = mat.fallback_gradient {
+                                    let (kind, Color(r, g, b, a)) = match g {
+                                        Gradient::Horizontal(_, c) => (1, c),
+                                        Gradient::Vertical(_, c) => (2, c),
+                                        Gradient::Radial(_, c) => (3, c),
+                                    };
+                                    [u32::from_le_bytes([r, g, b, a]), 0, kind]
+                                } else {
+                                    [0; 3]
+                                }
+                            }
+                            Effect::ExternalSurface(surf) => {
+                                let qidx = (self.quads.len() / QUAD_BYTES) as u32;
+                                self.externals.push(custom::ExternalDrawSlot {
+                                    quad_index: qidx,
+                                    bounds: *bounds,
+                                    visible: *visible,
+                                    radius: *radius_input,
+                                    surface: (**surf).clone(),
+                                });
+                                [0; 3]
+                            }
                             Effect::LayerBegin(_) | Effect::LayerEnd => unreachable!(),
                         }
                     } else {
@@ -998,14 +1349,20 @@ impl Batch {
                 }
             };
             #[cfg(feature = "viewport-3d")]
-            let uv = if let Some(p) = scene.placement().filter(|p| p.index == slot) {
+            let uv = if let Some((p_idx, p)) = scene
+                .placements()
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.index == slot)
+            {
                 let [l, t, r, b] = p.bounds.edges().map(physical);
                 let size = [(r - l) as u32, (b - t) as u32];
                 if size.iter().any(|n| *n > 2048) {
                     return Err("viewport exceeds 2048 physical pixels per side".into());
                 }
                 if !size.contains(&0) {
-                    self.port = Some(((self.quads.len() / QUAD_BYTES) as u32, size));
+                    self.ports
+                        .push(((self.quads.len() / QUAD_BYTES) as u32, p_idx, size));
                     let Paint::Solid(visible, _) = cmd else {
                         return Err("invalid viewport slot".into());
                     };

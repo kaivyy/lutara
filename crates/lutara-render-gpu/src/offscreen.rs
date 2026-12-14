@@ -88,6 +88,78 @@ impl OffscreenRenderer {
     pub fn trim_fx(&mut self) {
         self.0.fx = None;
     }
+
+    pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
+        self.0.capabilities()
+    }
+
+    pub fn register_external_rgba(
+        &mut self,
+        id: u64,
+        revision: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), String> {
+        self.0
+            .register_external_rgba(id, revision, width, height, rgba)
+    }
+
+    /// Create a device-local external GPU texture produced directly on the shared Vulkan
+    /// device and bind its `TextureView` zero-copy without any GPU-to-CPU readback.
+    pub fn register_zero_copy_demo_texture(
+        &mut self,
+        id: u64,
+        revision: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> Result<(), String> {
+        if width == 0
+            || height == 0
+            || width > 2048
+            || height > 2048
+            || rgba.len() != width as usize * height as usize * 4
+        {
+            return Err("invalid zero-copy demo texture dimensions".into());
+        }
+        let tex = self.0.device.create_texture(&w::TextureDescriptor {
+            label: Some("External engine producer texture"),
+            size: w::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: w::TextureDimension::D2,
+            texture_binding_view_dimension: None,
+            format: w::TextureFormat::Rgba8Unorm,
+            usage: w::TextureUsages::TEXTURE_BINDING | w::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.0.queue.write_texture(
+            tex.as_image_copy(),
+            rgba,
+            w::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            w::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let view = std::sync::Arc::new(tex.create_view(&Default::default()));
+        self.0.register_external_texture_view(id, revision, view);
+        Ok(())
+    }
+
+    pub fn custom_pipeline_count(&self) -> usize {
+        self.0.custom.as_ref().map_or(0, |c| c.pipeline_count())
+    }
 }
 
 pub struct OffscreenCapture {
@@ -287,6 +359,10 @@ pub fn report_process_usage(cpu_ticks: u64) -> Result<(), Box<dyn std::error::Er
 #[cfg(feature = "viewport-3d")]
 impl OffscreenRenderer {
     pub fn viewport_stats(&self) -> Option<super::viewport::Stats> {
-        self.0.port.as_ref().map(|p| p.stats)
+        self.0.ports.first().map(|p| p.stats)
+    }
+
+    pub fn viewport_count(&self) -> usize {
+        self.0.ports.len()
     }
 }

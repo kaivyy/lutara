@@ -1,0 +1,14 @@
+[package]
+name = "lutara-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Optional professional editor toolkit primitives (timeline, node graph, inspector, hierarchy, gizmos, commands, assets) for Lutara"
+
+[features]
+default = []
+
+[dependencies]
+lutara-core.workspace = true
+lutara-ui.workspace = true

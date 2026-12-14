@@ -190,6 +190,219 @@ impl Chart {
         }
         Ok(())
     }
+
+    /// Paint a translucent X-range selection band with crisp edge handles.
+    pub fn region(self, scene: &mut Scene, x0: f64, x1: f64, color: Color) {
+        let (lo, hi) = if x0 <= x1 { (x0, x1) } else { (x1, x0) };
+        let (Some([lx, _]), Some([rx, _])) = (
+            self.map([lo, self.y.value(0.5)]),
+            self.map([hi, self.y.value(0.5)]),
+        ) else {
+            return;
+        };
+        let v = self.view;
+        let x = (lx.round() as i32).clamp(v.l, v.l + v.w);
+        let r = (rx.round() as i32).clamp(v.l, v.l + v.w);
+        if r <= x {
+            return;
+        }
+        let band = Rect::new(x, v.t, r - x, v.h);
+        scene.rect(band, v.rect, color.opacity(34));
+        scene.rect(Rect::new(x, v.t, 2, v.h), v.rect, color.opacity(210));
+        scene.rect(Rect::new(r - 2, v.t, 2, v.h), v.rect, color.opacity(210));
+    }
+
+    /// Paint a vertical callout annotation line with a crisp pill label at the top of the plot.
+    pub fn annotate_x(
+        self,
+        scene: &mut Scene,
+        text: &mut TextEngine,
+        x_val: f64,
+        label: &str,
+        color: Color,
+        bg: Color,
+    ) -> std::io::Result<()> {
+        let Some([px, _]) = self.map([x_val, self.y.value(0.5)]) else {
+            return Ok(());
+        };
+        let v = self.view;
+        let x = px.round() as i32;
+        if x < v.l || x >= v.l + v.w {
+            return Ok(());
+        }
+        scene.rect(Rect::new(x, v.t, 1, v.h), v.rect, color.opacity(185));
+        let style = TextStyle::new(11, color);
+        let (tw, _) = text.measure(label, style, None);
+        let pill_w = tw + 14;
+        let pill_x = (x + 6).min(v.l + v.w - pill_w - 4).max(v.l + 4);
+        let pill = Rect::new(pill_x, v.t + 8, pill_w, 22);
+        scene.rounded_rect(pill, v.rect, 6, color.opacity(140));
+        scene.rounded_rect(
+            Rect::new(pill_x + 1, v.t + 9, pill_w - 2, 20),
+            v.rect,
+            5,
+            bg,
+        );
+        text.append_text(
+            scene,
+            label,
+            style,
+            Rect::new(pill_x + 7, v.t + 10, pill_w - 14, 18),
+            v.rect,
+        )
+    }
+
+    /// Paint a horizontal trigger/threshold line with a crisp right-aligned pill tag.
+    pub fn threshold_y(
+        self,
+        scene: &mut Scene,
+        text: &mut TextEngine,
+        y_val: f64,
+        label: &str,
+        color: Color,
+        bg: Color,
+    ) -> std::io::Result<()> {
+        let Some([_, py]) = self.map([self.x.value(0.5), y_val]) else {
+            return Ok(());
+        };
+        let v = self.view;
+        let y = py.round() as i32;
+        if y < v.t || y >= v.t + v.h {
+            return Ok(());
+        }
+        for dx in (0..v.w).step_by(10) {
+            scene.rect(
+                Rect::new(v.l + dx, y, 6.min(v.w - dx), 1),
+                v.rect,
+                color.opacity(190),
+            );
+        }
+        let style = TextStyle::new(11, color);
+        let (tw, _) = text.measure(label, style, None);
+        let pw = tw + 14;
+        let pill = Rect::new(
+            v.l + v.w - pw - 8,
+            (y - 11).clamp(v.t + 4, v.t + v.h - 24),
+            pw,
+            22,
+        );
+        let [pl, pt, _, _] = pill.edges();
+        scene.rounded_rect(pill, v.rect, 6, color.opacity(150));
+        scene.rounded_rect(Rect::new(pl + 1, pt + 1, pw - 2, 20), v.rect, 5, bg);
+        text.append_text(
+            scene,
+            label,
+            style,
+            Rect::new(pl + 7, pt + 2, pw - 14, 18),
+            v.rect,
+        )
+    }
+
+    /// Paint an elevated floating multi-series tooltip card that flips cleanly near the right edge.
+    pub fn tooltip(
+        self,
+        scene: &mut Scene,
+        text: &mut TextEngine,
+        anchor: Point,
+        title: &str,
+        rows: &[(&str, String, Color)],
+        theme: crate::Theme,
+    ) -> std::io::Result<()> {
+        let v = self.view;
+        let c = theme.colors;
+        let card_w = 196;
+        let card_h = 34 + rows.len() as i32 * 22;
+        let mut x = anchor[0].round() as i32 + 14;
+        if x + card_w > v.l + v.w - 8 {
+            x = (anchor[0].round() as i32 - card_w - 14).max(v.l + 8);
+        }
+        let y = (anchor[1].round() as i32 - card_h / 2).clamp(v.t + 10, v.t + v.h - card_h - 10);
+        let card = Rect::new(x, y, card_w, card_h);
+        let shadow_alpha = if c.is_light() { 34 } else { 115 };
+        scene.shadow(
+            Rect::new(x, y + 4, card_w, card_h),
+            v.rect,
+            10,
+            12,
+            Color(0, 0, 0, shadow_alpha),
+        );
+        scene.rounded_rect(card, v.rect, 10, c.border_subtle);
+        scene.rounded_rect(
+            Rect::new(x + 1, y + 1, card_w - 2, card_h - 2),
+            v.rect,
+            9,
+            c.surface_elevated,
+        );
+        text.append_text(
+            scene,
+            title,
+            TextStyle::new(12, c.muted),
+            Rect::new(x + 12, y + 7, card_w - 24, 18),
+            v.rect,
+        )?;
+        scene.rect(
+            Rect::new(x + 10, y + 27, card_w - 20, 1),
+            v.rect,
+            c.border_subtle,
+        );
+        for (i, (name, val, swatch)) in rows.iter().enumerate() {
+            let ry = y + 32 + i as i32 * 22;
+            scene.rounded_rect(Rect::new(x + 12, ry + 6, 8, 8), v.rect, 4, *swatch);
+            text.append_text(
+                scene,
+                name,
+                TextStyle::new(12, c.foreground),
+                Rect::new(x + 26, ry, 92, 20),
+                v.rect,
+            )?;
+            let val_style = TextStyle::new(12, c.foreground);
+            let (vw, _) = text.measure(val, val_style, None);
+            text.append_text(
+                scene,
+                val,
+                val_style,
+                Rect::new(x + card_w - vw - 12, ry, vw + 4, 20),
+                v.rect,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Paint grouped or stacked bars with crisp rounded top caps.
+    pub fn bars_rounded(self, scene: &mut Scene, bars: &[(f64, f64, f64, f64, Color)], radius: u8) {
+        for &(x0, x1, y0, y1, color) in bars {
+            if let (Some(a), Some(b)) = (self.map([x0, y0]), self.map([x1, y1])) {
+                let [lx, ly] = a.map(|v| v.round() as i32);
+                let [rx, ry] = b.map(|v| v.round() as i32);
+                let rect = Rect::new(
+                    lx.min(rx),
+                    ly.min(ry),
+                    rx.max(lx).saturating_sub(lx.min(rx)).max(1),
+                    ry.max(ly).saturating_sub(ly.min(ry)).max(1),
+                );
+                scene.rounded_rect(rect, self.view.rect, radius, color);
+            }
+        }
+    }
+
+    /// Compute bounded histogram bin counts over `[lo, hi]` with `bins` (`1..=256`).
+    pub fn histogram_bins(values: &[f64], lo: f64, hi: f64, bins: usize) -> Vec<(f64, f64, u32)> {
+        let n = bins.clamp(1, 256);
+        let span = (hi - lo).max(1e-12);
+        let mut counts = vec![0u32; n];
+        for &v in values {
+            if v.is_finite() && v >= lo && v <= hi {
+                let idx = (((v - lo) / span) * n as f64).floor() as usize;
+                counts[idx.min(n - 1)] += 1;
+            }
+        }
+        let step = span / n as f64;
+        counts
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| (lo + i as f64 * step, lo + (i + 1) as f64 * step, c))
+            .collect()
+    }
 }
 #[derive(Clone, Copy)]
 pub struct Trace {

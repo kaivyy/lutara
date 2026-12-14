@@ -33,8 +33,15 @@ use lutara_ui as _;
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
 mod soft;
 
+#[cfg(all(
+    any(feature = "desktop-cpu", feature = "desktop-gpu"),
+    target_os = "linux"
+))]
+pub use platform::windows::WindowRequest;
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
-pub use platform::windows::{CpuWindow, WindowRequest, run_cpu_windows};
+pub use platform::windows::{CpuWindow, run_cpu_windows};
+#[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
+pub use platform::windows::{GpuWindow, run_gpu_windows};
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
 pub use platform::{run_cpu_window, run_responsive_cpu_window};
 #[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
