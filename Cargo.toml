@@ -17,7 +17,7 @@ rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
 authors = ["KaivyLabs"]
 repository = "https://github.com/kaivyy/lutara"
-homepage = "https://lutara.kaivylabs.com"
+homepage = "https://github.com/kaivyy/lutara"
 
 [workspace.dependencies]
 lutara-core = { path = "crates/lutara-core", version = "0.1.0-dev.2" }

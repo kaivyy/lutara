@@ -8,13 +8,13 @@ A native Rust UI framework for beautiful applications and professional tools.
 
 Built in Indonesia. Developed by **KaivyLabs**.
 
-`0.1.0-dev.2 (Development Preview)` · `Rust Edition 2024 (MSRV 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
+`0.1.0-dev.2 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
 </div>
 
 > **Development Preview Notice (`0.1.0-dev.2`):** Lutara is an active pre-release development preview, not an alpha, beta, stable, or production-ready release. Public APIs can still change between dev previews. Current runtime qualification covers headless logic, CPU headless rendering, Intel UHD Graphics 630 and Lavapipe offscreen Vulkan, and virtual X11 (Xvfb) desktop runs on Linux x86_64. Physical Linux desktop presentation, Windows DX12, and macOS Metal remain open gates.
 
-![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](docs/assets/showcase/modern-productivity.webp)
+![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
 *Actual `1280 x 800` Intel UHD Graphics 630 Vulkan capture built purely with Lutara's public API (`src/phase4d0.rs`). No HTML, WebView, or post-capture mockup edits.*
 
@@ -30,11 +30,11 @@ One public API builds unrelated visual identities without forking the framework:
 
 | Flat Minimalist (editorial serif, 1px rules, 1 draw call) | Custom Synth Rack (`Custom` knobs, `CustomLayout`, `Stack`, 1 draw call) |
 | --- | --- |
-| ![Flat minimalist identity](docs/assets/showcase/flat-minimalist.webp) | ![Custom synth rack application](docs/assets/showcase/custom-synth-rack.webp) |
+| ![Flat minimalist identity](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/flat-minimalist.webp) | ![Custom synth rack application](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/custom-synth-rack.webp) |
 
 | Windows-Inspired Custom Chrome *(appearance demo on Linux, not native Windows)* | macOS-Inspired Custom Chrome *(appearance demo on Linux, not native macOS)* |
 | --- | --- |
-| ![Windows-inspired appearance demonstration](docs/assets/showcase/windows-inspired.webp) | ![macOS-inspired appearance demonstration](docs/assets/showcase/macos-inspired.webp) |
+| ![Windows-inspired appearance demonstration](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/windows-inspired.webp) | ![macOS-inspired appearance demonstration](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/macos-inspired.webp) |
 
 ### Optical Glass, Materials, and Local Accents
 
@@ -42,7 +42,7 @@ Optional multi-pass optical refraction, zero-texture procedural metals, OKLab me
 
 | Clear Optical Glass (5 refracted panes, `2.17 MiB` FX pool) | Luxury Metallic (`Material::gold`, `titanium`, `chrome`, `0 B` FX pool) | Futuristic Expressive (OKLab `Mesh`, `Electric`, `Glow::aura`) |
 | --- | --- | --- |
-| ![Clear optical glass panels](docs/assets/showcase/clear-optical-glass.webp) | ![Luxury metallic surfaces](docs/assets/showcase/luxury-metallic.webp) | ![Futuristic expressive effects](docs/assets/showcase/futuristic-expressive.webp) |
+| ![Clear optical glass panels](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/clear-optical-glass.webp) | ![Luxury metallic surfaces](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/luxury-metallic.webp) | ![Futuristic expressive effects](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/futuristic-expressive.webp) |
 
 ### Data Visualization and Professional Editor Primitives
 
@@ -50,11 +50,11 @@ Optional `visualization`, `editor`, and `viewport-3d` features add scientific pl
 
 | Multi-Series Chart (`RangeSummaryProvider`, synthetic telemetry) | Node Graph (`lutara-editor`, cycle-checked DAG, minimap) |
 | --- | --- |
-| ![Advanced chart with synthetic data](docs/assets/showcase/advanced-chart.webp) | ![Node graph editor toolkit](docs/assets/showcase/node-graph.webp) |
+| ![Advanced chart with synthetic data](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/advanced-chart.webp) | ![Node graph editor toolkit](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/node-graph.webp) |
 
 | Multitrack Timeline & Cubic Bezier Curve Editor (synthetic tracks) | Embedded Multi-Viewport 3D (`viewport-3d`, wireframe & triangle pick) |
 | --- | --- |
-| ![Multitrack timeline and curve editor](docs/assets/showcase/motion-timeline.webp) | ![Multi-viewport 3D Vulkan surface](docs/assets/showcase/viewport-3d.webp) |
+| ![Multitrack timeline and curve editor](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/motion-timeline.webp) | ![Multi-viewport 3D Vulkan surface](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/viewport-3d.webp) |
 
 ---
 
@@ -120,7 +120,7 @@ Every architectural choice in Lutara is bounded and measured rather than assumed
 
 ### Prerequisites
 
-- **Rust toolchain:** Rust Edition `2024`, verified on `rustc 1.100.1` (`rust-version = "1.100.1"`).
+- **Rust toolchain:** Rust Edition `2024`. Minimum **tested** Rust toolchain is `rustc 1.100.1` (`rust-version = "1.100.1"` in Cargo manifests); older Edition 2024 compilers (`1.85+`) have not been verified as a proven MSRV.
 - **Logic and CPU headless profiles:** Pure Rust builds with no display server or GPU driver required.
 - **Linux desktop profiles:** A reachable X11 or Wayland display; `desktop-gpu` also requires a Vulkan loader and compatible ICD.
 
@@ -353,7 +353,7 @@ Guides and technical records:
 
 1. **Completed on scoped Linux profiles:** Phases 0 through 3J (research, foundation, core controls, Taffy layout, virtualization, overlays, text/BiDi, Linux services), Phases 4A through 4C.2 (ordered compositor, optical glass, local accents, materials, motion), Phases 4E-A through 4E-D + Final Refinement (`DataGrid`, `HexView`, 2D `Canvas`/charts, docking/multi-window, `lutara-editor`, `viewport-3d`), and Phase 4D.0 (unrestricted customization and custom window chrome).
 2. **Current milestone (Phase 7A.1):** Secure public developer preview preparation, Cargo packaging readiness, CI hardening, external consumer verification, and private `dev` push.
-3. **Next separately gated release steps:** Phase 7A.2 (approved public GitHub repository visibility), Phase 7A.3 (approved `0.1.0-dev.2` crates.io prerelease), and Phase 7A.4 (static documentation and showcase website at `https://lutara.kaivylabs.com`).
+3. **Next separately gated release steps:** Phase 7A.2 (approved public GitHub repository visibility), Phase 7A.3 (approved `0.1.0-dev.2` crates.io prerelease), and Phase 7A.4 (independent static documentation and showcase website planned at `https://lutara.kaivylabs.com`, not yet deployed; see [docs/website-plan.md](docs/website-plan.md)).
 4. **Following engineering milestones:** Phase 4D (incremental Gallery and Interactive Lab), Phase 5 (performance, memory, build-time, and energy optimization), Phase 7B (continuous releases, CLI, docs, and ecosystem), Future Web (WASM/WebGPU playground), Phase 6 (independent `kiviTuner` consumer adoption), and Future (mobile, foreign language bindings, and optional integrations).
 
 See [ROADMAP.md](ROADMAP.md) for full phase gates and acceptance criteria.

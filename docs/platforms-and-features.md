@@ -1,6 +1,6 @@
 # Platforms, Feature Flags, and Native Qualification Handoff
 
-Lutara compiles cleanly on `rustc 1.100.1` (`edition = "2024"`) with strict Cargo feature isolation so minimal profiles exclude heavy platform and GPU dependencies.
+Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain `rustc 1.100.1` (`rust-version = "1.100.1"` in workspace manifests; older Edition 2024 toolchains `1.85+` have not been tested as a proven MSRV). Strict Cargo feature isolation ensures minimal profiles exclude heavy platform and GPU dependencies.
 
 ## Cargo Feature Profiles
 
