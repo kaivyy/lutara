@@ -8,7 +8,7 @@ Lutara is structured as an acyclic six-crate Cargo workspace under `#![forbid(un
 | --- | --- | --- | --- |
 | `crates/lutara-core` (`src/{lib,accent,fx,fx/crop,image,scene,style}.rs`) | Always on (`0` external crates) | *(none)* | Backend-neutral `Rect`, `Color` (with `luminance` & `contrast_ratio`), `Gradient`, `RgbaImage`, ordered 2D `Scene`, `EffectDiagnostic`/`EffectLimit`/`EffectOutcome`, `BackdropBlur`, `LiquidGlass`, `FlutedGlass`, `Ramp`, `MultiGradient`, `Accent`/`Electric`/`Glow`/`Light`/`Mesh`/`Material`/`Ripple`, WCAG AA `Theme`/`Palette` (17 tokens)/`Typography`/`Spacing`, `LabelTone`, `ButtonVariant`/`ButtonSize`/`ButtonStyle`, `CardStyle`, `BadgeVariant`, plus `#[doc(hidden)] pub mod internal` keeping geometry and image invariants encapsulated. |
 | `crates/lutara-ui` (`src/core.rs`, `src/text.rs`, `src/ui/*`) | Always on (`text` feature enables `cosmic-text`) | `lutara-core` | Typed builders, composite scoped identity (`ElementId`), private Taffy flex resolution (`flow.rs`, `layout.rs`), fixed-extent `List`/`Table`/`ScrollArea` mounting, shared grapheme/BiDi editor, stacked `Overlay` management, dispatch, generalized spring/eased motion clock (`Easing`, `Spring`), semantic tree export, ordered `Scene` assembly, and single `TextEngine` (`#[cfg(feature = "text")]`) with native physical-scale HiDPI glyph mask reuse (`set_scale`/`mask_stats`). |
-| `crates/lutara-render-cpu` (`src/{lib,accent,glass}.rs`) | Enabled by `cpu-headless` or `desktop-cpu` | `lutara-core` | `CpuSurface` (`render`, `render_scaled`) using `tiny-skia` (`Pixmap`, source-over fills, clips, physical-scale masks, rounded gradients/shadows), cropped reduced backdrop glass, non-refractive liquid/fluted fallback, bounded foreground blur, hoisted analytic accent/material rasterizer, auto-trim & 4x shrink hysteresis, and P6 PPM export. Zero GPU or UI dependencies. |
+| `crates/lutara-render-cpu` (`src/{lib,accent,glass}.rs`) | Enabled by `cpu-headless`, `desktop-cpu` or `visualization` | `lutara-core` | `CpuSurface` (`render`, `render_scaled`) using `tiny-skia` (`Pixmap`, source-over fills, clips, physical-scale masks, rounded gradients/shadows), cropped reduced backdrop glass, non-refractive liquid/fluted fallback, bounded foreground blur, hoisted analytic accent/material rasterizer, auto-trim & 4x shrink hysteresis, and P6 PPM export. Zero GPU or UI dependencies. |
 | `crates/lutara-render-gpu` (`src/{lib,accent,glass,offscreen}.rs`, `src/{vertex,quad,accent,glass}.wgsl`) | Linux `desktop-gpu` (`window` feature adds `winit`) | `lutara-core` | `SceneRenderer` (60 B instanced `wgpu` quad pipeline, packed mask/image upload prefix reuse, 1:1 physical HiDPI masks, lazy ordered backdrop/fluted/foreground-blur passes sharing one `16 MiB` pool, lazy analytic accent/material pipeline), `Renderer` surface wrapper under `window`, `#[doc(hidden)] pub mod offscreen` readback harness (so root `lutara` carries zero direct `wgpu` dev-dependency), and non-Linux `compile_error!` guard. |
 | `crates/lutara-platform` (`src/{lib,platform,soft,clipboard,accessibility}.rs`) | Linux `desktop-gpu`, `desktop-cpu`, `native-clipboard`, `accessibility` | Optional `lutara-core`, `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu` | Unified `Desktop<A, P, R: Presenter>` `winit` event loop (`platform.rs`), HiDPI-aware `SoftPresenter` (`soft.rs` via `softbuffer`), lazy X11 `LazyClipboard` (`clipboard.rs` via `arboard =3.7.0`), opt-in `LinuxAccessibility` (`accessibility.rs` via `accesskit` + `accesskit_unix`), and non-Linux `compile_error!` guards. Zero dependencies with `--no-default-features`. |
 | `lutara` root facade (`src/lib.rs`, `src/accents.rs`, `src/phase4c1.rs`, `src/gpu/offscreen.rs`, `examples/`) | Always on (`0` direct external crates) | `lutara-core`, `lutara-ui`, optional backends/platform | Public typed API re-exports matching the single developer facade, Cargo feature propagation, non-Linux compile guards, runnable examples (including `customize`, `glass`, `radiance`), and cross-crate CPU/Vulkan offscreen qualification tests. |
@@ -128,3 +128,65 @@ Phase 4E-A generalizes visual customization beyond `Card` while preserving zero-
 Static layers need no clock. Visible continuous electricity, finite tracks and unsettled springs use the existing frame deadline. Elapsed time advances by supplied motion deltas. Removal drops the pose. A fully clipped card loses eligibility and can restart on remount. Reduced motion holds electricity still, parks pointer light and springs and finishes finite effects. Leaving reduced mode restarts enabled tracks. The host sleeps when no eligible work remains. This is conservative geometric visibility, without a full occlusion solver.
 
 Electric displacement uses about one interval per two logical pixels, rounded up to 16 and limited to 32–512 intervals. Four periodic knot scales share the endpoint at the seam. Arc ends taper to zero. One field owns up to 513 floats (2052 bytes). This limits a 64-layer scene to 131328 sample bytes plus owner records. The renderer packs 72 extra bytes per layer plus those samples, at most 135936 bytes within the existing 4 MiB combined storage cap. Oversize combined uploads report an error. Static samples live with the scene and survive compatible motion refreshes. Full scene rebuilds prepare them again. Motion writes changed control words and changed sample spans. Repeated identical patches write nothing. Scale or geometry changes repack at the new viewport. Removed scene data drops with its owner. Reusable GPU buffers can retain high-water capacity until teardown. Suspension releases the accent pipeline. The backdrop and glyph limits are unchanged.
+
+## Visualization and embedded viewports
+
+The six crates keep their ownership boundaries. The facade's optional
+`visual` module composes UI coordinates and text with the CPU crate's
+`canvas` path preparation. Both renderers consume the same clipped, antialiased
+coverage in painter order. There is no dependency from the GPU crate to
+the CPU crate. This reuses tiny-skia even for a Vulkan chart. Ordinary
+rectangles, gradients, materials and images still use `Scene` directly.
+
+- Compose `Affine` in call order. Map world coordinates to logical positions
+  before rasterization. Use the current physical scale in `Canvas::new`.
+  Clip rectangles, strokes and dashes use view units. Scoped transforms affect
+  path geometry. Text and decoded images remain axis-aligned scene layers.
+  Reprepare a `PreparedPath` after geometry, stroke, clip, transform or scale
+  changes. Changing paint color alone can reuse coverage. Hit tests use the
+  prepared mask, or invert the transform for application spatial queries.
+- Limit a path to 8192 verbs and a canvas to 3 MiB of aligned mask payload
+  including masks already in the scene. This is inside the existing 4 MiB
+  renderer limit. A full-size diagonal can still cost a full bounding box.
+  Check `DrawError`, subdivide or simplify before drawing again. Don't retain
+  an unbounded history of prepared masks. `ImageSlot` holds one fitted revision
+  up to 512² RGBA8. Advance the asset revision on source changes.
+- `plot::Samples` expects nondecreasing finite X. Search both visible endpoints
+  then scan that interval, retaining first, low, high and last in source order
+  per column (up to 2048 columns). For wide zoom ranges the scan can still
+  touch the entire series. Provide application-level summaries for costly
+  sources. Scatter accepts at most 8192 preselected points. Heatmaps visit
+  at most 16384 visible cells. `Stream` caps storage at 1048576 pairs per
+  channel, drops old samples and coalesces changes through `take_dirty`.
+  Pause stops acceptance. Applications supply clocks and data.
+- `visual::Pointer` owns a gesture until release or cancellation. The application
+  validates IDs, scroll, clipping and document changes. `Ui::drawing` associates
+  at most 512 selectable visible subjects with a live card. Pass a current
+  document revision to `Ui::select_drawing` for both pointer and agent proposals.
+  This extra view is demand-driven and separate from the AccessKit export.
+- `workspace::Dock` holds stable panel IDs and split constraints, without panel
+  contents. Mount active content with ordinary builders. Validate `regions`
+  after restore and preview `dock_at` before applying moves. `DockDrag` validates the start revision and previews dividers without cloning the tree. A snapshot can
+  contain up to 127 groups and splits, depth 12, and 256 panel IDs.
+  `run_cpu_windows` multiplexes up to 16 predefined descriptors through one
+  native event loop. Closed windows keep the descriptor and UI for reopening,
+  releasing presentation state. GPU device sharing across windows remains open.
+
+### Optional surface rendering
+
+`viewport-3d` adds a single optional placement to the ordered scene. Its opaque
+background also serves as CPU fallback. The Vulkan renderer draws indexed
+triangles with depth into a viewport-sized target, then replaces the
+background quad at its paint slot with a clipped texture read. Later controls
+remain above the viewport. Use an opaque color, a finite camera, and positive
+uniform model scale. `Viewport::pick` takes normalized top-left coordinates
+and width/height, scans triangles only on request and returns the nearest index.
+
+The independent 40 MiB logical allowance covers RGBA8 plus Depth32Float
+(2048² physical pixels maximum, 32 MiB), two buffers up to 2 MiB each,
+a 96-byte uniform and one packing vector up to 1.75 MiB. No multisampling
+or readback target is required for picking. The CPU mesh holds at most 65536
+vertices and 393216 indices by capacity. Keep its Arc stable for camera changes.
+Target replacement drops the old views first. Removal on scene rebuild,
+suspension and teardown release the renderer owner. Driver-internal staging,
+in-flight GPU work, host allocation overhead and physical residency are separate.

@@ -176,6 +176,8 @@ pub enum Paint {
 /// Commands are composited in insertion order. Glass filters prior pixels before tinting.
 #[derive(Default)]
 pub struct Scene {
+    #[cfg(feature = "viewport-3d")]
+    pub(crate) viewport: Option<Box<crate::viewport::Placement>>,
     pub(crate) accents: u8,
     pub(crate) motion: Vec<(usize, usize, Option<u8>)>,
     image_bytes: usize,

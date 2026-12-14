@@ -1,4 +1,6 @@
 //! Application view replacement, scoped identity and redraw invalidation.
+mod drawing;
+pub use drawing::{Drawing, DrawingItem, DrawingTarget, Subject};
 mod accents;
 #[cfg(feature = "text")]
 mod choice_paint;

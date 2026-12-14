@@ -2,9 +2,11 @@
 #![forbid(unsafe_code)]
 
 mod core;
+pub mod plot;
 #[cfg(feature = "text")]
 mod text;
 pub(crate) mod ui;
+pub mod workspace;
 
 pub use lutara_core::{
     BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Color,
@@ -17,16 +19,16 @@ pub use text::TextEngine;
 pub use ui::{
     Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
     CellCoord, CellRange, CellTone, Checkbox, CollectionItem, CollectionNavigation, CollectionStep,
-    Column, DataGrid, DataGridSource, Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES,
-    GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights,
-    GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
-    HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, Image, Input,
-    Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange, MenuItem,
-    NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar, RadioChange,
-    RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode,
-    SemanticTree, SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState,
-    SortDirection, Spinner, SplitPane, SplitState, Spring, Switch, Target, TextArea, TextChange,
-    TextInput, Ui, Width,
+    Column, DataGrid, DataGridSource, Drawing, DrawingItem, DrawingTarget, Easing, EditableText,
+    ElementId, GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES,
+    GridColumn, GridEvent, GridRowHeights, GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES,
+    HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection, HexSemantic, HexSource,
+    HexStyle, HexView, Icon, IconKind, Image, Input, Justify, Key, KeyState, Label, LayoutGroup,
+    List, LoadingIndicator, MenuChange, MenuItem, NumericInput, Overlay, OverlayLayer,
+    PasswordInput, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState,
+    Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator,
+    SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState,
+    Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
 #[doc(hidden)]

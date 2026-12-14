@@ -43,6 +43,8 @@ readme = "README.md"
 
 [features]
 default = []
+viewport-3d = ["desktop-gpu", "lutara-render-gpu/viewport-3d", "lutara-core/viewport-3d"]
+visualization = ["dep:lutara-render-cpu", "lutara-render-cpu/canvas", "lutara-ui/text"]
 cpu-headless = ["lutara-ui/text", "dep:lutara-render-cpu"]
 desktop-gpu = ["lutara-ui/text", "dep:lutara-render-gpu", "dep:lutara-platform", "lutara-platform/desktop-gpu"]
 desktop-cpu = ["cpu-headless", "dep:lutara-platform", "lutara-platform/desktop-cpu"]
@@ -81,3 +83,23 @@ required-features = ["desktop-cpu"]
 [[example]]
 name = "cpu_window_gallery"
 required-features = ["desktop-cpu"]
+
+[[example]]
+name = "workspace_windows"
+required-features = ["desktop-cpu"]
+
+[[example]]
+name = "visualization"
+required-features = ["visualization", "cpu-headless"]
+
+[[example]]
+name = "viewport_3d"
+required-features = ["viewport-3d"]
+
+[[example]]
+name = "node_graph"
+required-features = ["visualization", "desktop-cpu"]
+
+[[example]]
+name = "docking"
+required-features = ["visualization", "desktop-cpu"]

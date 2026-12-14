@@ -8,6 +8,7 @@ description = "Vulkan GPU quad and optical glass renderer for Lutara"
 
 [features]
 default = []
+viewport-3d = ["lutara-core/viewport-3d"]
 window = ["dep:winit"]
 
 [dependencies]

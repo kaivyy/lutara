@@ -87,7 +87,7 @@
   - [x] Verify six crates, eleven feature graphs, twelve checks, 97 logic tests, 123 CPU tests plus three example tests, 114 shared and GPU tests plus six offscreen suites per adapter, 35 frames per renderer and Xvfb quiet windows.
   - [ ] Review [technical, efficiency, visual and DX outcomes](docs/foundation-summary.md#phase-4c2-qualification), resolve outstanding checks and record explicit user visual acceptance.
 
-- [ ] Phase 4E · Advanced data visualization, rich assets & optional embedded 3D (approved sequence before postponed Phase 4D: `4E-A -> 4E-B -> 4E-C -> 4D`)
+- [ ] Phase 4E · Advanced data visualization, rich assets & optional embedded 3D (approved sequence before postponed Phase 4D: `4E-A -> 4E-B + 4E-C -> 4D`)
   - [ ] Phase 4E-A · Advanced Data Grid, Hex Editor, Universal Customization & Premium UI ([Phase 4E-A qualification](docs/foundation-summary.md#phase-4e-a-qualification))
     - [x] Establish local checkpoint `c105fb2`, targeted 5-framework read-only audit, and zero-new-dependency architecture (`327` `Cargo.lock` pins unchanged).
     - [x] Implement reusable `SurfaceStyle`, multi-surface accents (`Button`, `NavigationItem`, `TextInput`, `Card`, `DataGrid`, `HexView`), and automatic `TextEngine::append_ui_sync` budget sync.
@@ -95,8 +95,14 @@
     - [x] Expose `GridSemantic`, `HexSemantic`, `Ui::perform` actions, `AccessKitBridge` mapping, horizontal `Input::WheelX`, and beginner examples (`examples/data_grid.rs`, `examples/hex_editor.rs`).
     - [x] Qualify `11` feature graphs, `12` crate checks (`0` warnings), `101` logic (`+16` examples), `131` CPU, `121 + 7` Intel UHD 630 & Lavapipe offscreen suites, `8` native `1280x800` captures (`<= 2` RGB GPU parity), `8` platform tests (incl. live Xvfb clipboard), `60.06 s` `0/0/0` quiet runs, stripped binary deltas (`+116–118 KiB`), and `6/6` `SHA256SUMS` manifests (`research/reports/phase-4e-a-qualification.md`).
     - [ ] Record explicit user visual acceptance for Phase 4C.2 and Phase 4E-A renders.
-  - [ ] Phase 4E-B · *(Requires separate authorization)* Custom 2D `Canvas`, interactive charts, waveforms, calibration heatmaps, and pan/zoom.
-  - [ ] Phase 4E-C · *(Requires separate authorization)* Docking, multi-window coordination, separately gated PNG/JPEG/WebP & SVG evaluation, and strictly opt-in `viewport-3d`.
+  - [ ] Phase 4E-B · *(combined, partial)* Custom 2D `Canvas`, interactive charts, waveforms, calibration heatmaps, and pan/zoom.
+    - [x] Verify transformed paths and handle proposals, visible sample search, extrema, paused FIFO, time conversion, port validation and revision-scoped drawing selection.
+    - [ ] Complete integrated range/tooltip and linked gestures, native capture, keyboard and assistive actions, cross-DPI stress, sustained streaming cadence and visual review.
+  - [ ] Phase 4E-C · *(combined, partial)* Docking, multi-window coordination, separately gated PNG/JPEG/WebP & SVG evaluation, and strictly opt-in `viewport-3d`.
+    - [x] Verify dock proposals, bounded tree and command filtering, CPU window reopen, RGBA fitting, optional Vulkan mesh/depth, camera updates, ray picking and clipped 2D composition.
+    - [ ] Finish active panel focus and cross-window docking, multi-window GPU sharing, inspector integration, semantic actions, asset dependency gates, 3D stress and visual acceptance.
+    - [x] Exercise live Xvfb splitter resizing, panel moves in both directions, tab activation and per-window release. Verify distinct Grid and Hex quiet observations.
+    - [ ] Review [4E-B and 4E-C images and performance limits](docs/foundation-summary.md#phase-4e-b-and-phase-4e-c-qualification). User visual acceptance remains pending.
 - [ ] Phase 4D · *(Postponed until after Phase 4E; requires separate approval)* Deliver `examples/`-isolated Component Gallery, FX Gallery, and interactive FX & Motion Parameter Lab with real components, custom theme demos, CPU/GPU comparison, compiled Rust snippets, deterministic captures, and opt-in non-redrawing resource telemetry.
 - [ ] Preserve the Phase 3I component and app showcases and deliver Phase 4 FX and visualization galleries, Phase 4–5 Lutara Lab, and Phase 7 showreel at their respective gates. [Showcase roadmap](ROADMAP.md#demos-and-showcases)
 - [ ] Build a minimal prototype and validate platform, rendering, text, accessibility, and testing behavior.

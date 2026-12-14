@@ -145,20 +145,26 @@ if any(
     sys.exit("production lock has drifted from the approved pins")
 if "dispatch" in selected_names:
     sys.exit("macOS dispatch dependency is outside approved Linux profiles")
-if "desktop-gpu" not in features:
+gpu = bool({"desktop-gpu", "viewport-3d"} & set(features))
+cpu = bool({"cpu-headless", "desktop-cpu", "visualization"} & set(features))
+if "viewport-3d" in features and "wgpu" not in selected_names:
+    sys.exit("missing Vulkan backend for viewport-3d")
+if "visualization" in features and "tiny-skia" not in selected_names:
+    sys.exit("missing canvas rasterizer")
+if not gpu:
     if "lutara-render-gpu" in internal_selected or (
         selected_names & {"wgpu", "wgpu-core", "wgpu-hal", "naga", "ash"}
     ):
         sys.exit(f"GPU dependencies leaked into non-GPU profile: {profile}")
-if not ({"cpu-headless", "desktop-cpu"} & set(features)):
+if not cpu:
     if "lutara-render-cpu" in internal_selected or "tiny-skia" in selected_names:
         sys.exit(f"CPU raster dependencies leaked into non-CPU profile: {profile}")
-if not ({"desktop-gpu", "desktop-cpu", "native-clipboard", "accessibility"} & set(features)):
+if not gpu and not ({"desktop-cpu", "native-clipboard", "accessibility"} & set(features)):
     if "lutara-platform" in internal_selected:
         sys.exit(f"Platform crate leaked into non-platform profile: {profile}")
-if not ({"desktop-gpu", "desktop-cpu"} & set(features)) and "winit" in selected_names:
+if not gpu and "desktop-cpu" not in features and "winit" in selected_names:
     sys.exit(f"Winit leaked into headless profile: {profile}")
-if not ({"cpu-headless", "desktop-gpu", "desktop-cpu"} & set(features)) and "cosmic-text" in selected_names:
+if not (gpu or cpu) and "cosmic-text" in selected_names:
     sys.exit(f"Text shaping crate leaked into text-free profile: {profile}")
 if "accessibility" not in features and (
     selected_names & {"accesskit", "accesskit_unix", "zbus", "async-io"}

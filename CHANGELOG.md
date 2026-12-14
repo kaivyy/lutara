@@ -7,6 +7,8 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ### Added
 
+- **Phase 4E-B + 4E-C (partial)**. Added optional `visualization` paths, scientific plots, gesture and selection primitives, timelines, node connections and revision-checked image fitting. Added application-owned split and tab snapshots, inspector controls, Linux CPU multi-window support and an opt-in `viewport-3d` Vulkan surface with depth and picking. No new external packages. See [examples](docs/getting-started.md#drawing-and-professional-workspaces).
+
 - **Phase 4E-A advanced data grid, hex editor, and universal surface customization:**
   - Added reusable `SurfaceStyle` (`29 B`) and extended `.surface()`, `.accent()`, and `.spring()` with cold `Option<Box<Accents>>` (zero heap cost when unused) across `Button` (`Tab`, `NavigationItem`, `Collapsible`, `Link`, `DismissButton`), `TextInput` (`TextArea`, `NumericInput`, `PasswordInput`), `Card`, `DataGrid`, and `HexView`, plus `TextEngine::append_ui_sync(&mut self, scene: &mut Scene, ui: &mut Ui)` to automatically reconcile `Scene` accent budgets without manual `ui.set_accent_budget(...)` calls.
   - Added pull-based two-axis virtualized `DataGrid` (`DataGridSource`, `SimpleGridSource`, `CellContent`, `GridColumn`, `CellAlign`, `CellTone`, `SortDirection`, `CellCoord`, `CellRange`, `GridRowHeights` O(1) uniform / O(log K) sparse variable heights, `GridStyle`, `GridEvent`, `GridSemantic`), 4-quadrant frozen rows/columns with strict clipping and hit-testing, bounded disjoint selection (`<= 16` ranges), column resize drag, sort/filter proposals, single-session inline cell editing with stale `row_id`/`revision` cancellation and `ime_cursor_area()` placement, horizontal `Input::WheelX`, and bounded TSV clipboard export (`<= 4,096` cells / `<= 256 KiB`), demonstrated in [examples/data_grid.rs](examples/data_grid.rs).
@@ -65,6 +67,8 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 ## [0.1.0-dev.1] - 2026-12-13 (GitHub Foundation Checkpoint)
 
 ### Added
+
+- **Phase 4E-B + 4E-C (partial)**. Added optional `visualization` paths, scientific plots, gesture and selection primitives, timelines, node connections and revision-checked image fitting. Added application-owned split and tab snapshots, inspector controls, Linux CPU multi-window support and an opt-in `viewport-3d` Vulkan surface with depth and picking. No new external packages. See [examples](docs/getting-started.md#drawing-and-professional-workspaces).
 
 - **Single-crate `#![forbid(unsafe_code)]` core:**
   - Typed Rust builders (`Column`, `Row`, `Button`, `Label`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Card`, `Badge`, `Separator`, `Avatar`, `Icon`, `Image`, `ProgressBar`, `Skeleton`, `LoadingIndicator`, `TextInput`, `TextArea`, `NumericInput`, `PasswordInput`, `List`, `Table`, `ScrollArea`, `SplitPane`, `Overlay`, `Sidebar`, `Toolbar`, `MenuBar`, `Breadcrumb`, `StatusBar`, `Collapsible`, `Accordion`, `Toast`, `Spinner`).

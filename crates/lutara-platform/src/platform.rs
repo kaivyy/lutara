@@ -165,6 +165,7 @@ fn run_desktop<R: Presenter>(
         ui,
         activate,
         resize: &mut resize,
+        pointer: None,
         bounds: None,
         paint,
         trace,
@@ -183,6 +184,7 @@ fn run_desktop<R: Presenter>(
 
 struct Desktop<'a, A, P, R> {
     resize: &'a mut dyn FnMut(Rect, &mut Ui),
+    pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
     bounds: Option<Rect>,
     title: &'a str,
     size: [u32; 2],
@@ -328,6 +330,26 @@ where
     }
 
     fn dispatch(&mut self, input: Input<'_>) {
+        if matches!(
+            input,
+            Input::PointerDown { .. }
+                | Input::PointerMove { .. }
+                | Input::PointerUp { .. }
+                | Input::PointerLeave
+                | Input::Wheel { .. }
+                | Input::WheelX { .. }
+                | Input::Cancel
+        ) && let Some(handler) = self.pointer.as_mut()
+        {
+            handler(
+                if __platform::handles_escape(&self.ui) {
+                    Input::Cancel
+                } else {
+                    input
+                },
+                &mut self.ui,
+            )
+        }
         if let Some(id) = self.ui.dispatch(input) {
             (self.activate)(id, &mut self.ui);
             if self.trace {
@@ -472,7 +494,7 @@ where
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        self.ui.dispatch(Input::Cancel);
+        self.dispatch(Input::Cancel);
         self.live = None;
     }
 
@@ -814,3 +836,7 @@ mod tests {
         assert!(!primary_shortcut(ModifiersState::SUPER));
     }
 }
+
+#[cfg(feature = "desktop-cpu")]
+#[path = "windows.rs"]
+pub mod windows;

@@ -1,5 +1,14 @@
 //! The Lutara UI and ordered 2D scene foundation.
 #![forbid(unsafe_code)]
+#[cfg(feature = "viewport-3d")]
+pub use lutara_core::viewport;
+pub use lutara_core::{Filter, ImageFit};
+#[cfg(feature = "visualization")]
+pub use lutara_render_cpu::canvas::*;
+pub use lutara_ui::plot;
+pub use lutara_ui::workspace;
+#[cfg(feature = "visualization")]
+pub mod visual;
 
 // Allow qualification tests to import the same shared fixtures as examples.
 #[cfg(test)]
@@ -21,20 +30,22 @@ pub use lutara_core::{
 pub use lutara_ui::{
     Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
     CellCoord, CellRange, CellTone, Checkbox, CollectionItem, CollectionNavigation, CollectionStep,
-    Column, DataGrid, DataGridSource, Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES,
-    GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights,
-    GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
-    HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, Image, Input,
-    Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange, MenuItem,
-    NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar, RadioChange,
-    RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode,
-    SemanticTree, SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState,
-    SortDirection, Spinner, SplitPane, SplitState, Spring, Switch, Target, TextArea, TextChange,
-    TextInput, Ui, Width,
+    Column, DataGrid, DataGridSource, Drawing, DrawingItem, DrawingTarget, Easing, EditableText,
+    ElementId, GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES,
+    GridColumn, GridEvent, GridRowHeights, GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES,
+    HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection, HexSemantic, HexSource,
+    HexStyle, HexView, Icon, IconKind, Image, Input, Justify, Key, KeyState, Label, LayoutGroup,
+    List, LoadingIndicator, MenuChange, MenuItem, NumericInput, Overlay, OverlayLayer,
+    PasswordInput, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState,
+    Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator,
+    SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState,
+    Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
-pub use lutara_platform::{run_cpu_window, run_responsive_cpu_window};
+pub use lutara_platform::{
+    CpuWindow, WindowRequest, run_cpu_window, run_cpu_windows, run_responsive_cpu_window,
+};
 #[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
 pub use lutara_platform::{run_responsive_window, run_window};
 // Forwarding clipboard/a11y flags activates `lutara-platform` for desktop consumers even when built alone.
@@ -49,6 +60,7 @@ use lutara_platform as _;
 #[cfg(feature = "cpu-headless")]
 pub use lutara_render_cpu::CpuSurface;
 #[cfg(any(
+    feature = "visualization",
     feature = "cpu-headless",
     all(
         any(feature = "desktop-gpu", feature = "desktop-cpu"),
@@ -241,3 +253,10 @@ mod phase4c1;
 
 #[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
 mod phase4ea;
+
+#[cfg(all(
+    test,
+    feature = "visualization",
+    any(feature = "cpu-headless", feature = "viewport-3d")
+))]
+mod phase4ebc;

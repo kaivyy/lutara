@@ -32,6 +32,8 @@ use winit::window::Window;
 mod accent;
 #[cfg(target_os = "linux")]
 mod glass;
+#[cfg(feature = "viewport-3d")]
+mod viewport;
 #[cfg(target_os = "linux")]
 const QUAD_BYTES: usize = 60;
 #[cfg(target_os = "linux")]
@@ -55,6 +57,8 @@ pub struct Renderer {
 
 #[cfg(target_os = "linux")]
 struct SceneRenderer {
+    #[cfg(feature = "viewport-3d")]
+    port: Option<Box<viewport::Renderer>>,
     device: w::Device,
     queue: w::Queue,
     pipeline: w::RenderPipeline,
@@ -144,6 +148,10 @@ impl Renderer {
     }
 
     pub fn surface_suspended(&mut self) {
+        #[cfg(feature = "viewport-3d")]
+        {
+            self.scene.port = None;
+        }
         self.scene.fx = None;
         self.scene.accents = None;
         self.scene.uploaded_viewport = None;
@@ -261,6 +269,8 @@ impl SceneRenderer {
             queue,
             pipeline,
             format: target,
+            #[cfg(feature = "viewport-3d")]
+            port: None,
             fx: None,
             accents: None,
             quads: None,
@@ -397,6 +407,19 @@ impl SceneRenderer {
                 uploaded = self.batch.quads.len() + self.batch.masks.len() - skip;
                 uploaded_images = self.batch.image_bytes.saturating_sub(skip);
             }
+            #[cfg(feature = "viewport-3d")]
+            if let (Some((_, size)), Some(p)) = (self.batch.port, scene.placement()) {
+                let port = self.port.get_or_insert_with(|| {
+                    Box::new(viewport::Renderer::new(&self.device, self.format))
+                });
+                let before = port.stats;
+                port.prepare(&self.device, &self.queue, encoder, &p.view, size);
+                uploaded += (port.stats.mesh_upload - before.mesh_upload
+                    + port.stats.uniform_upload
+                    - before.uniform_upload) as usize;
+            } else {
+                self.port = None;
+            }
             self.uploaded_viewport = Some(viewport);
         }
         let supported = texture.usage().contains(w::TextureUsages::COPY_SRC)
@@ -407,6 +430,10 @@ impl SceneRenderer {
             fx.trim();
         }
         if self.trace {
+            #[cfg(feature = "viewport-3d")]
+            let extra = usize::from(self.port.is_some()) * 2;
+            #[cfg(not(feature = "viewport-3d"))]
+            let extra = 0;
             if self.batch.plan.fallback() > 0 || (!active && self.batch.plan.active()) {
                 eprintln!(
                     "backdrop tint fallback budget={} unsupported_target={}",
@@ -425,8 +452,9 @@ impl SceneRenderer {
                 self.quads.as_ref().map_or(0, w::Buffer::size)
                     + self.masks.as_ref().map_or(0, w::Buffer::size),
                 (if active || self.fx.is_some() { 4 } else { 1 })
-                    + usize::from(self.accents.is_some()),
-                if active { 2 } else { 0 },
+                    + usize::from(self.accents.is_some())
+                    + extra,
+                (if active { 2 } else { 0 }) + extra,
                 u64::from(width) * u64::from(height) * 4,
                 self.batch.image_bytes,
             );
@@ -464,6 +492,26 @@ impl SceneRenderer {
                     } else {
                         (&self.pipeline, self.mask_binding.as_ref().unwrap())
                     };
+                    #[cfg(feature = "viewport-3d")]
+                    if let Some((index, _)) =
+                        self.batch.port.filter(|(i, _)| start <= *i && *i < end)
+                    {
+                        if start < index {
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(0, binding, &[]);
+                            pass.draw(0..6, start..index);
+                            draws += 1;
+                        }
+                        self.port.as_ref().unwrap().composite(&mut pass, index);
+                        draws += 1;
+                        if index + 1 < end {
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(0, binding, &[]);
+                            pass.draw(0..6, index + 1..end);
+                            draws += 1;
+                        }
+                        return;
+                    }
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, binding, &[]);
                     pass.draw(0..6, start..end);
@@ -702,6 +750,8 @@ fn upload(
 #[cfg(target_os = "linux")]
 #[derive(Default)]
 struct Batch {
+    #[cfg(feature = "viewport-3d")]
+    port: Option<(u32, [u32; 2])>,
     plan: glass::Plan,
     quads: Vec<u8>,
     masks: Vec<u8>,
@@ -718,6 +768,10 @@ impl Batch {
     ) -> Result<usize, String> {
         self.quads.clear();
         self.plan.reset();
+        #[cfg(feature = "viewport-3d")]
+        {
+            self.port = None;
+        }
         self.accents.clear();
         // Keep RGBA at the front of the storage buffer. A text-only change
         // can then upload just the suffix. Failed packs invalidate reuse.
@@ -728,7 +782,9 @@ impl Batch {
         self.masks.resize(scene.image_bytes() + 4, 0);
         let physical = |value: i32| (value as f32 * scale).round();
         let mut active_layer: Option<(usize, [f32; 2], [f32; 2])> = None;
-        for cmd in scene_paint(scene) {
+        for (slot, cmd) in scene_paint(scene).iter().enumerate() {
+            #[cfg(not(feature = "viewport-3d"))]
+            let _ = slot;
             let (ox, oy, target_w, target_h) = match active_layer {
                 Some((_, [lx, ly], [lw, lh])) => (lx, ly, lw, lh),
                 None => (0.0, 0.0, width as f32, height as f32),
@@ -940,6 +996,26 @@ impl Batch {
                     let mask = [offset as u32, (br - bl) as u32, (bb - bt) as u32];
                     (screen, *color, uv, mask, [0.0; 3])
                 }
+            };
+            #[cfg(feature = "viewport-3d")]
+            let uv = if let Some(p) = scene.placement().filter(|p| p.index == slot) {
+                let [l, t, r, b] = p.bounds.edges().map(physical);
+                let size = [(r - l) as u32, (b - t) as u32];
+                if size.iter().any(|n| *n > 2048) {
+                    return Err("viewport exceeds 2048 physical pixels per side".into());
+                }
+                if !size.contains(&0) {
+                    self.port = Some(((self.quads.len() / QUAD_BYTES) as u32, size));
+                    let Paint::Solid(visible, _) = cmd else {
+                        return Err("invalid viewport slot".into());
+                    };
+                    let [x, y, u, v] = visible.edges().map(physical);
+                    [x - l, y - t, u - l, v - t]
+                } else {
+                    uv
+                }
+            } else {
+                uv
             };
             if self.quads.len() + QUAD_BYTES > MAX_UPLOAD {
                 return Err("scene exceeds 4 MiB quad upload budget".into());

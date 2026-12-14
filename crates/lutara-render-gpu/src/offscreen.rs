@@ -283,3 +283,10 @@ pub fn report_process_usage(cpu_ticks: u64) -> Result<(), Box<dyn std::error::Er
     }
     Ok(())
 }
+
+#[cfg(feature = "viewport-3d")]
+impl OffscreenRenderer {
+    pub fn viewport_stats(&self) -> Option<super::viewport::Stats> {
+        self.0.port.as_ref().map(|p| p.stats)
+    }
+}

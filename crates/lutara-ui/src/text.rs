@@ -354,7 +354,7 @@ impl TextEngine {
         })
     }
 
-    pub(crate) fn append_text(
+    pub fn append_text(
         &mut self,
         scene: &mut Scene,
         text: &str,

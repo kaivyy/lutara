@@ -7,6 +7,8 @@ Lutara compiles cleanly on `rustc 1.100.1` (`edition = "2024"`) with strict Carg
 | Feature flag | Default | Target guard | Direct dependencies enabled | Notes |
 | --- | --- | --- | --- | --- |
 | *(none)* | Default | Any | `taffy =0.15.1` (`std,flexbox`), `unicode-segmentation =1.14.0` | Logic, layout, dispatch, editing, virtualization, and semantics only. |
+| `visualization` | Off | Any | Existing text and tiny-skia via CPU canvas | Shared path preparation. Add `cpu-headless` for public CPU pixel output. |
+| `viewport-3d` | Off | Linux only | Existing `desktop-gpu`, optional core and GPU modules | Embedded Vulkan mesh, no CPU 3D dependency. |
 | `cpu-headless` | Off | Any | `+ cosmic-text =0.19.0`, `tiny-skia =0.12.0` | Headless pixel buffer rendering (`CpuSurface`). Zero GPU/window crates. |
 | `desktop-cpu` | Off | Linux only | `+ cpu-headless`, `winit =0.30.13`, `softbuffer =0.4.8` | Native Linux window using shared `CpuSurface`. Zero GPU/Vulkan crates. |
 | `desktop-gpu` | Off | Linux only | `+ cosmic-text =0.19.0`, `winit =0.30.13`, `wgpu =31.0.1` (`vulkan`) | Native Linux window using ordered instanced Vulkan pipeline via `lutara-render-gpu`. |
@@ -29,7 +31,11 @@ Measured offline via `cargo tree -p lutara --locked --offline --target x86_64-un
 | `desktop-cpu,native-clipboard` | `108` | `4` | No | Yes | No |
 | `desktop-gpu,native-clipboard` | `141` | `4` | Yes | Yes | No |
 | `desktop-gpu,accessibility` | `203` | `4` | Yes | No | Yes |
-| All Linux features combined | `211` | `5` | Yes | Yes | Yes |
+| `visualization` | `47` | `3` | No | No | No |
+| `viewport-3d` | `140` | `4` | Yes | No | No |
+| `visualization,viewport-3d` | `144` | `5` | Yes | No | No |
+| All seven Linux features combined | `211` | `5` | Yes | Yes | Yes |
+| Original five Linux features combined | `211` | `5` | Yes | Yes | Yes |
 
 ## Platform Support Matrix
 

@@ -8,3 +8,4 @@ description = "Backend-independent core types, geometry, styling tokens, and 2D 
 
 [features]
 default = []
+viewport-3d = []

@@ -1,5 +1,7 @@
 //! Backend-independent shared geometry, styling, surface effects, images, and ordered 2D scene.
 #![forbid(unsafe_code)]
+#[cfg(feature = "viewport-3d")]
+pub mod viewport;
 
 mod accent;
 pub use accent::{Accent, Electric, Glow, Light, Material, Mesh, Ripple};
@@ -9,7 +11,7 @@ mod scene;
 mod style;
 
 pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, MultiGradient, Ramp};
-pub use image::RgbaImage;
+pub use image::{Filter, ImageFit, RgbaImage};
 pub use scene::{Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, Rect, Scene};
 pub use style::{
     BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, LabelTone, Palette, Spacing,

@@ -160,3 +160,28 @@ For a different brand, customize the parent palette before overriding
 individual controls. Give text on glass a contrasting tint and inspect
 the brightest expected backdrop. Use a plain panel where the backdrop
 is unknown. See [composition and limits](architecture.md#defaults-and-limits).
+
+## Drawing and professional workspaces
+
+Run these examples from the checkout. The first writes a binary PPM file.
+The others need a Linux desktop. The last requires an approved Vulkan device.
+
+```sh
+cargo run --locked --offline -j 1 --features visualization,cpu-headless --example visualization > chart.ppm
+cargo run --locked --offline -j 1 --features visualization,desktop-cpu --example node_graph
+cargo run --locked --offline -j 1 --features desktop-cpu --example workspace_windows
+cargo run --locked --offline -j 1 --features visualization,desktop-cpu --example docking
+cargo run --locked --offline -j 1 --features viewport-3d --example viewport_3d
+```
+
+Start with [two traces, a heatmap and a timeline](../examples/visualization.rs).
+Build a `Chart` from a plot rectangle and two axes. Call
+`plot.trace(&mut pen, &stream, Trace::line(color))` once per visible channel.
+Use `Chart::inspect` on original samples to format a tooltip. For editor work,
+[drag a node or connect ports](../examples/node_graph.rs), or open the
+[second CPU window](../examples/workspace_windows.rs). In [docking](../examples/docking.rs), drag a panel label across the divider to move
+the selected channel. Drag the divider itself to preview a resize. Supply a
+unique tab scope for each group. On a row, call `.width()` **after** adding the
+child whose width you want to set. The [3D example](../examples/viewport_3d.rs)
+changes camera yaw without regenerating geometry. Surface colors, labels and
+data ranges belong to the application. See [limits and invalidation](architecture.md#visualization-and-embedded-viewports).

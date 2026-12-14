@@ -8,6 +8,7 @@ description = "Software tiny-skia and backdrop glass renderer for Lutara"
 
 [features]
 default = []
+canvas = []
 
 [dependencies]
 lutara-core.workspace = true

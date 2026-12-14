@@ -1,4 +1,6 @@
 #![forbid(unsafe_code)]
+#[cfg(feature = "canvas")]
+pub mod canvas;
 
 mod accent;
 mod glass;
