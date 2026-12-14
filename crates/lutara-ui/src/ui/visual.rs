@@ -1,6 +1,8 @@
 //! Non-interactive content. Geometry and inspection use the same values as paint.
+use std::sync::Arc;
+
 use super::{Column, Label, Role};
-use crate::{BadgeVariant, CardStyle, LabelTone};
+use crate::{BadgeVariant, CardStyle, IconProvider, IconStyle, LabelTone, VectorIcon};
 
 #[cfg_attr(not(feature = "text"), allow(dead_code, reason = "paint only"))]
 pub(super) enum Fill {
@@ -187,7 +189,7 @@ pub(super) enum Visual {
     Loading,
     Image(crate::RgbaImage),
     Avatar(Option<crate::RgbaImage>),
-    Icon(IconKind),
+    Icon(IconSource),
     Card {
         accents: Option<Box<super::accents::Accents>>,
         fill: Option<Fill>,
@@ -231,7 +233,10 @@ impl Visual {
                 (w as i32, h as i32)
             }
             Self::Avatar(_) => (available, line.max(Avatar::SIZE)),
-            Self::Icon(_) => (available, line.max(18)),
+            Self::Icon(source) => {
+                let side = source.preferred_size(18);
+                (available, line.max(side))
+            }
             Self::Card { .. } | Self::Region(_) => unreachable!("uses group bounds"),
             Self::Badge { width, .. } => (available.min(i32::from(*width)), line + 4),
             Self::Separator => (available, 1),
@@ -326,18 +331,144 @@ pub enum IconKind {
     Spark,
 }
 
+/// Universal icon source supporting built-in geometric symbols, application-owned
+/// vector paths (including external icon providers), or caller RGBA bitmaps.
+#[derive(Clone, Debug)]
+pub enum IconSource {
+    Builtin(IconKind),
+    Vector(Arc<VectorIcon>, IconStyle),
+    Image(crate::RgbaImage),
+}
+
+impl IconSource {
+    pub fn vector(icon: impl Into<Arc<VectorIcon>>) -> Self {
+        Self::Vector(icon.into(), IconStyle::default())
+    }
+
+    pub fn from_provider(provider: &dyn IconProvider, name: &str) -> Option<Self> {
+        provider.resolve(name).map(Self::vector)
+    }
+
+    pub fn with_style(self, style: IconStyle) -> Self {
+        match self {
+            Self::Vector(icon, _) => Self::Vector(icon, style),
+            other => other,
+        }
+    }
+
+    pub(super) fn preferred_size(&self, default: i32) -> i32 {
+        match self {
+            Self::Builtin(_) => default,
+            Self::Vector(_, style) => {
+                if style.size > 0 {
+                    i32::from(style.size)
+                } else {
+                    default
+                }
+            }
+            Self::Image(img) => {
+                let (w, h) = img.dimensions();
+                (w.max(h) as i32).max(1)
+            }
+        }
+    }
+}
+
+impl From<IconKind> for IconSource {
+    fn from(kind: IconKind) -> Self {
+        Self::Builtin(kind)
+    }
+}
+
+impl From<VectorIcon> for IconSource {
+    fn from(icon: VectorIcon) -> Self {
+        Self::vector(icon)
+    }
+}
+
+impl From<Arc<VectorIcon>> for IconSource {
+    fn from(icon: Arc<VectorIcon>) -> Self {
+        Self::vector(icon)
+    }
+}
+
 /// A small symbol with an optional visible caption. An empty caption is decorative.
 pub struct Icon {
     pub(super) label: Label,
-    pub(super) kind: IconKind,
+    pub(super) source: IconSource,
 }
 
 impl Icon {
     pub fn new(key: &'static str, caption: impl Into<String>, kind: IconKind) -> Self {
         Self {
             label: Label::themed(key, caption),
-            kind,
+            source: IconSource::Builtin(kind),
         }
+    }
+
+    /// Construct an icon from an application-owned [`VectorIcon`].
+    pub fn vector(
+        key: &'static str,
+        caption: impl Into<String>,
+        icon: impl Into<Arc<VectorIcon>>,
+    ) -> Self {
+        Self {
+            label: Label::themed(key, caption),
+            source: IconSource::vector(icon),
+        }
+    }
+
+    /// Resolve an icon by name from any application-owned [`IconProvider`].
+    pub fn from_provider(
+        key: &'static str,
+        caption: impl Into<String>,
+        provider: &dyn IconProvider,
+        name: &str,
+    ) -> Option<Self> {
+        let icon = provider.resolve(name)?;
+        Some(Self::vector(key, caption, icon))
+    }
+
+    /// Construct an icon from a caller-provided RGBA bitmap.
+    pub fn image(key: &'static str, caption: impl Into<String>, image: crate::RgbaImage) -> Self {
+        Self {
+            label: Label::themed(key, caption),
+            source: IconSource::Image(image),
+        }
+    }
+
+    /// Apply per-instance size, color, stroke-width, rotation, or scale overrides.
+    pub fn style(mut self, style: IconStyle) -> Self {
+        self.source = self.source.with_style(style);
+        self
+    }
+
+    pub fn size(mut self, pixels: u16) -> Self {
+        if let IconSource::Vector(_, ref mut style) = self.source {
+            style.size = pixels;
+        }
+        self
+    }
+
+    pub fn color(mut self, color: crate::Color) -> Self {
+        if let IconSource::Vector(_, ref mut style) = self.source {
+            style.color = Some(color);
+        }
+        self
+    }
+
+    pub fn stroke_width(mut self, width: f32) -> Self {
+        if let IconSource::Vector(_, ref mut style) = self.source {
+            *style = style.stroke_width(width);
+        }
+        self
+    }
+
+    pub fn rotation(mut self, degrees: f32) -> Self {
+        if let IconSource::Vector(_, ref mut style) = self.source {
+            *style = style.rotation(degrees);
+        }
+        self
     }
 }
 

@@ -1,6 +1,8 @@
-use super::{Avatar, IconKind, layout::Node, visual::Visual};
+use super::{Avatar, IconKind, IconSource, layout::Node, visual::Visual};
 use crate::core::{RectExt, SceneExt, TextStyleExt};
-use crate::{Rect, Scene, TextEngine};
+use crate::{
+    FillRule, IconStyle, LineCap, Rect, Scene, TextEngine, VectorIcon, VectorOp, VectorPaint,
+};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::io;
 use std::sync::Arc;
@@ -75,10 +77,10 @@ impl TextEngine {
             }
             Visual::Image(image) => scene.image(bounds.left(), bounds.top(), clip, image)?,
             Visual::Avatar(_) | Visual::Icon(_) => {
-                let side = if matches!(visual, Visual::Avatar(_)) {
-                    Avatar::SIZE
-                } else {
-                    18
+                let side = match visual {
+                    Visual::Avatar(_) => Avatar::SIZE,
+                    Visual::Icon(src) => src.preferred_size(18),
+                    _ => unreachable!(),
                 };
                 let width = bounds.right().saturating_sub(bounds.left());
                 let height = bounds.bottom().saturating_sub(bounds.top());
@@ -112,7 +114,9 @@ impl TextEngine {
                             clip,
                         )?;
                     }
-                    Visual::Icon(kind) => self.paint_icon(scene, mark, clip, *kind, colors.muted),
+                    Visual::Icon(source) => {
+                        self.paint_icon_source(scene, mark, clip, source, colors.muted)?
+                    }
                     _ => unreachable!(),
                 }
                 if !node.leaf.text.is_empty() {
@@ -255,6 +259,526 @@ impl TextEngine {
         } else {
             scene.mask(Rect::new(ox, oy, side, side), clip, ink, coverage);
         }
+    }
+
+    /// Paint any [`IconSource`] (built-in, application [`VectorIcon`], or caller bitmap)
+    /// centered inside `mark`.
+    pub fn paint_icon_source(
+        &mut self,
+        scene: &mut Scene,
+        mark: Rect,
+        clip: Rect,
+        source: &IconSource,
+        fallback_ink: crate::Color,
+    ) -> io::Result<()> {
+        match source {
+            IconSource::Builtin(kind) => {
+                self.paint_icon(scene, mark, clip, *kind, fallback_ink);
+                Ok(())
+            }
+            IconSource::Vector(icon, style) => {
+                self.paint_vector_icon(scene, mark, clip, icon, *style, fallback_ink);
+                Ok(())
+            }
+            IconSource::Image(img) => {
+                if mark.intersect(clip).is_none() {
+                    return Ok(());
+                }
+                let mw = mark.right().saturating_sub(mark.left()).max(1);
+                let mh = mark.bottom().saturating_sub(mark.top()).max(1);
+                let (iw, ih) = img.dimensions();
+                let ox = mark.left().saturating_add((mw - iw as i32) / 2);
+                let oy = mark.top().saturating_add((mh - ih as i32) / 2);
+                scene.image(ox, oy, clip, img)
+            }
+        }
+    }
+
+    /// Paint an application-owned [`VectorIcon`] with crisp analytic anti-aliasing,
+    /// DPI scaling, optional stroke/fill/rotation/scale overrides, and bounded mask caching.
+    pub fn paint_vector_icon(
+        &mut self,
+        scene: &mut Scene,
+        mark: Rect,
+        clip: Rect,
+        icon: &VectorIcon,
+        style: IconStyle,
+        fallback_ink: crate::Color,
+    ) {
+        if mark.intersect(clip).is_none() || icon.ops().is_empty() {
+            return;
+        }
+        let mw = mark.right().saturating_sub(mark.left()).max(1);
+        let mh = mark.bottom().saturating_sub(mark.top()).max(1);
+        let logical = if style.size > 0 {
+            i32::from(style.size)
+        } else {
+            mw.min(mh).max(1)
+        };
+        let scale = self.scale();
+        let px = ((logical as f32 * scale).round() as u16).clamp(1, 128);
+        let stroke_q = style
+            .stroke_width
+            .map_or(u16::MAX, |w| (w.clamp(0.25, 12.0) * 100.0).round() as u16);
+        let rot_q = (style.rotation_deg.rem_euclid(360.0) * 10.0).round() as u16;
+        let scale_q = (style.scale.clamp(0.25, 2.0) * 100.0).round() as u16;
+        let key = (icon.content_hash(), px, stroke_q, rot_q, scale_q);
+        let coverage = if let Some(cached) = self.vector_icons.get(&key) {
+            Arc::clone(cached)
+        } else {
+            let mask: Arc<[u8]> = rasterize_vector_icon(icon, style, usize::from(px)).into();
+            let bytes = mask.len();
+            if bytes <= crate::text::VECTOR_ICON_MAX_BYTES {
+                if self.vector_icons.len() >= crate::text::VECTOR_ICON_CACHE_CAP
+                    || self.vector_icon_bytes + bytes > crate::text::VECTOR_ICON_MAX_BYTES
+                {
+                    self.vector_icons.clear();
+                    self.vector_icon_bytes = 0;
+                }
+                self.vector_icons.insert(key, Arc::clone(&mask));
+                self.vector_icon_bytes += bytes;
+            }
+            mask
+        };
+        let ink = style.color.unwrap_or(fallback_ink);
+        let ox = mark.left().saturating_add((mw - logical) / 2);
+        let oy = mark.top().saturating_add((mh - logical) / 2);
+        let side = i32::from(px);
+        if (scale - 1.0).abs() > f32::EPSILON {
+            let left = (ox as f32 * scale).round() as i32;
+            let top = (oy as f32 * scale).round() as i32;
+            scene.scaled_mask(Rect::new(left, top, side, side), clip, scale, ink, coverage);
+        } else {
+            scene.mask(Rect::new(ox, oy, side, side), clip, ink, coverage);
+        }
+    }
+}
+
+struct Subpath {
+    pts: Vec<(f32, f32)>,
+    closed: bool,
+}
+
+enum AnalyticPrim {
+    Circle {
+        cx: f32,
+        cy: f32,
+        r: f32,
+    },
+    RRect {
+        cx: f32,
+        cy: f32,
+        hx: f32,
+        hy: f32,
+        r: f32,
+    },
+}
+
+fn rasterize_vector_icon(icon: &VectorIcon, style: IconStyle, side: usize) -> Vec<u8> {
+    let [vx, vy, vw, vh] = icon.view_box_rect();
+    let v_max = vw.max(vh).max(1e-3);
+    let cx = vx + vw * 0.5;
+    let cy = vy + vh * 0.5;
+    let (subpaths, prims) = flatten_vector_ops(icon.ops());
+
+    let paint = match (icon.paint_mode(), style.stroke_width) {
+        (VectorPaint::Stroke { cap, .. }, Some(w)) => VectorPaint::Stroke { width: w, cap },
+        (VectorPaint::FillAndStroke { rule, cap, .. }, Some(w)) => VectorPaint::FillAndStroke {
+            rule,
+            width: w,
+            cap,
+        },
+        (p, _) => p,
+    };
+
+    let (sin_r, cos_r) = (-style.rotation_deg.to_radians()).sin_cos();
+    let inv_scale = 1.0 / style.scale.clamp(0.25, 2.0);
+    let to_px = side as f32 / (v_max * inv_scale);
+    let step = v_max / side as f32;
+
+    let mut out = vec![0_u8; side * side];
+    for row in 0..side {
+        let dy_raw = ((row as f32 + 0.5) * step - v_max * 0.5) * inv_scale;
+        for col in 0..side {
+            let dx_raw = ((col as f32 + 0.5) * step - v_max * 0.5) * inv_scale;
+            let p = (
+                cx + dx_raw * cos_r - dy_raw * sin_r,
+                cy + dx_raw * sin_r + dy_raw * cos_r,
+            );
+            let d = eval_vector_sdf(p, &subpaths, &prims, paint);
+            let cov = (0.5 - d * to_px).clamp(0.0, 1.0);
+            out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+        }
+    }
+    out
+}
+
+fn eval_vector_sdf(
+    p: (f32, f32),
+    subpaths: &[Subpath],
+    prims: &[AnalyticPrim],
+    paint: VectorPaint,
+) -> f32 {
+    let stroke_sdf = |half_w: f32, cap: LineCap| -> f32 {
+        let mut d = f32::INFINITY;
+        for sp in subpaths {
+            if sp.pts.len() == 1 {
+                d = d.min((p.0 - sp.pts[0].0).hypot(p.1 - sp.pts[0].1) - half_w);
+                continue;
+            }
+            let seg_count = if sp.closed {
+                sp.pts.len()
+            } else {
+                sp.pts.len().saturating_sub(1)
+            };
+            for i in 0..seg_count {
+                let a = sp.pts[i];
+                let b = sp.pts[(i + 1) % sp.pts.len()];
+                let is_open_start = !sp.closed && i == 0;
+                let is_open_end = !sp.closed && i + 1 == seg_count;
+                let seg_d = match cap {
+                    LineCap::Round => sd_seg(p, a, b) - half_w,
+                    LineCap::Butt if is_open_start || is_open_end => {
+                        sd_capsule_butt(p, a, b, half_w, is_open_start, is_open_end)
+                    }
+                    LineCap::Square if is_open_start || is_open_end => {
+                        sd_capsule_square(p, a, b, half_w, is_open_start, is_open_end)
+                    }
+                    _ => sd_seg(p, a, b) - half_w,
+                };
+                d = d.min(seg_d);
+            }
+        }
+        for prim in prims {
+            let pd = match *prim {
+                AnalyticPrim::Circle { cx, cy, r } => sd_ring(p, (cx, cy), r, half_w),
+                AnalyticPrim::RRect { cx, cy, hx, hy, r } => {
+                    sd_rbox(p, (cx, cy), (hx, hy), r).abs() - half_w
+                }
+            };
+            d = d.min(pd);
+        }
+        d
+    };
+
+    let fill_sdf = |rule: FillRule| -> f32 {
+        let mut min_dist = f32::INFINITY;
+        let mut winding: i32 = 0;
+        let mut even_odd = false;
+        for sp in subpaths {
+            if sp.pts.len() < 3 {
+                continue;
+            }
+            for i in 0..sp.pts.len() {
+                let a = sp.pts[i];
+                let b = sp.pts[(i + 1) % sp.pts.len()];
+                min_dist = min_dist.min(sd_seg(p, a, b));
+                let cond_a = a.1 <= p.1;
+                let cond_b = b.1 <= p.1;
+                if cond_a != cond_b {
+                    let cross = (b.0 - a.0) * (p.1 - a.1) - (p.0 - a.0) * (b.1 - a.1);
+                    if cond_a && cross > 0.0 {
+                        winding += 1;
+                    } else if !cond_a && cross < 0.0 {
+                        winding -= 1;
+                    }
+                    let ix = a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1);
+                    if p.0 < ix {
+                        even_odd = !even_odd;
+                    }
+                }
+            }
+        }
+        let inside_path = match rule {
+            FillRule::NonZero => winding != 0,
+            FillRule::EvenOdd => even_odd,
+        };
+        let mut d = if min_dist.is_finite() {
+            if inside_path { -min_dist } else { min_dist }
+        } else {
+            f32::INFINITY
+        };
+        for prim in prims {
+            let pd = match *prim {
+                AnalyticPrim::Circle { cx, cy, r } => sd_circle(p, (cx, cy), r),
+                AnalyticPrim::RRect { cx, cy, hx, hy, r } => sd_rbox(p, (cx, cy), (hx, hy), r),
+            };
+            d = match rule {
+                FillRule::NonZero => d.min(pd),
+                FillRule::EvenOdd => {
+                    if d < 0.0 && pd < 0.0 {
+                        (-d).min(-pd)
+                    } else {
+                        d.min(pd)
+                    }
+                }
+            };
+        }
+        d
+    };
+
+    match paint {
+        VectorPaint::Stroke { width, cap } => stroke_sdf(width * 0.5, cap),
+        VectorPaint::Fill(rule) => fill_sdf(rule),
+        VectorPaint::FillAndStroke { rule, width, cap } => {
+            fill_sdf(rule).min(stroke_sdf(width * 0.5, cap))
+        }
+    }
+}
+
+fn sd_capsule_butt(
+    p: (f32, f32),
+    a: (f32, f32),
+    b: (f32, f32),
+    half_w: f32,
+    clip_a: bool,
+    clip_b: bool,
+) -> f32 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let len = dx.hypot(dy);
+    if len <= 1e-5 {
+        return (p.0 - a.0).hypot(p.1 - a.1) - half_w;
+    }
+    let ux = dx / len;
+    let uy = dy / len;
+    let rx = p.0 - a.0;
+    let ry = p.1 - a.1;
+    let along = rx * ux + ry * uy;
+    let perp = (rx * -uy + ry * ux).abs();
+    let d_round = sd_seg(p, a, b) - half_w;
+    let mut d = d_round;
+    if clip_a && along < 0.0 {
+        d = (-along).hypot((perp - half_w).max(0.0));
+    }
+    if clip_b && along > len {
+        d = (along - len).hypot((perp - half_w).max(0.0));
+    }
+    d
+}
+
+fn sd_capsule_square(
+    p: (f32, f32),
+    a: (f32, f32),
+    b: (f32, f32),
+    half_w: f32,
+    ext_a: bool,
+    ext_b: bool,
+) -> f32 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let len = dx.hypot(dy);
+    if len <= 1e-5 {
+        return (p.0 - a.0).abs().max((p.1 - a.1).abs()) - half_w;
+    }
+    let ux = dx / len;
+    let uy = dy / len;
+    let na = if ext_a {
+        (a.0 - ux * half_w, a.1 - uy * half_w)
+    } else {
+        a
+    };
+    let nb = if ext_b {
+        (b.0 + ux * half_w, b.1 + uy * half_w)
+    } else {
+        b
+    };
+    sd_capsule_butt(p, na, nb, half_w, ext_a, ext_b)
+}
+
+fn flatten_vector_ops(ops: &[VectorOp]) -> (Vec<Subpath>, Vec<AnalyticPrim>) {
+    let mut subpaths: Vec<Subpath> = Vec::new();
+    let mut prims: Vec<AnalyticPrim> = Vec::new();
+    let mut cur = (0.0_f32, 0.0_f32);
+
+    let finish_subpath = |subpaths: &mut Vec<Subpath>, pts: &mut Vec<(f32, f32)>, closed: bool| {
+        if !pts.is_empty() {
+            subpaths.push(Subpath {
+                pts: std::mem::take(pts),
+                closed,
+            });
+        }
+    };
+    let mut pts: Vec<(f32, f32)> = Vec::new();
+
+    for &op in ops {
+        match op {
+            VectorOp::MoveTo([x, y]) => {
+                finish_subpath(&mut subpaths, &mut pts, false);
+                cur = (x, y);
+                pts.push(cur);
+            }
+            VectorOp::LineTo([x, y]) => {
+                if pts.is_empty() {
+                    pts.push(cur);
+                }
+                cur = (x, y);
+                pts.push(cur);
+            }
+            VectorOp::QuadTo { ctrl, to } => {
+                if pts.is_empty() {
+                    pts.push(cur);
+                }
+                let p0 = cur;
+                let p1 = (ctrl[0], ctrl[1]);
+                let p2 = (to[0], to[1]);
+                const N: usize = 10;
+                for i in 1..=N {
+                    let t = i as f32 / N as f32;
+                    let mt = 1.0 - t;
+                    let x = mt * mt * p0.0 + 2.0 * mt * t * p1.0 + t * t * p2.0;
+                    let y = mt * mt * p0.1 + 2.0 * mt * t * p1.1 + t * t * p2.1;
+                    pts.push((x, y));
+                }
+                cur = p2;
+            }
+            VectorOp::CubicTo { c1, c2, to } => {
+                if pts.is_empty() {
+                    pts.push(cur);
+                }
+                let p0 = cur;
+                let p1 = (c1[0], c1[1]);
+                let p2 = (c2[0], c2[1]);
+                let p3 = (to[0], to[1]);
+                const N: usize = 14;
+                for i in 1..=N {
+                    let t = i as f32 / N as f32;
+                    let mt = 1.0 - t;
+                    let mt2 = mt * mt;
+                    let t2 = t * t;
+                    let x = mt2 * mt * p0.0
+                        + 3.0 * mt2 * t * p1.0
+                        + 3.0 * mt * t2 * p2.0
+                        + t2 * t * p3.0;
+                    let y = mt2 * mt * p0.1
+                        + 3.0 * mt2 * t * p1.1
+                        + 3.0 * mt * t2 * p2.1
+                        + t2 * t * p3.1;
+                    pts.push((x, y));
+                }
+                cur = p3;
+            }
+            VectorOp::ArcTo {
+                rx,
+                ry,
+                x_rot_deg,
+                large_arc,
+                sweep,
+                to,
+            } => {
+                if pts.is_empty() {
+                    pts.push(cur);
+                }
+                flatten_svg_arc(
+                    cur,
+                    (to[0], to[1]),
+                    rx,
+                    ry,
+                    x_rot_deg,
+                    large_arc,
+                    sweep,
+                    &mut pts,
+                );
+                cur = (to[0], to[1]);
+            }
+            VectorOp::Circle { cx, cy, r } => {
+                prims.push(AnalyticPrim::Circle { cx, cy, r });
+            }
+            VectorOp::RoundedRect { x, y, w, h, r } => {
+                let hx = w * 0.5;
+                let hy = h * 0.5;
+                prims.push(AnalyticPrim::RRect {
+                    cx: x + hx,
+                    cy: y + hy,
+                    hx,
+                    hy,
+                    r: r.min(hx).min(hy),
+                });
+            }
+            VectorOp::Close => {
+                if let Some(&first) = pts.first() {
+                    cur = first;
+                }
+                finish_subpath(&mut subpaths, &mut pts, true);
+            }
+        }
+    }
+    finish_subpath(&mut subpaths, &mut pts, false);
+    (subpaths, prims)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flatten_svg_arc(
+    from: (f32, f32),
+    to: (f32, f32),
+    mut rx: f32,
+    mut ry: f32,
+    x_rot_deg: f32,
+    large_arc: bool,
+    sweep: bool,
+    out: &mut Vec<(f32, f32)>,
+) {
+    if (from.0 - to.0).abs() < 1e-5 && (from.1 - to.1).abs() < 1e-5 {
+        return;
+    }
+    rx = rx.abs();
+    ry = ry.abs();
+    if rx < 1e-5 || ry < 1e-5 {
+        out.push(to);
+        return;
+    }
+    let phi = x_rot_deg.to_radians();
+    let (sin_p, cos_p) = phi.sin_cos();
+    let dx = (from.0 - to.0) * 0.5;
+    let dy = (from.1 - to.1) * 0.5;
+    let x1p = cos_p * dx + sin_p * dy;
+    let y1p = -sin_p * dx + cos_p * dy;
+
+    let lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    if lam > 1.0 {
+        let s = lam.sqrt();
+        rx *= s;
+        ry *= s;
+    }
+
+    let rx2 = rx * rx;
+    let ry2 = ry * ry;
+    let x1p2 = x1p * x1p;
+    let y1p2 = y1p * y1p;
+    let num = (rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2).max(0.0);
+    let den = (rx2 * y1p2 + ry2 * x1p2).max(1e-8);
+    let sign = if large_arc == sweep { -1.0 } else { 1.0 };
+    let coef = sign * (num / den).sqrt();
+    let cxp = coef * (rx * y1p / ry);
+    let cyp = coef * (-ry * x1p / rx);
+
+    let cx = cos_p * cxp - sin_p * cyp + (from.0 + to.0) * 0.5;
+    let cy = sin_p * cxp + cos_p * cyp + (from.1 + to.1) * 0.5;
+
+    let angle = |ux: f32, uy: f32, vx: f32, vy: f32| -> f32 {
+        let dot = ux * vx + uy * vy;
+        let det = ux * vy - uy * vx;
+        det.atan2(dot)
+    };
+    let ux = (x1p - cxp) / rx;
+    let uy = (y1p - cyp) / ry;
+    let vx = (-x1p - cxp) / rx;
+    let vy = (-y1p - cyp) / ry;
+    let theta1 = angle(1.0, 0.0, ux, uy);
+    let mut dtheta = angle(ux, uy, vx, vy);
+    if !sweep && dtheta > 0.0 {
+        dtheta -= TAU;
+    } else if sweep && dtheta < 0.0 {
+        dtheta += TAU;
+    }
+
+    let segs = ((dtheta.abs() / (PI / 8.0)).ceil() as usize).clamp(4, 24);
+    for i in 1..=segs {
+        let t = theta1 + dtheta * (i as f32 / segs as f32);
+        let (st, ct) = t.sin_cos();
+        let ex = rx * ct;
+        let ey = ry * st;
+        out.push((cx + cos_p * ex - sin_p * ey, cy + sin_p * ex + cos_p * ey));
     }
 }
 

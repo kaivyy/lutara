@@ -9,7 +9,7 @@ use super::{
 use crate::core::{RectExt, TextStyleExt};
 use crate::{Rect, Theme};
 
-use super::flow::{Align, Flow, Justify, Measure, Plan, Target, Width};
+use super::flow::{Align, Flow, GroupMode, Justify, LayoutSolver, Measure, Plan, Target, Width};
 enum Child {
     Leaf(Leaf),
     Group(Group, Axis),
@@ -19,10 +19,19 @@ enum Child {
 enum Axis {
     Vertical,
     Horizontal,
+    Stack,
+    Custom,
 }
 
 struct Group {
-    scroll: Option<(String, super::Role, super::ScrollState, i32, bool)>,
+    scroll: Option<(
+        String,
+        super::Role,
+        super::ScrollState,
+        i32,
+        bool,
+        crate::ScrollbarStyle,
+    )>,
     collection_row: Option<(usize, super::Role, Option<bool>)>,
     internal_viewport: Option<(i32, i32)>,
     is_header: bool,
@@ -31,6 +40,7 @@ struct Group {
     item: Option<u64>,
     flow: Flow,
     widths: Vec<(usize, Width)>,
+    custom_solver: Option<LayoutSolver>,
 
     scope: &'static str,
     padding: i32,
@@ -117,6 +127,7 @@ impl Group {
             item: None,
             flow: Flow::default(),
             widths: Vec::new(),
+            custom_solver: None,
             padding: 0,
             gap: None,
             theme: None,
@@ -134,13 +145,30 @@ impl Group {
     }
 }
 
-// Row and Column expose the same typed content builders.
-macro_rules! visual_children {
+// Row and Column expose internal region and collection-row markers.
+macro_rules! collection_helpers {
     ($group:tt) => {
         pub(super) fn region(mut self, role: super::Role, label: impl Into<String>) -> Self {
             self.$group.region = Some((role, label.into()));
             self
         }
+        pub(super) fn item_key(&self) -> Option<u64> {
+            self.$group.item
+        }
+        pub(super) fn mark_collection_row(
+            &mut self,
+            row: usize,
+            role: super::Role,
+            selected: Option<bool>,
+        ) {
+            self.$group.collection_row = Some((row, role, selected));
+        }
+    };
+}
+
+// Row, Column, Stack, and CustomLayout expose the same typed content builders.
+macro_rules! visual_children {
+    ($group:tt) => {
         pub fn overlay(mut self, trigger: super::Overlay) -> Self {
             self.$group
                 .children
@@ -160,7 +188,14 @@ macro_rules! visual_children {
                 viewport.internal_viewport = Some((gutter, area.shift));
                 let mut outer = Group::new(area.scope);
                 outer.spacing(0, 0);
-                outer.scroll = Some((area.label, area.role, area.state, 0, area.disabled));
+                outer.scroll = Some((
+                    area.label,
+                    area.role,
+                    area.state,
+                    0,
+                    area.disabled,
+                    area.scrollbar_style,
+                ));
                 outer
                     .children
                     .push(Child::Group(header.0, Axis::Horizontal));
@@ -176,7 +211,14 @@ macro_rules! visual_children {
                     area.content.group
                 };
                 group.flow.height = Some(area.state.viewport as u16);
-                group.scroll = Some((area.label, area.role, area.state, area.shift, area.disabled));
+                group.scroll = Some((
+                    area.label,
+                    area.role,
+                    area.state,
+                    area.shift,
+                    area.disabled,
+                    area.scrollbar_style,
+                ));
                 group
             };
             self.$group
@@ -213,17 +255,6 @@ macro_rules! visual_children {
         pub fn disabled(mut self, disabled: bool) -> Self {
             self.$group.disabled = disabled;
             self
-        }
-        pub(super) fn item_key(&self) -> Option<u64> {
-            self.$group.item
-        }
-        pub(super) fn mark_collection_row(
-            &mut self,
-            row: usize,
-            role: super::Role,
-            selected: Option<bool>,
-        ) {
-            self.$group.collection_row = Some((row, role, selected));
         }
         /// Size the immediately preceding child. One allocation policy per child.
         pub fn width(mut self, width: Width) -> Self {
@@ -284,7 +315,7 @@ macro_rules! visual_children {
         pub fn icon(mut self, icon: Icon) -> Self {
             self.$group.children.push(Child::Leaf(Leaf::Visual(
                 icon.label,
-                Visual::Icon(icon.kind),
+                Visual::Icon(icon.source),
             )));
             self
         }
@@ -352,6 +383,28 @@ macro_rules! visual_children {
             self.$group.children.push(Child::Leaf(Leaf::HexView(hex)));
             self
         }
+
+        /// Add a headless or custom-painted interactive [`super::Custom`] component.
+        pub fn custom(mut self, widget: super::Custom) -> Self {
+            self.$group.children.push(Child::Leaf(Leaf::Custom(widget)));
+            self
+        }
+
+        /// Add a layered Z-composition [`Stack`] container where children overlap in painter order.
+        pub fn stack(mut self, stack: Stack) -> Self {
+            self.$group
+                .children
+                .push(Child::Group(stack.0, Axis::Stack));
+            self
+        }
+
+        /// Add an arbitrary callback-driven [`CustomLayout`] container.
+        pub fn custom_layout(mut self, layout: CustomLayout) -> Self {
+            self.$group
+                .children
+                .push(Child::Group(layout.0, Axis::Custom));
+            self
+        }
     };
 }
 
@@ -413,6 +466,7 @@ impl Column {
         self
     }
 
+    collection_helpers!(group);
     visual_children!(group);
 
     pub fn label(mut self, label: Label) -> Self {
@@ -509,6 +563,7 @@ impl Row {
         self
     }
 
+    collection_helpers!(0);
     visual_children!(0);
 
     pub fn label(mut self, label: Label) -> Self {
@@ -565,6 +620,153 @@ impl Row {
     }
 }
 
+/// Overlay children along the Z axis in painter order within shared bounds.
+/// Topmost children win pointer hit-testing while retaining full keyboard and semantic support.
+pub struct Stack(Group);
+
+impl Stack {
+    pub fn new(scope: &'static str) -> Self {
+        Self(Group::new(scope))
+    }
+
+    pub fn spacing(mut self, padding: i32, gap: i32) -> Self {
+        self.0.spacing(padding, gap);
+        self
+    }
+
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.0.theme = Some(theme);
+        self
+    }
+
+    visual_children!(0);
+
+    pub fn label(mut self, label: Label) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Label(label)));
+        self
+    }
+
+    pub fn button(mut self, button: Button) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Button(button)));
+        self
+    }
+
+    pub fn checkbox(mut self, checkbox: Checkbox) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Checkbox(checkbox)));
+        self
+    }
+
+    pub fn text_input(mut self, field: TextInput) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::TextInput(field)));
+        self
+    }
+
+    pub fn radio_group(mut self, radio: RadioGroup) -> Self {
+        self.0
+            .children
+            .push(Child::Group(Group::radio(radio), Axis::Vertical));
+        self
+    }
+
+    pub fn switch(mut self, switch: Switch) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Switch(switch)));
+        self
+    }
+
+    pub fn slider(mut self, slider: Slider) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Slider(slider)));
+        self
+    }
+
+    pub fn column(mut self, column: Column) -> Self {
+        self.0
+            .children
+            .push(Child::Group(column.group, Axis::Vertical));
+        self
+    }
+
+    pub fn row(mut self, row: Row) -> Self {
+        self.0.children.push(Child::Group(row.0, Axis::Horizontal));
+        self
+    }
+}
+
+/// Arbitrary callback-driven layout container computing explicit child rects
+/// relative to its inner content area without forking Lutara's layout engine.
+pub struct CustomLayout(Group);
+
+impl CustomLayout {
+    pub fn new(
+        scope: &'static str,
+        solver: impl Fn(Rect, &[(i32, i32)]) -> Vec<Rect> + 'static,
+    ) -> Self {
+        let mut group = Group::new(scope);
+        group.custom_solver = Some(Box::new(solver));
+        Self(group)
+    }
+
+    pub fn spacing(mut self, padding: i32, gap: i32) -> Self {
+        self.0.spacing(padding, gap);
+        self
+    }
+
+    pub fn theme(mut self, theme: Theme) -> Self {
+        self.0.theme = Some(theme);
+        self
+    }
+
+    visual_children!(0);
+
+    pub fn label(mut self, label: Label) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Label(label)));
+        self
+    }
+
+    pub fn button(mut self, button: Button) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Button(button)));
+        self
+    }
+
+    pub fn checkbox(mut self, checkbox: Checkbox) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Checkbox(checkbox)));
+        self
+    }
+
+    pub fn text_input(mut self, field: TextInput) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::TextInput(field)));
+        self
+    }
+
+    pub fn radio_group(mut self, radio: RadioGroup) -> Self {
+        self.0
+            .children
+            .push(Child::Group(Group::radio(radio), Axis::Vertical));
+        self
+    }
+
+    pub fn switch(mut self, switch: Switch) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Switch(switch)));
+        self
+    }
+
+    pub fn slider(mut self, slider: Slider) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Slider(slider)));
+        self
+    }
+
+    pub fn column(mut self, column: Column) -> Self {
+        self.0
+            .children
+            .push(Child::Group(column.group, Axis::Vertical));
+        self
+    }
+
+    pub fn row(mut self, row: Row) -> Self {
+        self.0.children.push(Child::Group(row.0, Axis::Horizontal));
+        self
+    }
+}
+
 /// Geometry and ancestry for one group. A leaf belongs to the group with its
 /// element ID's scope. Bounds use logical pixels and exclusive right/bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -596,7 +798,7 @@ pub(super) struct Node {
 impl Node {
     pub(super) fn hit_area(&self) -> Option<Rect> {
         let mut area = self.visible?;
-        if let Appearance::Scroll(_, header_h) = self.leaf.appearance {
+        if let Appearance::Scroll(_, header_h, _) = self.leaf.appearance {
             area.set_left(area.left().max(self.bounds.right().saturating_sub(12)));
             area.set_top(area.top().max(self.bounds.top().saturating_add(header_h)));
             if area.left() >= area.right() || area.top() >= area.bottom() {
@@ -728,6 +930,7 @@ impl Layout {
                 gutter,
                 shift,
                 split,
+                ..
             } => {
                 let group = &mut self.groups[index];
                 group.geometry.layout_bounds = bounds;
@@ -776,7 +979,8 @@ impl Layout {
                     && let Target::Group { index: vp_idx, .. } =
                         plan.slots[slot.children.start + 1].target
                     && self.groups[vp_idx].internal
-                    && let Appearance::Scroll(_, header_h) = &mut self.nodes[owner].leaf.appearance
+                    && let Appearance::Scroll(_, header_h, _) =
+                        &mut self.nodes[owner].leaf.appearance
                 {
                     let vp_top = self.groups[vp_idx].geometry.layout_bounds.top();
                     *header_h = vp_top.saturating_sub(bounds.top()).max(0);
@@ -941,7 +1145,7 @@ impl Mount<'_> {
         if is_header {
             gutter = parent.table_gutter;
         }
-        if let Some((label, role, state, dy, disabled)) = group.scroll {
+        if let Some((label, role, state, dy, disabled, sb_style)) = group.scroll {
             let scrollable = state.extent > state.viewport;
             let has_header_layout = group.children.len() == 2
                 && matches!(
@@ -959,7 +1163,13 @@ impl Mount<'_> {
                 table_gutter = if scrollable { 12 } else { 0 };
             }
             self.layout.nodes.push(resolve(
-                Leaf::Scroll(Label::themed(scope, label), role, state, owner_disabled),
+                Leaf::Scroll(
+                    Label::themed(scope, label),
+                    role,
+                    state,
+                    owner_disabled,
+                    sb_style,
+                ),
                 None,
             ));
         }
@@ -1012,6 +1222,19 @@ impl Mount<'_> {
             );
             group.widths = vec![(0, Width::Fixed(position)), (1, Width::Fixed(12))];
         }
+        let mode = match axis {
+            Axis::Stack => GroupMode::Stack,
+            Axis::Custom => {
+                let solver = group
+                    .custom_solver
+                    .take()
+                    .expect("CustomLayout requires a layout solver");
+                let idx = self.plan.custom_solvers.len();
+                self.plan.custom_solvers.push(solver);
+                GroupMode::Custom(idx)
+            }
+            Axis::Vertical | Axis::Horizontal => GroupMode::Flex,
+        };
         let children = self.plan.reserve(group.children.len());
         self.plan.slots[slot].group(
             Target::Group {
@@ -1020,6 +1243,7 @@ impl Mount<'_> {
                 gutter,
                 shift,
                 split: group.split,
+                mode,
             },
             &group.flow,
             row,
@@ -1098,7 +1322,8 @@ impl Mount<'_> {
         if (is_header || is_table_row)
             && let Some(tg) = table_group
             && let Some(owner_idx) = self.layout.groups[tg].owner
-            && let Appearance::Scroll(state, _) = &mut self.layout.nodes[owner_idx].leaf.appearance
+            && let Appearance::Scroll(state, _, _) =
+                &mut self.layout.nodes[owner_idx].leaf.appearance
         {
             state.columns = state.columns.max(usize::from(col));
         }

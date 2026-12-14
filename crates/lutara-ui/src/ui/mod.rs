@@ -6,6 +6,10 @@ mod accents;
 mod choice_paint;
 mod choices;
 mod components;
+mod custom;
+pub use custom::Custom;
+#[cfg(feature = "text")]
+pub use custom::CustomPaint;
 mod flow;
 mod grid;
 #[cfg(feature = "text")]
@@ -52,14 +56,15 @@ mod visual;
 mod visual_paint;
 
 pub use visual::{
-    Avatar, Badge, Card, Icon, IconKind, Image, LoadingIndicator, ProgressBar, Separator, Skeleton,
+    Avatar, Badge, Card, Icon, IconKind, IconSource, Image, LoadingIndicator, ProgressBar,
+    Separator, Skeleton,
 };
 
 pub use crate::TextStyle;
 pub use choices::{RadioChange, RadioGroup, RadioOption, RadioState, Switch};
 pub use components::{Button, Checkbox, Label};
 pub use input::{Input, Key, KeyState, PenPhase};
-pub use layout::{Column, LayoutGroup, Row};
+pub use layout::{Column, CustomLayout, LayoutGroup, Row, Stack};
 pub use slider::{Slider, SliderState};
 pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
 
@@ -124,6 +129,7 @@ pub enum Role {
     Slider,
     DataGrid,
     HexView,
+    Custom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -324,6 +330,21 @@ impl ElementId {
             role: Role::HexView,
         }
     }
+
+    pub const fn custom(scope: &'static str, key: &'static str) -> Self {
+        Self::with_role(scope, key, Role::Custom)
+    }
+
+    pub const fn with_role(scope: &'static str, key: &'static str, role: Role) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role,
+        }
+    }
 }
 
 /// The current layout, interaction state and coalesced redraw signal.
@@ -352,6 +373,7 @@ pub struct Ui {
     hexes: hex::HexTracker,
     drawings: Vec<drawing::Drawing>,
     drawing_action: Option<(Target, Subject, bool)>,
+    window_action: Option<crate::WindowAction>,
 }
 
 impl Ui {
@@ -445,7 +467,7 @@ impl Ui {
                         .iter_mut()
                         .find(|n| n.leaf.id == node.leaf.id)
                     && old.bounds == node.bounds
-                    && old.leaf.text_style.size == style.size
+                    && old.leaf.text_style == style
                     && let components::Appearance::TextInput(prev) = &mut old.leaf.appearance
                     && prev.kind == field.kind
                     && prev.value == field.value
@@ -565,7 +587,8 @@ impl Ui {
         self.pointer = self.pointer.filter(|id| {
             live(*id)
                 && (!id.resizable() || scroll::compatible(&previous, &self.layout, *id))
-                && (id.role != Role::Slider || slider::compatible(&previous, &self.layout, *id))
+                && (!self.is_builtin_slider(*id)
+                    || slider::compatible(&previous, &self.layout, *id))
         });
         self.pressed_key = self.pressed_key.filter(|(_, id)| live(*id));
         if let Some(id) = self.focus.filter(|id| id.editing()) {
@@ -601,8 +624,17 @@ impl Ui {
             || self.pointer.is_some()
     }
 
+    pub(super) fn is_builtin_slider(&self, id: ElementId) -> bool {
+        id.role == Role::Slider
+            && self
+                .layout
+                .nodes
+                .iter()
+                .any(|n| n.leaf.id == id && n.leaf.slider().is_some())
+    }
+
     pub(crate) fn is_focused_slider(&self) -> bool {
-        self.focus.is_some_and(|id| id.role == Role::Slider)
+        self.focus.is_some_and(|id| self.is_builtin_slider(id))
     }
 
     /// Layout groups in parent-first order, including completely clipped groups.
@@ -645,6 +677,66 @@ impl Ui {
 
     pub fn take_redraw(&mut self) -> bool {
         std::mem::take(&mut self.pending)
+    }
+
+    /// Request a platform-neutral native window chrome action (minimize, maximize,
+    /// close, fullscreen, drag move, resize edge, or system menu).
+    pub fn request_window_action(&mut self, action: crate::WindowAction) {
+        self.window_action = Some(action);
+    }
+
+    /// Drain the pending native window chrome action requested by the application.
+    pub fn take_window_action(&mut self) -> Option<crate::WindowAction> {
+        self.window_action.take()
+    }
+
+    /// Resolve the current platform-neutral cursor icon from active hover/drag state.
+    pub fn cursor(&self) -> crate::CursorIcon {
+        use crate::CursorIcon;
+        if let Some(id) = self.pointer {
+            return match id.role {
+                Role::Slider => CursorIcon::Grabbing,
+                Role::Splitter => CursorIcon::EwResize,
+                Role::ScrollArea | Role::List | Role::Table => CursorIcon::Grabbing,
+                Role::TextInput | Role::TextArea | Role::PasswordInput | Role::NumericInput => {
+                    CursorIcon::Text
+                }
+                _ => self.layout.nodes.iter().find(|n| n.leaf.id == id).map_or(
+                    CursorIcon::Default,
+                    |n| match &n.leaf.appearance {
+                        components::Appearance::Custom(c) => c.cursor,
+                        _ => CursorIcon::Pointer,
+                    },
+                ),
+            };
+        }
+        if let Some(id) = self.hover {
+            if let Some(node) = self.layout.nodes.iter().find(|n| n.leaf.id == id) {
+                return match &node.leaf.appearance {
+                    components::Appearance::Custom(c) => c.cursor,
+                    components::Appearance::Split(_) => CursorIcon::EwResize,
+                    components::Appearance::Slider { .. } => CursorIcon::Grab,
+                    components::Appearance::TextInput(_) => CursorIcon::Text,
+                    components::Appearance::DataGrid(_) | components::Appearance::HexView(_) => {
+                        CursorIcon::Default
+                    }
+                    _ => CursorIcon::Pointer,
+                };
+            }
+        }
+        if let Some((x, y)) = self.cursor {
+            let first = self.blocking_overlay().map_or(0, |open| open.first);
+            if let Some(node) = self.layout.nodes[first..]
+                .iter()
+                .rev()
+                .filter(|node| !node.leaf.passive_display())
+                .find(|node| node.hit_area().is_some_and(|b| b.contains(x, y)))
+                && node.leaf.disabled
+            {
+                return CursorIcon::NotAllowed;
+            }
+        }
+        CursorIcon::Default
     }
 }
 

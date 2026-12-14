@@ -270,6 +270,7 @@ pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<(
             bounds: None,
             title: w.title,
             size: w.size,
+            decorations: WindowDecorations::Native,
             ui: w.ui,
             activate: Box::new(move |id: ElementId, ui: &mut Ui| pending.set((w.activate)(id, ui)))
                 as Activate<'_>,
@@ -322,6 +323,7 @@ pub fn run_gpu_windows(windows: Vec<GpuWindow<'_>>, trace: bool) -> io::Result<(
             bounds: None,
             title: w.title,
             size: w.size,
+            decorations: WindowDecorations::Native,
             ui: w.ui,
             activate: Box::new(move |id: ElementId, ui: &mut Ui| pending.set((w.activate)(id, ui)))
                 as Activate<'_>,

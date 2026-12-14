@@ -4,8 +4,8 @@ use super::{
     components::Appearance,
     layout::{GroupNode, Layout},
 };
-use crate::Rect;
 use crate::core::RectExt;
+use crate::{Rect, ScrollbarStyle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollState {
@@ -52,15 +52,18 @@ impl ScrollState {
         next.clamp(0, self.max())
     }
 
-    pub(super) fn thumb(self, b: Rect) -> Rect {
+    pub(super) fn thumb_styled(self, b: Rect, style: ScrollbarStyle) -> Rect {
+        let min_h = i32::from(style.min_thumb.unwrap_or(14));
+        let w = i32::from(style.width.unwrap_or(6));
         let h = ((i64::from(self.viewport).pow(2) / i64::from(self.extent.max(1))) as i32)
-            .clamp(14.min(self.viewport), self.viewport);
+            .clamp(min_h.min(self.viewport), self.viewport);
         let y =
             i64::from(self.offset) * i64::from(self.viewport - h) / i64::from(self.max().max(1));
+        let right_inset = (12 - w).max(0) / 2 + w;
         Rect::new(
-            b.right().saturating_sub(9),
+            b.right().saturating_sub(right_inset),
             b.top().saturating_add(y as i32),
-            6,
+            w,
             h,
         )
     }
@@ -103,6 +106,7 @@ pub struct ScrollArea {
     pub(super) content: Column,
     pub(super) header: Option<Row>,
     pub(super) disabled: bool,
+    pub(super) scrollbar_style: ScrollbarStyle,
 }
 
 impl ScrollArea {
@@ -136,11 +140,18 @@ impl ScrollArea {
             content,
             header: None,
             disabled: false,
+            scrollbar_style: ScrollbarStyle::default(),
         }
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Customize scrollbar track, thumb, width, radius, or visibility.
+    pub fn scrollbar_style(mut self, style: ScrollbarStyle) -> Self {
+        self.scrollbar_style = style;
         self
     }
 }
@@ -188,6 +199,12 @@ impl List {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.area.disabled = disabled;
+        self
+    }
+
+    /// Customize scrollbar track, thumb, width, radius, or visibility.
+    pub fn scrollbar_style(mut self, style: ScrollbarStyle) -> Self {
+        self.area.scrollbar_style = style;
         self
     }
 
@@ -333,7 +350,7 @@ pub(super) fn compatible(old: &Layout, new: &Layout, id: ElementId) -> bool {
     let geometry = |l: &Layout| {
         let n = l.nodes.iter().find(|n| n.leaf.id == id)?;
         match n.leaf.appearance {
-            Appearance::Scroll(s, h) => Some((n.bounds, n.visible, s.viewport, s.extent, h)),
+            Appearance::Scroll(s, h, _) => Some((n.bounds, n.visible, s.viewport, s.extent, h)),
             Appearance::Split(s) => Some((
                 l.groups[n.group].geometry.layout_bounds,
                 l.groups[n.group].geometry.visible_bounds,
@@ -392,7 +409,7 @@ impl Ui {
         else {
             return false;
         };
-        let Appearance::Scroll(scroll, header_h) = node.leaf.appearance else {
+        let Appearance::Scroll(scroll, header_h, _) = node.leaf.appearance else {
             return false;
         };
         if !scroll.count.is_some_and(|c| row < c) {
@@ -430,7 +447,7 @@ impl Ui {
 
     pub(super) fn wheel(&mut self, x: i32, y: i32, delta: i32) -> Option<ElementId> {
         for n in self.layout.nodes.iter().rev() {
-            if let Appearance::Scroll(s, _) = n.leaf.appearance
+            if let Appearance::Scroll(s, _, _) = n.leaf.appearance
                 && !n.leaf.disabled
                 && n.visible.is_some_and(|b| b.contains(x, y))
             {
@@ -451,7 +468,7 @@ impl Ui {
             return None;
         }
         let (old, min, max, step, page) = match n.leaf.appearance {
-            Appearance::Scroll(s, _) => (s.offset, 0, s.max(), 24, s.viewport),
+            Appearance::Scroll(s, _, _) => (s.offset, 0, s.max(), 24, s.viewport),
             Appearance::Split(s) => (s.position, s.min, s.max, 8, 48),
             _ => return None,
         };
@@ -481,9 +498,9 @@ impl Ui {
         }
         self.resize.sample = sample;
         let (old, value) = match n.leaf.appearance {
-            Appearance::Scroll(s, header_h) => {
+            Appearance::Scroll(s, header_h, sb_style) => {
                 let vp = n.bounds.with_top(n.bounds.top().saturating_add(header_h));
-                let thumb = s.thumb(vp);
+                let thumb = s.thumb_styled(vp, sb_style);
                 let h = thumb.bottom().saturating_sub(thumb.top());
                 let travel = s.viewport - h;
                 if travel == 0 {
@@ -637,7 +654,7 @@ impl Ui {
         let scroll_node = self.layout.nodes.iter().find(|n| {
             n.leaf.id == pending.scroll_owner && !n.leaf.disabled && n.visible.is_some()
         })?;
-        let Appearance::Scroll(scroll_state, _) = scroll_node.leaf.appearance else {
+        let Appearance::Scroll(scroll_state, _, _) = scroll_node.leaf.appearance else {
             return None;
         };
         if pending.expected_offset != pending.old_offset
@@ -658,7 +675,8 @@ impl Ui {
                     && n.visible.is_some()
             })
             .map(|(i, n)| (n.group, i))?;
-        let Appearance::Scroll(col_scroll, _) = self.layout.nodes[owner_idx].leaf.appearance else {
+        let Appearance::Scroll(col_scroll, _, _) = self.layout.nodes[owner_idx].leaf.appearance
+        else {
             return None;
         };
         if col_scroll.count == Some(0) {
@@ -741,7 +759,7 @@ impl Ui {
             let g = &self.layout.groups[g_idx];
             if let Some(owner_idx) = g.owner {
                 let node = &self.layout.nodes[owner_idx];
-                if let Appearance::Scroll(s, header_h) = node.leaf.appearance
+                if let Appearance::Scroll(s, header_h, _) = node.leaf.appearance
                     && !node.leaf.disabled
                     && s.max() > 0
                 {
@@ -784,7 +802,7 @@ impl Ui {
             return None;
         }
         let owner_id = owner_node.leaf.id;
-        let Appearance::Scroll(scroll, header_h) = owner_node.leaf.appearance else {
+        let Appearance::Scroll(scroll, header_h, _) = owner_node.leaf.appearance else {
             return None;
         };
         let total = scroll.count?;

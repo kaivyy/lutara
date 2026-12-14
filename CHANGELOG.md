@@ -5,6 +5,19 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Fou
 
 ## [Unreleased]
 
+### Added
+
+- **Phase 4D.0 Unrestricted Customization (preparatory submilestone before Phase 4D; Linux technical, efficiency & no-fork extensibility qualified; visual direction accepted as development-preview baseline; physical desktop, non-Linux chrome & decoder gates open):**
+  - Added headless & custom-painted `Custom` / `CustomPaint` widget (`Role::Custom`, focus, keyboard/pointer dispatch, semantic `value`/`checked`/`selected`, `sensitive` redaction, per-widget `CursorIcon`) alongside `Stack` (Z-layered composition) and `CustomLayout` (`LayoutSolver` dropped immediately after layout with zero retained closures).
+  - Added pure-Rust zero-dependency `VectorIcon` (`VectorOp`, `FillRule`, `LineCap`, `VectorPaint`, deterministic 64-bit `content_hash`, SVG path-data parser `VectorIcon::from_svg_path` capped at `256` ops), `IconStyle`, `IconSource::{Builtin, Vector, Image}`, `trait IconProvider`, `IconRegistry`, and bounded SDF/winding rasterization (`64` entries / `128 KiB` cap).
+  - Extended `TextStyle` (`family`, `weight`, `italic`, `line_height_px`), `TextEngine::{load_font, default_family, loaded_families, vector_icon_stats, append_text_centered, append_text_right}`, per-state `ButtonStyle` (`hover_*`, `pressed_*`, `disabled_*`, `border_width`, `shadow`), `ScrollbarStyle` (`ScrollArea`/`List::scrollbar_style`), and independent `LiquidGlass`/`Optics` controls (`specular`, `edge_absorption`, `rim_width`, `LiquidGlass::thick()`).
+  - Added capability-based window chrome & cursor contracts: `CursorIcon` (14 variants), `ResizeEdge` (8 directions), `ControlsSide::{Left, Right}`, `WindowAction` (8 actions), `WindowChrome`, `WindowDecorations::{Native, Borderless, Custom(WindowChrome)}`, `ChromeCapabilities::for_target_os()`, `Ui::{cursor, request_window_action, take_window_action}`, `platform_chrome_capabilities()`, `run_window_with_chrome`, `run_cpu_window_with_chrome`, runnable [examples/custom_chrome.rs](examples/custom_chrome.rs), and public API-only no-fork integration suite [tests/unrestricted_customization.rs](tests/unrestricted_customization.rs).
+  - Qualified `10` independent `1280x800` visual identities across CPU headless, Intel UHD 630 Vulkan, and Lavapipe Vulkan (`10/10 <= 3` RGB Intel vs Lavapipe; `8/8` non-refractive CPU vs Intel `<= 3`; `0 B` repeat GPU uploads; `1` frame / `0` idle redraws on live Xvfb `custom_chrome`; `0` new external crates; `Cargo.lock` untouched; `0` warnings).
+
+### Fixed
+
+- Fixed pre-existing CPU rounded-corner `interior_skip` guard in `crates/lutara-render-cpu/src/lib.rs` (`(dx <= 0.0 || dy <= 0.0)`), closing corner parity divergence on `Material::gold().border(2.0)` from `164` down to `2` RGB levels with zero performance regression.
+
 ### Refined
 
 - Narrower optical edges and control highlights, quieter material presets, revised control spring and stock interaction contrast. Existing customization remains available.

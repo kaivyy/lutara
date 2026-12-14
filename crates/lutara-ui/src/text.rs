@@ -13,6 +13,8 @@ use crate::{Color, Rect, Scene, TextStyle};
 // may keep masks alive after eviction until it is replaced.
 pub(crate) const MASK_BYTES: usize = 256 * 1024;
 pub(crate) const MASK_ENTRIES: usize = 512;
+pub(crate) const VECTOR_ICON_CACHE_CAP: usize = 64;
+pub(crate) const VECTOR_ICON_MAX_BYTES: usize = 128 * 1024;
 
 #[derive(Clone)]
 struct Mask {
@@ -42,6 +44,8 @@ pub struct TextEngine {
     pub(crate) checkmark: Option<Arc<[u8]>>,
     pub(crate) chevron: Option<Arc<[u8]>>,
     pub(crate) icons: HashMap<(crate::IconKind, u16), Arc<[u8]>>,
+    pub(crate) vector_icons: HashMap<(u64, u16, u16, u16, u16), Arc<[u8]>>,
+    pub(crate) vector_icon_bytes: usize,
 }
 
 enum LineKind {
@@ -77,24 +81,76 @@ impl TextEngine {
         )
     }
 
+    /// Current custom vector-icon mask cache usage: `(entries, payload_bytes)`.
+    pub fn vector_icon_stats(&self) -> (usize, usize) {
+        (self.vector_icons.len(), self.vector_icon_bytes)
+    }
+
+    /// Default primary font family configured for this engine.
+    pub fn default_family(&self) -> &str {
+        &self.family
+    }
+
+    /// Load an additional caller-provided TrueType/OpenType font into this engine
+    /// at runtime (for example serif, monospace, display, or bold/italic faces)
+    /// without bundling extra fonts into Lutara. Returns the newly added family names.
+    pub fn load_font(&mut self, data: &[u8]) -> io::Result<Vec<String>> {
+        let db = self.fonts.db_mut();
+        let before = db.faces().count();
+        db.load_font_data(data.to_vec());
+        if db.faces().count() == before {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid font data",
+            ));
+        }
+        let mut added = Vec::new();
+        for face in db.faces().skip(before) {
+            for (name, _) in &face.families {
+                if !added.contains(name) {
+                    added.push(name.clone());
+                }
+            }
+        }
+        Ok(added)
+    }
+
+    /// List all font family names currently loaded in this engine.
+    pub fn loaded_families(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for face in self.fonts.db().faces() {
+            for (name, _) in &face.families {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        names
+    }
+
     pub(crate) fn mask_usage(&self) -> (usize, usize) {
         (self.masks.entries.len(), self.masks.bytes)
     }
     fn shape(&mut self, text: &str, style: TextStyle, width: Option<i32>) {
         let size = f32::from(style.size.max(1));
-        self.buffer.set_metrics(Metrics::new(size, size + 8.));
+        let line_h = style.line_height() as f32;
+        self.buffer.set_metrics(Metrics::new(size, line_h));
         self.buffer.set_wrap(if width.is_some() {
             cosmic_text::Wrap::WordOrGlyph
         } else {
             cosmic_text::Wrap::None
         });
         self.buffer.set_size(width.map(|n| n.max(1) as f32), None);
-        self.buffer.set_text(
-            text,
-            &Attrs::new().family(Family::Name(&self.family)),
-            Shaping::Advanced,
-            None,
-        );
+        let family = style.family.unwrap_or(&self.family);
+        let attrs = Attrs::new()
+            .family(Family::Name(family))
+            .weight(cosmic_text::Weight(style.weight))
+            .style(if style.italic {
+                cosmic_text::Style::Italic
+            } else {
+                cosmic_text::Style::Normal
+            });
+        self.buffer.set_text(text, &attrs, Shaping::Advanced, None);
         self.buffer.shape_until_scroll(&mut self.fonts, false);
     }
     pub(crate) fn positions(
@@ -341,6 +397,8 @@ impl TextEngine {
             checkmark: None,
             chevron: None,
             icons: HashMap::new(),
+            vector_icons: HashMap::new(),
+            vector_icon_bytes: 0,
             masks: Masks {
                 scaler: SwashCache::new(),
                 entries: HashMap::new(),
@@ -361,6 +419,30 @@ impl TextEngine {
     ) -> io::Result<()> {
         self.append_line(scene, text, style, content, clip, LineKind::Label)
             .map(|_| ())
+    }
+
+    /// Paint single-line text horizontally centered inside `content`.
+    pub fn append_text_centered(
+        &mut self,
+        scene: &mut Scene,
+        text: &str,
+        style: TextStyle,
+        content: Rect,
+        clip: Rect,
+    ) -> io::Result<()> {
+        self.append_centered(scene, text, style, content, clip)
+    }
+
+    /// Paint single-line text right-aligned inside `content`, returning its left edge.
+    pub fn append_text_right(
+        &mut self,
+        scene: &mut Scene,
+        text: &str,
+        style: TextStyle,
+        content: Rect,
+        clip: Rect,
+    ) -> io::Result<i32> {
+        self.append_readout(scene, text, style, content, clip)
     }
 
     pub(crate) fn append_centered(

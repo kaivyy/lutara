@@ -322,7 +322,10 @@ impl CpuSurface {
                             for x in al..ar {
                                 let u_px = x as f32 + 0.5 - cx_f;
                                 let dx = u_px.abs() - hx_r;
-                                if row_deep_inside && dx - r_px < -inner_skip_px {
+                                if row_deep_inside
+                                    && (dx <= 0.0 || dy <= 0.0)
+                                    && dx - r_px < -inner_skip_px
+                                {
                                     continue;
                                 }
                                 let dist_px = if dx > 0.0 && dy > 0.0 {

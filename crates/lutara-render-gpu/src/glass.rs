@@ -98,8 +98,18 @@ impl Plan {
         let [l, t, rgt, btm] = physical(b).edges().map(|x| x as f32);
         let hx = (rgt - l) * 0.5;
         let hy = (btm - t) * 0.5;
-        let (mode, p0, p1, p2, p3, p4, p5, margin) = match optics {
-            None => (0u32, 0.0f32, 0.0f32, 0u32, 1.0f32, 1.48f32, 0.0f32, 0.0f32),
+        let (mode, p0, p1, p2, p3, p4, p5, p6, margin) = match optics {
+            None => (
+                0u32,
+                0.0f32,
+                0.0f32,
+                0u32,
+                1.0f32,
+                1.48f32,
+                0.0f32,
+                u32::from_le_bytes([100, 100, 115, 0]),
+                0.0f32,
+            ),
             Some(BackdropOptics::Liquid(g)) => {
                 let disp = (g.displacement as f32 * scale).min(48.0);
                 let mag = g.magnification as f32 * 0.01;
@@ -118,6 +128,7 @@ impl Plan {
                     mag,
                     g.ior as f32 * 0.01,
                     g.rim_light as f32 * 0.01,
+                    u32::from_le_bytes([g.specular, g.edge_absorption, g.rim_width, 0]),
                     max_shift,
                 )
             }
@@ -132,6 +143,7 @@ impl Plan {
                     (f.angle_deg as f32).to_radians(),
                     f.highlight as f32 * 0.01,
                     f32::from(f.depth) * 0.01,
+                    u32::from_le_bytes([100, 100, 115, 0]),
                     shift_px * (1. + f32::from(f.dispersion) * 0.01),
                 )
             }
@@ -180,6 +192,7 @@ impl Plan {
             p3.to_bits(),
             p4.to_bits(),
             p5.to_bits(),
+            p6,
         ];
         if stream.len() + words.len() * 4 > MAX_UPLOAD {
             return Err("backdrop parameters exceed scene upload budget".into());
@@ -261,6 +274,7 @@ impl Plan {
             0u32,
             0u32,
             0u32,
+            u32::from_le_bytes([100, 100, 115, 0]),
         ];
         if stream.len() + words.len() * 4 > MAX_UPLOAD {
             return Err("foreground blur parameters exceed scene upload budget".into());

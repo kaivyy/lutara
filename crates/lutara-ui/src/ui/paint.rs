@@ -219,23 +219,39 @@ impl TextEngine {
                     }
                     node.bounds.inset(6)
                 }
-                Appearance::Scroll(scroll, header_h) => {
-                    if !node.leaf.disabled && scroll.extent > scroll.viewport {
+                Appearance::Scroll(scroll, header_h, sb_style) => {
+                    if !sb_style.hidden && !node.leaf.disabled && scroll.extent > scroll.viewport {
                         let colors = node.leaf.theme.colors;
                         let viewport = node
                             .bounds
                             .with_top(node.bounds.top().saturating_add(*header_h));
-                        let thumb = scroll.thumb(viewport);
-                        scene.rounded_rect(
-                            thumb,
-                            clip,
-                            3,
-                            if state.focused {
-                                colors.focus
-                            } else {
-                                colors.muted
-                            },
-                        );
+                        if let Some(track_color) = sb_style.track {
+                            let track_w = i32::from(sb_style.width.unwrap_or(6)).max(4);
+                            let track = Rect::new(
+                                viewport.right().saturating_sub(track_w + 3),
+                                viewport.top(),
+                                track_w + 2,
+                                viewport.bottom().saturating_sub(viewport.top()).max(1),
+                            );
+                            scene.rounded_rect(
+                                track,
+                                clip,
+                                sb_style.radius.unwrap_or(3),
+                                track_color,
+                            );
+                        }
+                        let thumb = scroll.thumb_styled(viewport, *sb_style);
+                        let thumb_color = if state.focused {
+                            sb_style.focused_thumb.unwrap_or(colors.focus)
+                        } else if state.hovered || state.pressed {
+                            sb_style
+                                .hover_thumb
+                                .or(sb_style.thumb)
+                                .unwrap_or(colors.muted)
+                        } else {
+                            sb_style.thumb.unwrap_or(colors.muted)
+                        };
+                        scene.rounded_rect(thumb, clip, sb_style.radius.unwrap_or(3), thumb_color);
                     }
                     continue;
                 }
@@ -299,6 +315,82 @@ impl TextEngine {
                 }
                 Appearance::HexView(hex) => {
                     self.paint_hex_view(scene, node, index, clip, hex, state, ui)?;
+                    continue;
+                }
+                Appearance::Custom(custom) => {
+                    if let Some(painter) = &custom.painter {
+                        let mut ctx = super::CustomPaint {
+                            scene,
+                            text: self,
+                            bounds: node.bounds,
+                            clip,
+                            theme: node.leaf.theme,
+                            state,
+                            disabled: node.leaf.disabled,
+                            selected: custom.selected,
+                            checked: custom.checked,
+                            label: &node.leaf.text,
+                            value: if custom.sensitive {
+                                None
+                            } else {
+                                custom.value.as_deref()
+                            },
+                            surface: custom.surface,
+                        };
+                        painter(&mut ctx)?;
+                    } else if custom.surface.fill.is_some() || custom.surface.border.is_some() {
+                        let b = node.bounds;
+                        let r = custom
+                            .surface
+                            .radius
+                            .unwrap_or(node.leaf.theme.button_radius);
+                        if let Some(elev) = custom.surface.elevation.filter(|&e| e > 0) {
+                            let drop = crate::core::rect_from_edges(
+                                b.left(),
+                                b.top().saturating_add(1),
+                                b.right(),
+                                b.bottom().saturating_add(1),
+                            );
+                            scene.shadow(drop, clip, r, elev, crate::Color(0, 0, 0, 48));
+                        }
+                        if state.focused {
+                            scene.rounded_rect(
+                                b,
+                                clip,
+                                r,
+                                custom.surface.focus.unwrap_or(colors.focus),
+                            );
+                        }
+                        let inner = if state.focused { b.inset(2) } else { b };
+                        let ir = if state.focused {
+                            r.saturating_sub(2)
+                        } else {
+                            r
+                        };
+                        if let Some(border) = custom.surface.border {
+                            scene.rounded_rect(inner, clip, ir, border);
+                        }
+                        let fill = if state.pressed {
+                            custom.surface.pressed_fill.or(custom.surface.fill)
+                        } else if state.hovered {
+                            custom.surface.hover_fill.or(custom.surface.fill)
+                        } else {
+                            custom.surface.fill
+                        };
+                        if let Some(fill) = fill {
+                            let inset = if custom.surface.border.is_some() {
+                                1
+                            } else {
+                                0
+                            };
+                            scene.rounded_rect(
+                                inner.inset(inset),
+                                clip,
+                                ir.saturating_sub(inset as u8),
+                                fill,
+                            );
+                        }
+                    }
                     continue;
                 }
                 Appearance::Visual(super::visual::Visual::Spinner(_)) => {
@@ -436,6 +528,7 @@ impl TextEngine {
                         radius = radius.saturating_sub(1);
                     }
                     let solid_elevated = local.fill.is_none()
+                        && local.shadow.is_none()
                         && accents.is_none()
                         && !node.leaf.disabled
                         && !state.pressed
@@ -445,7 +538,28 @@ impl TextEngine {
                             variant,
                             crate::ButtonVariant::Primary | crate::ButtonVariant::Destructive
                         );
-                    if solid_elevated {
+                    if let Some(shadow_blur) = paint.shadow.filter(|&s| s > 0) {
+                        if !node.leaf.disabled && !state.pressed {
+                            let drop = crate::core::rect_from_edges(
+                                bounds.left(),
+                                bounds
+                                    .top()
+                                    .saturating_add((i32::from(shadow_blur) / 3).max(1)),
+                                bounds.right(),
+                                bounds
+                                    .bottom()
+                                    .saturating_add((i32::from(shadow_blur) / 3).max(1)),
+                            );
+                            let sa = if colors.is_light() { 26 } else { 64 };
+                            scene.shadow(
+                                drop,
+                                clip,
+                                radius,
+                                shadow_blur,
+                                crate::Color(0, 0, 0, sa),
+                            );
+                        }
+                    } else if solid_elevated {
                         let drop = crate::core::rect_from_edges(
                             bounds.left(),
                             bounds.top().saturating_add(1),
@@ -460,17 +574,20 @@ impl TextEngine {
                         bounds = bounds.inset(2);
                         radius = radius.saturating_sub(2);
                     }
+                    let explicit_state_border = (state.hovered && local.hover_border.is_some())
+                        || (state.pressed && local.pressed_border.is_some());
                     let border_color = paint.border.map(|b| {
-                        if !node.leaf.disabled && state.hovered {
+                        if !node.leaf.disabled && state.hovered && !explicit_state_border {
                             b.mix(colors.foreground, 56)
                         } else {
                             b
                         }
                     });
                     if let Some(border) = border_color {
+                        let bw = i32::from(paint.border_width);
                         scene.rounded_rect(bounds, clip, radius, border);
-                        bounds = bounds.inset(1);
-                        radius = radius.saturating_sub(1);
+                        bounds = bounds.inset(bw);
+                        radius = radius.saturating_sub(paint.border_width);
                     }
                     let fill = ui.button_fill(node, paint.fill);
                     if ui.motion.transitions && bounds.intersect(clip).is_some() {
@@ -578,32 +695,35 @@ impl TextEngine {
                     let avail_w = avail_r.saturating_sub(l);
                     let line_h = style.line_height();
                     let y = t.saturating_add((bh - line_h) / 2);
-                    if let Some(kind) = *icon {
-                        let side = if bh <= 26 { 14 } else { 16 };
+                    if let Some(source) = icon {
+                        let default_side = if bh <= 26 { 14 } else { 16 };
+                        let side = source
+                            .preferred_size(default_side)
+                            .min(bh.saturating_sub(2).max(8));
                         let gap = 7;
                         let iy = t.saturating_add((bh - side) / 2);
                         if centered && node.leaf.text.is_empty() {
                             let ix = l.saturating_add((avail_w - side) / 2);
-                            self.paint_icon(
+                            self.paint_icon_source(
                                 scene,
                                 Rect::new(ix, iy, side, side),
                                 clip,
-                                kind,
+                                source,
                                 style.color,
-                            );
+                            )?;
                             Rect::new(avail_r, y, 0, 0)
                         } else if centered {
                             let (tw, _) = self.measure(&node.leaf.text, style, None);
                             let group_w = side + gap + tw;
                             let min_x = l.saturating_add(i32::from(pad_x));
                             let ix = l.saturating_add((avail_w - group_w).max(0) / 2).max(min_x);
-                            self.paint_icon(
+                            self.paint_icon_source(
                                 scene,
                                 Rect::new(ix, iy, side, side),
                                 clip,
-                                kind,
+                                source,
                                 style.color,
-                            );
+                            )?;
                             let tx = ix.saturating_add(side + gap);
                             centered = false;
                             Rect::new(
@@ -617,13 +737,13 @@ impl TextEngine {
                             )
                         } else {
                             let ix = l.saturating_add(i32::from(pad_x));
-                            self.paint_icon(
+                            self.paint_icon_source(
                                 scene,
                                 Rect::new(ix, iy, side, side),
                                 clip,
-                                kind,
+                                source,
                                 style.color,
-                            );
+                            )?;
                             let tx = ix.saturating_add(side + gap);
                             Rect::new(
                                 tx,

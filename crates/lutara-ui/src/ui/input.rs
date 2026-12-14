@@ -194,7 +194,9 @@ impl Ui {
     }
 
     fn handle_input(&mut self, input: Input<'_>) -> Option<ElementId> {
-        let editing = self.focus.is_some_and(|id| id.editing());
+        let editing = self
+            .focus
+            .is_some_and(|id| id.editing() && self.text_value(id).is_some());
         if let Input::Key(key, KeyState::Down | KeyState::Repeat) = input
             && self.navigate(key)
         {
@@ -363,7 +365,16 @@ impl Ui {
             }
             Input::PointerDown { x, y } => {
                 self.move_pointer(Some((x, y)));
-                self.set_focus(self.hover);
+                let focus_target = self.hover.filter(|id| {
+                    !self.layout.nodes.iter().any(|n| {
+                        n.leaf.id == *id
+                            && matches!(
+                                &n.leaf.appearance,
+                                super::components::Appearance::Custom(c) if !c.focusable
+                            )
+                    })
+                });
+                self.set_focus(focus_target);
                 self.pointer = self.hover;
                 if self.pointer.is_some_and(ElementId::resizable) {
                     return self.resize_pointer(x, y, true);
@@ -403,14 +414,27 @@ impl Ui {
                     self.pointer = None;
                     return None;
                 }
-                return self
-                    .pointer
-                    .take()
-                    .filter(|id| !id.editing() && Some(*id) == self.hover);
+                return self.pointer.take().filter(|id| {
+                    !id.editing()
+                        && Some(*id) == self.hover
+                        && !self.layout.nodes.iter().any(|n| {
+                            n.leaf.id == *id
+                                && matches!(
+                                    &n.leaf.appearance,
+                                    super::components::Appearance::Custom(c) if !c.actionable
+                                )
+                        })
+                });
             }
             Input::Key(key @ (Key::Tab | Key::BackTab), KeyState::Down) => {
                 let mut controls: Vec<ElementId> = Vec::new();
                 for node in self.layout.nodes.iter().filter(|node| node.available()) {
+                    if matches!(
+                        &node.leaf.appearance,
+                        super::components::Appearance::Custom(c) if !c.focusable
+                    ) {
+                        continue;
+                    }
                     if node.leaf.id.role == Role::Tab && !self.tab_entry(node) {
                         continue;
                     }
@@ -506,6 +530,18 @@ impl Ui {
                 self.pressed_key = self
                     .focus
                     .filter(|focus| {
+                        let custom_node = self
+                            .layout
+                            .nodes
+                            .iter()
+                            .find(|n| n.leaf.id == *focus)
+                            .and_then(|n| match &n.leaf.appearance {
+                                super::components::Appearance::Custom(c) => Some(c.actionable),
+                                _ => None,
+                            });
+                        if let Some(actionable) = custom_node {
+                            return actionable;
+                        }
                         key == Key::Space
                             || matches!(
                                 focus.role,
@@ -524,6 +560,7 @@ impl Ui {
                                     | Role::Tooltip
                                     | Role::ListItem
                                     | Role::Row
+                                    | Role::Custom
                             )
                     })
                     .map(|focus| (key, focus));
@@ -555,7 +592,7 @@ impl Ui {
         None
     }
 
-    pub(super) fn hit(&self, x: i32, y: i32) -> Option<ElementId> {
+    pub(crate) fn hit(&self, x: i32, y: i32) -> Option<ElementId> {
         let first = self.blocking_overlay().map_or(0, |open| open.first);
         self.layout.nodes[first..]
             .iter()

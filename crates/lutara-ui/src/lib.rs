@@ -9,27 +9,33 @@ pub(crate) mod ui;
 pub mod workspace;
 
 pub use lutara_core::{
-    BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Color,
-    ColorSpace, CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, ExternalSurface,
-    FlutedGlass, Gradient, InteropStatus, LabelTone, LiquidGlass, Material, MultiGradient, Palette,
-    Ramp, Rect, RgbaImage, Scene, ShaderSpec, ShaderUniforms, Spacing, SurfaceCapabilities,
-    SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme, Typography,
+    BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
+    ChromeCapabilities, Color, ColorSpace, ControlsSide, CursorIcon, CustomMaterial,
+    EffectDiagnostic, EffectLimit, EffectOutcome, ExternalSurface, FillRule, FlutedGlass, Gradient,
+    IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus, LabelTone, LineCap,
+    LiquidGlass, MAX_VECTOR_OPS, Material, MultiGradient, Palette, Ramp, Rect, ResizeEdge,
+    RgbaImage, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms, Spacing, SurfaceCapabilities,
+    SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme, Typography, VectorIcon,
+    VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
+#[cfg(feature = "text")]
+pub use ui::CustomPaint;
 pub use ui::{
     Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
     CellCoord, CellRange, CellTone, Checkbox, CollectionItem, CollectionNavigation, CollectionStep,
-    Column, DataGrid, DataGridSource, Drawing, DrawingItem, DrawingTarget, Easing, EditableText,
-    ElementId, GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES,
-    GridColumn, GridEvent, GridRowHeights, GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES,
-    HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection, HexSemantic, HexSource,
-    HexStyle, HexView, Icon, IconKind, Image, Input, Justify, Key, KeyState, Label, LayoutGroup,
-    List, LoadingIndicator, MenuChange, MenuItem, NumericInput, Overlay, OverlayLayer,
-    PasswordInput, PenPhase, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
-    RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode, SemanticTree, SemanticTreeNode,
-    Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane,
-    SplitState, Spring, Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    Column, Custom, CustomLayout, DataGrid, DataGridSource, Drawing, DrawingItem, DrawingTarget,
+    Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS,
+    GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights, GridSemantic, GridStyle,
+    HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection,
+    HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource, Image, Input, Justify,
+    Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange, MenuItem, NumericInput,
+    Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState, ProgressBar, RadioChange,
+    RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode,
+    SemanticTree, SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState,
+    SortDirection, Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target,
+    TextArea, TextChange, TextInput, Ui, Width,
 };
 
 #[doc(hidden)]
@@ -48,6 +54,18 @@ pub mod __platform {
 
     pub fn dragging_slider(ui: &crate::Ui) -> bool {
         ui.dragging_slider()
+    }
+
+    pub fn hit_test(ui: &crate::Ui, x: i32, y: i32) -> bool {
+        ui.hit(x, y).is_some()
+    }
+
+    pub fn cursor(ui: &crate::Ui) -> crate::CursorIcon {
+        ui.cursor()
+    }
+
+    pub fn take_window_action(ui: &mut crate::Ui) -> Option<crate::WindowAction> {
+        ui.take_window_action()
     }
 
     #[cfg(feature = "text")]

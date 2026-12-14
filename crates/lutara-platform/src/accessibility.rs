@@ -435,6 +435,7 @@ fn map_role(role: Role) -> AkRole {
         Role::Card | Role::Skeleton => AkRole::Group,
         Role::DataGrid => AkRole::Grid,
         Role::HexView => AkRole::Document,
+        Role::Custom => AkRole::GenericContainer,
     }
 }
 

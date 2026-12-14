@@ -115,3 +115,7 @@ required-features = ["editor"]
 [[example]]
 name = "gpu_windows"
 required-features = ["desktop-gpu"]
+
+[[example]]
+name = "custom_chrome"
+required-features = ["desktop-cpu"]

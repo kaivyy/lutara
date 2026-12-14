@@ -238,7 +238,21 @@ physical dimensions, rounded buffers and the peak packing vector in the 40 MiB
 limit. Preserve [visual and hardware gates](CHECKLIST.md) independently.
 Keep paths bounded, refresh application-paced and docking state app-owned.
 Use one supervised locked offline Cargo job. Keep local refinement evidence in
-`research/reports/phase-4e-refinement-evidence/`. Phase 4D needs separate approval.
+`research/reports/phase-4e-refinement-evidence/`. **Phase 4D.0** (preparatory
+submilestone before Phase 4D, anchored on local Final 4E Refinement checkpoint
+`1c971cdb`) established unrestricted public-API customization (`Custom`,
+`CustomPaint`, `Stack`, `CustomLayout`, pure-Rust zero-dep `VectorIcon` /
+`from_svg_path` / `IconProvider`, multi-font `TextStyle` / `TextEngine::load_font`,
+per-state `ButtonStyle`, `ScrollbarStyle`, `CursorIcon`, capability-based
+`WindowDecorations` / `WindowChrome` / `WindowAction` / `ChromeCapabilities`,
+independent `LiquidGlass` `specular`/`edge_absorption`/`rim_width`) with `0` new
+external crates, `#![forbid(unsafe_code)]`, bounded `64`-entry / `128 KiB` vector
+icon raster cache, zero retained layout closures, and `10` independent `1280x800`
+visual identities (`research/reports/phase-4d0-unrestricted-customization.md` and
+`research/reports/phase-4d0-evidence/`). Preserve capability-honest OS reporting
+(`ChromeCapabilities`) and keep owner visual acceptance, non-Linux native chrome
+and GPU, and external image/SVG decoders separately gated. Phase 4D Gallery &
+Interactive Lab needs separate approval.
 
 ## Anti-bloat rules
 

@@ -53,6 +53,12 @@ pub struct Optics {
     pub magnification: u8,
     pub ior: u8,
     pub rim_light: u8,
+    /// Independent specular shoulder glint intensity in percent (`0..=200`, default `100`).
+    pub specular: u8,
+    /// Independent grazing edge absorption/darkening in percent (`0..=200`, default `100`).
+    pub edge_absorption: u8,
+    /// Rim highlight thickness in hundredths of a logical pixel (`0..=250`, default `115` = `1.15px`).
+    pub rim_width: u8,
 }
 
 /// Ribbed cylindrical optical glass sharing the bounded backdrop compositor.
@@ -90,6 +96,9 @@ impl Default for LiquidGlass {
                 magnification: 100,
                 ior: 148,
                 rim_light: 72,
+                specular: 100,
+                edge_absorption: 100,
+                rim_width: 115,
             },
         }
     }
@@ -109,6 +118,9 @@ impl LiquidGlass {
                 magnification: 101,
                 ior: 150,
                 rim_light: 68,
+                specular: 100,
+                edge_absorption: 100,
+                rim_width: 115,
             },
         }
     }
@@ -127,6 +139,9 @@ impl LiquidGlass {
                 magnification: 102,
                 ior: 146,
                 rim_light: 60,
+                specular: 100,
+                edge_absorption: 100,
+                rim_width: 115,
             },
         }
     }
@@ -144,6 +159,30 @@ impl LiquidGlass {
                 magnification: 108,
                 ior: 154,
                 rim_light: 110,
+                specular: 100,
+                edge_absorption: 100,
+                rim_width: 115,
+            },
+        }
+    }
+
+    /// Thick heavy optical glass slab with prominent bevel, stronger dispersion, and deeper rim absorption.
+    pub const fn thick() -> Self {
+        Self {
+            frost: BackdropBlur::new(2)
+                .tint(Color(235, 246, 255, 26))
+                .saturation(114)
+                .contrast(104),
+            optics: Optics {
+                bevel: 22,
+                displacement: 20,
+                dispersion: 16,
+                magnification: 107,
+                ior: 162,
+                rim_light: 120,
+                specular: 150,
+                edge_absorption: 155,
+                rim_width: 190,
             },
         }
     }
@@ -192,6 +231,21 @@ impl LiquidGlass {
     /// Intensity of directional Fresnel and rim specular highlights in percent (`0..=150`).
     pub fn rim_light(mut self, percent: u8) -> Self {
         self.optics.rim_light = percent.min(150);
+        self
+    }
+    /// Independent specular shoulder glint intensity in percent (`0..=200`, default `100`).
+    pub fn specular(mut self, percent: u8) -> Self {
+        self.optics.specular = percent.min(200);
+        self
+    }
+    /// Independent edge absorption/darkening strength in percent (`0..=200`, default `100`).
+    pub fn edge_absorption(mut self, percent: u8) -> Self {
+        self.optics.edge_absorption = percent.min(200);
+        self
+    }
+    /// Rim edge highlight thickness in hundredths of a logical pixel (`0..=250`, default `115` = `1.15px`).
+    pub fn rim_width(mut self, hundredths_px: u8) -> Self {
+        self.optics.rim_width = hundredths_px.min(250);
         self
     }
 }

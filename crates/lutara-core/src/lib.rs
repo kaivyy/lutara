@@ -5,14 +5,24 @@ pub mod viewport;
 
 mod accent;
 pub use accent::{Accent, Electric, Glow, Light, Material, Mesh, Ripple};
+mod chrome;
 mod fx;
+mod icon;
 mod image;
 pub mod interop;
 mod scene;
 pub mod shader;
 mod style;
 
+pub use chrome::{
+    ChromeCapabilities, ControlsSide, CursorIcon, ResizeEdge, WindowAction, WindowChrome,
+    WindowDecorations,
+};
 pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, MultiGradient, Ramp};
+pub use icon::{
+    FillRule, IconProvider, IconRegistry, IconStyle, LineCap, MAX_VECTOR_OPS, VectorIcon, VectorOp,
+    VectorPaint,
+};
 pub use image::{Filter, ImageFit, RgbaImage};
 pub use interop::{
     ColorSpace, ExternalSurface, InteropStatus, MAX_EXTERNAL_SURFACES, SurfaceCapabilities,
@@ -24,8 +34,9 @@ pub use shader::{
     MAX_SHADER_UNIFORM_FLOATS, ShaderSpec, ShaderUniforms,
 };
 pub use style::{
-    BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, LabelTone, Palette, Spacing,
-    SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme, Typography,
+    BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Interaction, LabelTone,
+    Palette, ScrollbarStyle, Spacing, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
+    Typography,
 };
 
 #[doc(hidden)]

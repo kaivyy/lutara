@@ -189,6 +189,38 @@ these mirrors. Producers must advance surface revisions on replacement.
 Keep source trust and runtime cost separate from WGSL validation. Validation
 cannot bound fragment work or promise reasonable execution time.
 
+### Unrestricted customization and window chrome contracts
+
+Phase 4D.0 keeps the same 7 acyclic crates (`0` new external crates,
+`#![forbid(unsafe_code)]`) while allowing applications to replace component
+geometry, per-state styling, icons, typography, layout, scrollbars, cursors,
+window chrome, and optical glass tuning purely through public APIs:
+
+- **Headless & custom composition:** `Custom` / `CustomPaint` (`Role::Custom`)
+  shares Lutara's focus, keyboard/pointer dispatch, hit-testing, semantic
+  `value`/`checked`/`selected`, `sensitive` redaction, and `AccessKitBridge`
+  (`AkRole::GenericContainer`). `Stack` layers children along Z with
+  topmost-first hit-testing; `CustomLayout` executes a caller `LayoutSolver`
+  during `Plan::solve` and drops it immediately with zero retained closures.
+- **Application-owned vector icons & typography:** `VectorIcon` (`lutara-core`)
+  parses SVG path data (`from_svg_path`, capped at `MAX_VECTOR_OPS = 256`) and
+  exposes `IconProvider` / `IconRegistry` without bundling icon packs. Analytic
+  SDF/winding rasterization in `lutara-ui` reuses a bounded cache (`64` entries
+  / `128 KiB`). `TextStyle` (`family`, `weight`, `italic`, `line_height_px`)
+  and `TextEngine::load_font` accept application-provided fonts at runtime with
+  graceful fallback to the default font.
+- **Capability-based window chrome & cursors:** `WindowDecorations`
+  (`Native`, `Borderless`, `Custom(WindowChrome)`), `WindowAction`,
+  `CursorIcon` (14 variants), and `ChromeCapabilities::for_target_os()` live in
+  `lutara-core`, while `lutara-platform` wires `run_window_with_chrome` /
+  `run_cpu_window_with_chrome`, edge drag/resize hit-testing, and change-only
+  `window.set_cursor(...)` (zero idle work). Platform-specific features not yet
+  qualified (Windows Snap Layouts, macOS traffic lights) report `false` honestly.
+- **Independent optical controls & styling:** `LiquidGlass` exposes independent
+  `specular`, `edge_absorption`, and `rim_width` (bit-identical at defaults)
+  across WGSL and CPU fallback, alongside per-state `ButtonStyle` and
+  `ScrollbarStyle`.
+
 ### Optional surface rendering
 
 `viewport-3d` supports up to `MAX_VIEWPORTS = 4` optional placements per scene

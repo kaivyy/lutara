@@ -405,6 +405,8 @@ pub struct SemanticNode<'a> {
     pub collection: Option<CollectionItem>,
     pub split: Option<SplitState>,
     pub hex: Option<HexSemantic>,
+    /// Optional non-editable semantic value (e.g. from [`Custom::value`]); redacted when sensitive.
+    pub value: Option<&'a str>,
 }
 
 impl Ui {
@@ -568,7 +570,17 @@ impl Ui {
                     } else {
                         &[Action::Focus, Action::SelectAll]
                     }
-                } else if let components::Appearance::Scroll(s, _) = node.leaf.appearance {
+                } else if let components::Appearance::Custom(c) = &node.leaf.appearance {
+                    match (c.focusable, c.actionable, in_top_overlay) {
+                        (true, true, true) => &[Action::Focus, Action::Activate, Action::Dismiss],
+                        (true, true, false) => &[Action::Focus, Action::Activate],
+                        (true, false, true) => &[Action::Focus, Action::Dismiss],
+                        (true, false, false) => &[Action::Focus],
+                        (false, true, true) => &[Action::Activate, Action::Dismiss],
+                        (false, true, false) => &[Action::Activate],
+                        (false, false, _) => &[],
+                    }
+                } else if let components::Appearance::Scroll(s, _, _) = node.leaf.appearance {
                     if s.extent > s.viewport {
                         if in_top_overlay {
                             &[
@@ -693,6 +705,7 @@ impl Ui {
                         }
                         components::Appearance::Entry(selected) => id.option.map(|_| selected),
                         components::Appearance::Item { selected } => selected,
+                        components::Appearance::Custom(ref c) => c.selected,
                         _ => None,
                     },
                     option: id.option,
@@ -732,7 +745,7 @@ impl Ui {
                     checked: node.leaf.checked(),
                     radio,
                     slider: node.leaf.slider(),
-                    scroll: if let components::Appearance::Scroll(s, _) = node.leaf.appearance {
+                    scroll: if let components::Appearance::Scroll(s, _, _) = node.leaf.appearance {
                         Some(s)
                     } else {
                         None
@@ -745,6 +758,15 @@ impl Ui {
                     },
                     hex: if let components::Appearance::HexView(h) = &node.leaf.appearance {
                         Some(self.hex_semantic(node, h))
+                    } else {
+                        None
+                    },
+                    value: if let components::Appearance::Custom(c) = &node.leaf.appearance {
+                        if c.sensitive {
+                            None
+                        } else {
+                            c.value.as_deref()
+                        }
                     } else {
                         None
                     },
@@ -817,7 +839,10 @@ impl Ui {
                     checked: n.checked,
                     option: n.option,
                     current: n.current.map(|(k, s)| (k, s.to_string())),
-                    value: n.editable.map(|e| e.value.to_string()),
+                    value: n
+                        .editable
+                        .map(|e| e.value.to_string())
+                        .or_else(|| n.value.map(str::to_string)),
                     caret: n.editable.and_then(|e| e.caret),
                     selection: n.selection,
                     preedit: n.preedit.map(|p| (p.text.to_string(), p.cursor)),

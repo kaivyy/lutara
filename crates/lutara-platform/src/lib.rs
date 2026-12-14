@@ -37,12 +37,17 @@ mod soft;
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
     target_os = "linux"
 ))]
+pub use platform::platform_chrome_capabilities;
+#[cfg(all(
+    any(feature = "desktop-cpu", feature = "desktop-gpu"),
+    target_os = "linux"
+))]
 pub use platform::windows::WindowRequest;
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
 pub use platform::windows::{CpuWindow, run_cpu_windows};
 #[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
 pub use platform::windows::{GpuWindow, run_gpu_windows};
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
-pub use platform::{run_cpu_window, run_responsive_cpu_window};
+pub use platform::{run_cpu_window, run_cpu_window_with_chrome, run_responsive_cpu_window};
 #[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
-pub use platform::{run_responsive_window, run_window};
+pub use platform::{run_responsive_window, run_window, run_window_with_chrome};

@@ -60,6 +60,17 @@ pub(super) struct Flow {
 
 pub(super) type Measure<'a> = dyn FnMut(&str, TextStyle, Option<i32>) -> (i32, i32) + 'a;
 
+/// Callback-driven custom layout solver computing child logical rects relative
+/// to the container's inner content rect from each child's natural `(width, height)`.
+pub type LayoutSolver = Box<dyn Fn(crate::Rect, &[(i32, i32)]) -> Vec<crate::Rect>>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GroupMode {
+    Flex,
+    Stack,
+    Custom(usize),
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     Leaf(usize),
@@ -69,6 +80,7 @@ pub(super) enum Target {
         gutter: i32,
         shift: i32,
         split: Option<(u16, u16)>,
+        mode: GroupMode,
     },
 }
 
@@ -192,6 +204,7 @@ type Memo = [Option<(Option<i32>, Size<f32>)>; 2];
 pub(super) struct Plan {
     pub slots: Vec<Slot>,
     memos: Vec<Memo>,
+    pub custom_solvers: Vec<LayoutSolver>,
     #[cfg(test)]
     pub counts: Counts,
 }
@@ -324,8 +337,25 @@ impl LayoutPartialTree for Solver<'_, '_> {
         self.plan.slots[usize::from(id)].rect = *layout;
     }
     fn compute_child_layout(&mut self, id: NodeId, input: LayoutInput) -> LayoutOutput {
-        let slot = &self.plan.slots[usize::from(id)];
+        let slot_idx = usize::from(id);
+        let slot = &self.plan.slots[slot_idx];
         let Target::Leaf(index) = slot.target else {
+            if let Target::Group {
+                padding,
+                mode: GroupMode::Stack,
+                ..
+            } = slot.target
+            {
+                return self.compute_stack_layout(slot_idx, padding, input);
+            }
+            if let Target::Group {
+                padding,
+                mode: GroupMode::Custom(solver_idx),
+                ..
+            } = slot.target
+            {
+                return self.compute_custom_layout(slot_idx, padding, solver_idx, input);
+            }
             if let Target::Group {
                 split: Some((position, min)),
                 ..
@@ -401,5 +431,231 @@ impl LayoutPartialTree for Solver<'_, '_> {
                 size
             },
         )
+    }
+}
+
+fn dim_length(d: Dimension) -> Option<f32> {
+    match d.expand() {
+        taffy::ExpandedDimension::Length(v) => Some(v),
+        _ => None,
+    }
+}
+
+impl Solver<'_, '_> {
+    fn compute_stack_layout(
+        &mut self,
+        slot_idx: usize,
+        padding: i32,
+        input: LayoutInput,
+    ) -> LayoutOutput {
+        let pad = padding.max(0) as f32;
+        let children = self.plan.slots[slot_idx].children.clone();
+        let align = self.plan.slots[slot_idx].style.align_items;
+        let explicit_w = dim_length(self.plan.slots[slot_idx].style.size.width);
+        let explicit_h = dim_length(self.plan.slots[slot_idx].style.size.height);
+        let outer_w =
+            input
+                .known_dimensions
+                .width
+                .or(explicit_w)
+                .or(match input.available_space.width {
+                    AvailableSpace::Definite(w) => Some(w),
+                    _ => None,
+                });
+        let outer_h = input.known_dimensions.height.or(explicit_h);
+        let inner_w = outer_w.map(|w| (w - 2.0 * pad).max(0.0));
+        let inner_h = outer_h.map(|h| (h - 2.0 * pad).max(0.0));
+
+        let mut max_w: f32 = 0.0;
+        let mut max_h: f32 = 0.0;
+        let mut child_sizes: Vec<Size<f32>> = Vec::with_capacity(children.len());
+        for child in children.clone() {
+            let child_style = &self.plan.slots[child].style;
+            let cw = dim_length(child_style.size.width).or_else(|| {
+                if child_style.align_self == Some(AlignItems::STRETCH)
+                    || align == AlignItems::STRETCH
+                {
+                    inner_w
+                } else {
+                    None
+                }
+            });
+            let ch = dim_length(child_style.size.height).or_else(|| {
+                if align == AlignItems::STRETCH {
+                    inner_h
+                } else {
+                    None
+                }
+            });
+            let out = self.compute_child_layout(
+                child.into(),
+                LayoutInput {
+                    run_mode: input.run_mode,
+                    known_dimensions: Size {
+                        width: cw,
+                        height: ch,
+                    },
+                    parent_size: Size {
+                        width: inner_w,
+                        height: inner_h,
+                    },
+                    available_space: Size {
+                        width: inner_w
+                            .map_or(input.available_space.width, AvailableSpace::Definite),
+                        height: inner_h
+                            .map_or(input.available_space.height, AvailableSpace::Definite),
+                    },
+                    ..LayoutInput::HIDDEN
+                },
+            );
+            max_w = max_w.max(out.size.width);
+            max_h = max_h.max(out.size.height);
+            child_sizes.push(out.size);
+        }
+
+        let final_w = outer_w.unwrap_or(max_w + 2.0 * pad);
+        let final_h = outer_h.unwrap_or(max_h + 2.0 * pad);
+        if input.run_mode == RunMode::PerformLayout {
+            let content_w = (final_w - 2.0 * pad).max(0.0);
+            let content_h = (final_h - 2.0 * pad).max(0.0);
+            for (child, sz) in children.zip(child_sizes) {
+                let (cx, cy) = if align == AlignItems::SAFE_CENTER || align == AlignItems::CENTER {
+                    (
+                        pad + ((content_w - sz.width) * 0.5).max(0.0),
+                        pad + ((content_h - sz.height) * 0.5).max(0.0),
+                    )
+                } else if align == AlignItems::SAFE_END || align == AlignItems::END {
+                    (
+                        pad + (content_w - sz.width).max(0.0),
+                        pad + (content_h - sz.height).max(0.0),
+                    )
+                } else {
+                    (pad, pad)
+                };
+                self.plan.slots[child].rect.location = taffy::Point { x: cx, y: cy };
+                self.plan.slots[child].rect.size = sz;
+            }
+        }
+        LayoutOutput::from_outer_size(Size {
+            width: final_w,
+            height: final_h,
+        })
+    }
+
+    fn compute_custom_layout(
+        &mut self,
+        slot_idx: usize,
+        padding: i32,
+        solver_idx: usize,
+        input: LayoutInput,
+    ) -> LayoutOutput {
+        let pad = padding.max(0) as f32;
+        let children = self.plan.slots[slot_idx].children.clone();
+        let explicit_w = dim_length(self.plan.slots[slot_idx].style.size.width);
+        let explicit_h = dim_length(self.plan.slots[slot_idx].style.size.height);
+        let outer_w =
+            input
+                .known_dimensions
+                .width
+                .or(explicit_w)
+                .or(match input.available_space.width {
+                    AvailableSpace::Definite(w) => Some(w),
+                    _ => None,
+                });
+        let outer_h = input.known_dimensions.height.or(explicit_h);
+
+        let mut natural: Vec<(i32, i32)> = Vec::with_capacity(children.len());
+        let mut max_w: f32 = 0.0;
+        let mut max_h: f32 = 0.0;
+        for child in children.clone() {
+            let child_style = &self.plan.slots[child].style;
+            let out = self.compute_child_layout(
+                child.into(),
+                LayoutInput {
+                    run_mode: RunMode::ComputeSize,
+                    known_dimensions: Size {
+                        width: dim_length(child_style.size.width),
+                        height: dim_length(child_style.size.height),
+                    },
+                    parent_size: Size {
+                        width: outer_w.map(|w| (w - 2.0 * pad).max(0.0)),
+                        height: outer_h.map(|h| (h - 2.0 * pad).max(0.0)),
+                    },
+                    available_space: Size {
+                        width: AvailableSpace::MaxContent,
+                        height: AvailableSpace::MaxContent,
+                    },
+                    ..LayoutInput::HIDDEN
+                },
+            );
+            max_w = max_w.max(out.size.width);
+            max_h = max_h.max(out.size.height);
+            natural.push((
+                out.size.width.round() as i32,
+                out.size.height.round() as i32,
+            ));
+        }
+
+        let content_w = outer_w.map_or(max_w, |w| (w - 2.0 * pad).max(0.0));
+        let content_h = outer_h.map_or(max_h, |h| (h - 2.0 * pad).max(0.0));
+        let content_rect = crate::Rect::new(
+            0,
+            0,
+            content_w.round().max(0.0) as i32,
+            content_h.round().max(0.0) as i32,
+        );
+        let rects = (self.plan.custom_solvers[solver_idx])(content_rect, &natural);
+
+        let mut solved_w: f32 = 0.0;
+        let mut solved_h: f32 = 0.0;
+        for r in &rects {
+            let [_, _, rr, rb] = r.edges();
+            solved_w = solved_w.max(rr.max(0) as f32);
+            solved_h = solved_h.max(rb.max(0) as f32);
+        }
+
+        if input.run_mode == RunMode::PerformLayout {
+            for (offset, child) in children.enumerate() {
+                let r = rects
+                    .get(offset)
+                    .copied()
+                    .unwrap_or_else(|| crate::Rect::new(0, 0, 0, 0));
+                let [rl, rt, rr, rb] = r.edges();
+                let cw = rr.saturating_sub(rl).max(0) as f32;
+                let ch = rb.saturating_sub(rt).max(0) as f32;
+                let _ = self.compute_child_layout(
+                    child.into(),
+                    LayoutInput {
+                        run_mode: RunMode::PerformLayout,
+                        known_dimensions: Size {
+                            width: Some(cw),
+                            height: Some(ch),
+                        },
+                        parent_size: Size {
+                            width: Some(cw),
+                            height: Some(ch),
+                        },
+                        available_space: Size {
+                            width: AvailableSpace::Definite(cw),
+                            height: AvailableSpace::Definite(ch),
+                        },
+                        ..LayoutInput::HIDDEN
+                    },
+                );
+                self.plan.slots[child].rect.location = taffy::Point {
+                    x: pad + rl as f32,
+                    y: pad + rt as f32,
+                };
+                self.plan.slots[child].rect.size = Size {
+                    width: cw,
+                    height: ch,
+                };
+            }
+        }
+
+        LayoutOutput::from_outer_size(Size {
+            width: outer_w.unwrap_or(solved_w + 2.0 * pad),
+            height: outer_h.unwrap_or(solved_h + 2.0 * pad),
+        })
     }
 }

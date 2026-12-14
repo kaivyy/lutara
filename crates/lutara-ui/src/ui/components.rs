@@ -1,8 +1,12 @@
 use super::{
-    ElementId, Role, Slider, SliderState, Switch, TextInput, text_input::Field, visual::Visual,
+    ElementId, IconSource, Role, Slider, SliderState, Switch, TextInput, text_input::Field,
+    visual::Visual,
 };
 use crate::core::TextStyleExt;
-use crate::{ButtonSize, ButtonStyle, ButtonVariant, Color, LabelTone, TextStyle, Theme};
+use crate::{
+    ButtonSize, ButtonStyle, ButtonVariant, Color, IconProvider, IconStyle, LabelTone,
+    ScrollbarStyle, TextStyle, Theme, VectorIcon,
+};
 
 /// A keyed text label. Single-line by default.
 pub struct Label {
@@ -87,7 +91,7 @@ pub(super) enum ButtonAppearance {
         style: ButtonStyle,
         states: Option<[Color; 2]>,
         align: Option<crate::TextAlign>,
-        icon: Option<super::IconKind>,
+        icon: Option<IconSource>,
         accents: Option<Box<super::accents::Accents>>,
     },
 }
@@ -266,13 +270,50 @@ impl Button {
     }
 
     /// Add a leading geometric icon to this themed button.
-    pub fn icon(mut self, icon: super::IconKind) -> Self {
+    pub fn icon(self, icon: super::IconKind) -> Self {
+        self.icon_source(IconSource::Builtin(icon))
+    }
+
+    /// Add an application-owned [`VectorIcon`] to this button.
+    pub fn vector_icon(self, icon: impl Into<std::sync::Arc<VectorIcon>>) -> Self {
+        self.icon_source(IconSource::vector(icon))
+    }
+
+    /// Resolve a leading icon by name from an application-owned [`IconProvider`].
+    pub fn icon_from_provider(self, provider: &dyn IconProvider, name: &str) -> Self {
+        if let Some(source) = IconSource::from_provider(provider, name) {
+            self.icon_source(source)
+        } else {
+            self
+        }
+    }
+
+    /// Set a leading [`IconSource`] (built-in, custom vector, or RGBA bitmap) on this button.
+    pub fn icon_source(mut self, source: IconSource) -> Self {
         if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
             self = self.variant(ButtonVariant::Primary).colors(fill, focus);
         }
         if let ButtonAppearance::Themed { icon: slot, .. } = &mut self.appearance {
-            *slot = Some(icon);
+            *slot = Some(source);
         }
+        self
+    }
+
+    /// Apply [`IconStyle`] overrides to an attached vector icon on this button.
+    pub fn icon_style(mut self, style: IconStyle) -> Self {
+        if let ButtonAppearance::Themed {
+            icon: Some(slot), ..
+        } = &mut self.appearance
+        {
+            let prev = std::mem::replace(slot, IconSource::Builtin(super::IconKind::Spark));
+            *slot = prev.with_style(style);
+        }
+        self
+    }
+
+    /// Override the label font family, size, weight, or italic posture on this button.
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.label = self.label.text_style(style);
         self
     }
 
@@ -350,7 +391,7 @@ pub(super) const CHECKBOX_SIZE: i32 = 18;
 pub(super) enum Appearance {
     Overlay(super::overlay::Spec),
     Entry(bool),
-    Scroll(super::ScrollState, i32),
+    Scroll(super::ScrollState, i32, ScrollbarStyle),
     Item {
         selected: Option<bool>,
     },
@@ -388,12 +429,13 @@ pub(super) enum Appearance {
     },
     DataGrid(Box<super::grid::DataGridNode>),
     HexView(Box<super::hex::HexViewNode>),
+    Custom(Box<super::custom::CustomNode>),
 }
 
 pub(super) enum Leaf {
     Overlay(super::Overlay),
     Split(Label, super::SplitState),
-    Scroll(Label, Role, super::ScrollState, bool),
+    Scroll(Label, Role, super::ScrollState, bool, ScrollbarStyle),
     Item(Label, Role, Option<bool>, bool),
     Visual(Label, Visual),
     Slider(Slider),
@@ -414,6 +456,7 @@ pub(super) enum Leaf {
     },
     DataGrid(super::DataGrid),
     HexView(super::HexView),
+    Custom(super::Custom),
 }
 
 impl Leaf {
@@ -433,15 +476,16 @@ impl Leaf {
             Self::RadioCaption { label, .. } | Self::RadioOption { label, .. } => label.key,
             Self::DataGrid(grid) => grid.key,
             Self::HexView(hex) => hex.key,
+            Self::Custom(custom) => custom.label.key,
         }
     }
 
     pub(super) fn resolve(self, scope: &'static str, theme: Theme) -> LeafNode {
         let (role, label, appearance, disabled) = match self {
-            Self::Scroll(label, role, state, disabled) => (
+            Self::Scroll(label, role, state, disabled, style) => (
                 role,
                 label,
-                Appearance::Scroll(state, 0),
+                Appearance::Scroll(state, 0, style),
                 disabled
                     || if state.count.is_some() {
                         state.count == Some(0)
@@ -558,6 +602,10 @@ impl Leaf {
                     disabled,
                 )
             }
+            Self::Custom(custom) => {
+                let (role, label, node, disabled) = custom.into_node();
+                (role, label, Appearance::Custom(Box::new(node)), disabled)
+            }
         };
         let text_style = label.resolve(theme);
         LeafNode {
@@ -603,8 +651,8 @@ impl LeafNode {
                     .padding
                     .unwrap_or_else(|| crate::core::button_padding(*size, self.theme.spacing));
                 let icon_w = match icon {
-                    Some(_) if self.text.is_empty() => 16,
-                    Some(_) => 16 + 7,
+                    Some(src) if self.text.is_empty() => src.preferred_size(16),
+                    Some(src) => src.preferred_size(16) + 7,
                     None => 0,
                 };
                 2 * i32::from(px) + icon_w
@@ -612,6 +660,7 @@ impl LeafNode {
             Appearance::Button(..) => 20,
             Appearance::Label { .. } => 0,
             Appearance::DataGrid(_) | Appearance::HexView(_) => return 320,
+            Appearance::Custom(custom) => return i32::from(custom.width),
             _ => 48,
         };
         measure(&self.text, self.text_style).saturating_add(extra)
@@ -620,7 +669,7 @@ impl LeafNode {
     pub(super) fn size(&self, width: i32) -> (i32, i32) {
         let line_height = self.text_style.line_height();
         let height = match self.appearance {
-            Appearance::Scroll(s, h) => s.viewport.saturating_add(h),
+            Appearance::Scroll(s, h, _) => s.viewport.saturating_add(h),
             Appearance::Item { .. } => 0,
             Appearance::Entry(_) | Appearance::Overlay(_) => line_height + 16,
             Appearance::Split(s) => s.height.into(),
@@ -641,15 +690,19 @@ impl LeafNode {
             Appearance::Slider { .. } => line_height + Slider::TRACK_HEIGHT,
             Appearance::DataGrid(ref grid) => i32::from(grid.height),
             Appearance::HexView(ref hex) => i32::from(hex.height),
+            Appearance::Custom(ref custom) => i32::from(custom.height),
         };
         (width, height)
     }
 
     pub(super) fn passive_display(&self) -> bool {
-        matches!(
-            self.appearance,
-            Appearance::Label { .. } | Appearance::RadioCaption { .. } | Appearance::Visual(_)
-        )
+        match &self.appearance {
+            Appearance::Label { .. } | Appearance::RadioCaption { .. } | Appearance::Visual(_) => {
+                true
+            }
+            Appearance::Custom(custom) => !custom.focusable && !custom.actionable,
+            _ => false,
+        }
     }
 
     pub(super) fn actionable(&self) -> bool {
@@ -657,19 +710,20 @@ impl LeafNode {
     }
 
     pub(super) fn interactive_appearance(&self) -> bool {
-        matches!(
-            self.appearance,
+        match &self.appearance {
             Appearance::Entry(_)
-                | Appearance::Overlay(_)
-                | Appearance::Item { .. }
-                | Appearance::Button(ButtonAppearance::Themed { .. }, _)
-                | Appearance::Checkbox { .. }
-                | Appearance::Slider { .. }
-                | Appearance::Switch { .. }
-                | Appearance::RadioOption { .. }
-                | Appearance::DataGrid(_)
-                | Appearance::HexView(_)
-        )
+            | Appearance::Overlay(_)
+            | Appearance::Item { .. }
+            | Appearance::Button(ButtonAppearance::Themed { .. }, _)
+            | Appearance::Checkbox { .. }
+            | Appearance::Slider { .. }
+            | Appearance::Switch { .. }
+            | Appearance::RadioOption { .. }
+            | Appearance::DataGrid(_)
+            | Appearance::HexView(_) => true,
+            Appearance::Custom(custom) => custom.focusable || custom.actionable,
+            _ => false,
+        }
     }
 
     pub(super) fn field(&self) -> Option<&Field> {
@@ -688,9 +742,10 @@ impl LeafNode {
     }
 
     pub(super) fn checked(&self) -> Option<bool> {
-        match self.appearance {
-            Appearance::Checkbox { checked, .. } => Some(checked),
-            Appearance::Switch { on, .. } => Some(on),
+        match &self.appearance {
+            Appearance::Checkbox { checked, .. } => Some(*checked),
+            Appearance::Switch { on, .. } => Some(*on),
+            Appearance::Custom(custom) => custom.checked,
             _ => None,
         }
     }

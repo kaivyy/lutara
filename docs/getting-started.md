@@ -168,6 +168,7 @@ The others need a Linux desktop. The last requires an approved Vulkan device.
 
 ```sh
 cargo run --locked --offline -j 1 --features editor --example editor_toolkit
+cargo run --locked --offline -j 1 --features desktop-cpu --example custom_chrome -- --trace
 cargo run --locked --offline -j 1 --features visualization,cpu-headless --example visualization > chart.ppm
 cargo run --locked --offline -j 1 --features visualization,desktop-cpu --example node_graph
 cargo run --locked --offline -j 1 --features desktop-cpu --example workspace_windows
@@ -176,7 +177,7 @@ cargo run --locked --offline -j 1 --features visualization,desktop-cpu --example
 cargo run --locked --offline -j 1 --features viewport-3d --example viewport_3d
 ```
 
-Start with `use lutara::prelude::*;` and `Theme::studio()` (or `light()`, `dark()`, `obsidian()`, `slate()`, `studio_light()`). For professional editor workflows, run [editor_toolkit](../examples/editor_toolkit.rs) (logic-only, zero GPU crates) or open two Vulkan windows sharing one GPU device with [gpu_windows](../examples/gpu_windows.rs). Start visualization with [two traces, a heatmap and a timeline](../examples/visualization.rs).
+Start with `use lutara::prelude::*;` and `Theme::studio()` (or `light()`, `dark()`, `obsidian()`, `slate()`, `studio_light()`). For unrestricted customization without forking Lutara, compose arbitrary components with `Custom`/`CustomPaint`, `Stack`, and `CustomLayout`, supply SVG path icons through `VectorIcon::from_svg_path` and `IconRegistry`, load application fonts via `TextEngine::load_font`, style per-state buttons/scrollbars with `ButtonStyle`/`ScrollbarStyle`, and run borderless/custom-chrome desktop windows with [custom_chrome](../examples/custom_chrome.rs) (`WindowDecorations::Custom(WindowChrome::new(...))` + `run_cpu_window_with_chrome` / `run_window_with_chrome`). For professional editor workflows, run [editor_toolkit](../examples/editor_toolkit.rs) (logic-only, zero GPU crates) or open two Vulkan windows sharing one GPU device with [gpu_windows](../examples/gpu_windows.rs). Start visualization with [two traces, a heatmap and a timeline](../examples/visualization.rs).
 Build a `Chart` from a plot rectangle and two axes. Call
 `plot.trace(&mut pen, &stream, Trace::line(color))` once per visible channel.
 Use `Chart::inspect` on original samples to format a tooltip. For editor work,

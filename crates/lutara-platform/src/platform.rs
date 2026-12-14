@@ -8,11 +8,50 @@ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorIcon as WinitCursor, Fullscreen, ResizeDirection, Window, WindowId};
 
-use lutara_core::{Rect, Scene};
+use lutara_core::{
+    ChromeCapabilities, CursorIcon, Rect, ResizeEdge, Scene, WindowAction, WindowDecorations,
+};
 use lutara_ui::__platform;
 use lutara_ui::{ElementId, Input, Key, KeyState, Ui};
+
+/// Query honest native window chrome capabilities for the active desktop target.
+pub fn platform_chrome_capabilities() -> ChromeCapabilities {
+    ChromeCapabilities::for_target_os()
+}
+
+fn map_cursor(icon: CursorIcon) -> WinitCursor {
+    match icon {
+        CursorIcon::Default => WinitCursor::Default,
+        CursorIcon::Pointer => WinitCursor::Pointer,
+        CursorIcon::Text => WinitCursor::Text,
+        CursorIcon::Grab => WinitCursor::Grab,
+        CursorIcon::Grabbing => WinitCursor::Grabbing,
+        CursorIcon::EwResize => WinitCursor::EwResize,
+        CursorIcon::NsResize => WinitCursor::NsResize,
+        CursorIcon::NeswResize => WinitCursor::NeswResize,
+        CursorIcon::NwseResize => WinitCursor::NwseResize,
+        CursorIcon::Move => WinitCursor::Move,
+        CursorIcon::Crosshair => WinitCursor::Crosshair,
+        CursorIcon::NotAllowed => WinitCursor::NotAllowed,
+        CursorIcon::Wait => WinitCursor::Wait,
+        CursorIcon::Progress => WinitCursor::Progress,
+    }
+}
+
+fn map_resize_edge(edge: ResizeEdge) -> ResizeDirection {
+    match edge {
+        ResizeEdge::North => ResizeDirection::North,
+        ResizeEdge::South => ResizeDirection::South,
+        ResizeEdge::East => ResizeDirection::East,
+        ResizeEdge::West => ResizeDirection::West,
+        ResizeEdge::NorthWest => ResizeDirection::NorthWest,
+        ResizeEdge::NorthEast => ResizeDirection::NorthEast,
+        ResizeEdge::SouthWest => ResizeDirection::SouthWest,
+        ResizeEdge::SouthEast => ResizeDirection::SouthEast,
+    }
+}
 
 fn drawable_size(width: u32, height: u32) -> bool {
     width > 0 && height > 0
@@ -115,7 +154,40 @@ pub fn run_responsive_window(
     paint: impl FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
-    run_desktop::<lutara_render_gpu::Renderer>(title, size, ui, activate, resize, paint, trace)
+    run_desktop::<lutara_render_gpu::Renderer>(
+        title,
+        size,
+        WindowDecorations::Native,
+        ui,
+        activate,
+        resize,
+        paint,
+        trace,
+    )
+}
+
+/// Open one Linux desktop GPU window with explicit native, borderless, or custom client-side chrome.
+#[cfg(feature = "desktop-gpu")]
+pub fn run_window_with_chrome(
+    title: &str,
+    size: [u32; 2],
+    decorations: WindowDecorations,
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    resize: impl FnMut(Rect, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_desktop::<lutara_render_gpu::Renderer>(
+        title,
+        size,
+        decorations,
+        ui,
+        activate,
+        resize,
+        paint,
+        trace,
+    )
 }
 
 /// Open one Linux desktop CPU window using Lutara's shared [`crate::CpuSurface`] and stock
@@ -143,12 +215,47 @@ pub fn run_responsive_cpu_window(
     paint: impl FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
-    run_desktop::<crate::soft::SoftPresenter>(title, size, ui, activate, resize, paint, trace)
+    run_desktop::<crate::soft::SoftPresenter>(
+        title,
+        size,
+        WindowDecorations::Native,
+        ui,
+        activate,
+        resize,
+        paint,
+        trace,
+    )
 }
 
+/// Open one Linux desktop CPU window with explicit native, borderless, or custom client-side chrome.
+#[cfg(feature = "desktop-cpu")]
+pub fn run_cpu_window_with_chrome(
+    title: &str,
+    size: [u32; 2],
+    decorations: WindowDecorations,
+    ui: Ui,
+    activate: impl FnMut(ElementId, &mut Ui),
+    resize: impl FnMut(Rect, &mut Ui),
+    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_desktop::<crate::soft::SoftPresenter>(
+        title,
+        size,
+        decorations,
+        ui,
+        activate,
+        resize,
+        paint,
+        trace,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_desktop<R: Presenter>(
     title: &str,
     size: [u32; 2],
+    decorations: WindowDecorations,
     ui: Ui,
     activate: impl FnMut(ElementId, &mut Ui),
     mut resize: impl FnMut(Rect, &mut Ui),
@@ -162,6 +269,7 @@ fn run_desktop<R: Presenter>(
     let mut app = Desktop::<_, _, R> {
         title,
         size,
+        decorations,
         ui,
         activate,
         resize: &mut resize,
@@ -188,6 +296,7 @@ struct Desktop<'a, A, P, R> {
     bounds: Option<Rect>,
     title: &'a str,
     size: [u32; 2],
+    decorations: WindowDecorations,
     ui: Ui,
     activate: A,
     paint: P,
@@ -207,6 +316,7 @@ struct Live<R> {
     window: Arc<Window>,
     scene: Option<Scene>,
     cursor: Option<PhysicalPosition<f64>>,
+    active_cursor: CursorIcon,
     modifiers: ModifiersState,
     redraw_queued: bool,
     viewport_changed: bool,
@@ -276,6 +386,14 @@ impl<R> Live<R> {
         sanitized_scale_factor(self.window.scale_factor())
     }
 
+    fn logical_window_size(&self) -> [i32; 2] {
+        let sz = self
+            .window
+            .inner_size()
+            .to_logical::<f64>(self.scale_factor());
+        [sz.width.round() as i32, sz.height.round() as i32]
+    }
+
     fn cursor_position(&self) -> (i32, i32) {
         self.cursor.map_or((i32::MIN, i32::MIN), |cursor| {
             let point = cursor.to_logical::<f64>(self.scale_factor());
@@ -329,6 +447,77 @@ where
         }
     }
 
+    fn sync_cursor(&mut self) {
+        let next = if let Some(live) = &self.live
+            && live.cursor.is_some()
+            && let WindowDecorations::Custom(chrome) = &self.decorations
+            && let Some(edge) = {
+                let (x, y) = live.cursor_position();
+                chrome.hit_resize_edge(live.logical_window_size(), x, y)
+            } {
+            lutara_core::WindowChrome::cursor_for_edge(edge)
+        } else {
+            __platform::cursor(&self.ui)
+        };
+        if let Some(live) = &mut self.live
+            && live.active_cursor != next
+        {
+            live.active_cursor = next;
+            live.window.set_cursor(map_cursor(next));
+            if self.trace {
+                eprintln!("cursor {next:?}");
+            }
+        }
+    }
+
+    fn apply_window_action(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let Some(action) = __platform::take_window_action(&mut self.ui) else {
+            return false;
+        };
+        if self.trace {
+            eprintln!("window_action {action:?}");
+        }
+        let Some(live) = &self.live else {
+            if matches!(action, WindowAction::Close) {
+                event_loop.exit();
+                return true;
+            }
+            return false;
+        };
+        match action {
+            WindowAction::Close => {
+                event_loop.exit();
+                return true;
+            }
+            WindowAction::Minimize => live.window.set_minimized(true),
+            WindowAction::ToggleMaximize => {
+                live.window.set_maximized(!live.window.is_maximized());
+            }
+            WindowAction::Restore => {
+                live.window.set_fullscreen(None);
+                live.window.set_maximized(false);
+            }
+            WindowAction::ToggleFullscreen => {
+                if live.window.fullscreen().is_some() {
+                    live.window.set_fullscreen(None);
+                } else {
+                    live.window
+                        .set_fullscreen(Some(Fullscreen::Borderless(None)));
+                }
+            }
+            WindowAction::DragWindow => {
+                let _ = live.window.drag_window();
+            }
+            WindowAction::DragResize(edge) => {
+                let _ = live.window.drag_resize_window(map_resize_edge(edge));
+            }
+            WindowAction::ShowSystemMenu([x, y]) => {
+                live.window.show_window_menu(LogicalPosition::new(x, y));
+            }
+        }
+        false
+    }
+
     fn dispatch(&mut self, input: Input<'_>) {
         if matches!(
             input,
@@ -357,6 +546,7 @@ where
             }
         }
         self.sync_ime();
+        self.sync_cursor();
         self.sync_accessibility();
     }
 
@@ -434,6 +624,7 @@ where
         }
         let attrs = Window::default_attributes()
             .with_title(self.title)
+            .with_decorations(matches!(self.decorations, WindowDecorations::Native))
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
@@ -479,6 +670,7 @@ where
             window,
             scene: None,
             cursor: None,
+            active_cursor: CursorIcon::Default,
             modifiers: ModifiersState::empty(),
             redraw_queued: false,
             viewport_changed: true,
@@ -515,7 +707,9 @@ where
                     });
                 }
                 self.sync_ime();
+                self.sync_cursor();
                 self.sync_accessibility();
+                self.apply_window_action(event_loop);
             }
         }
     }
@@ -598,6 +792,14 @@ where
                 ..
             } => {
                 let (x, y) = live.cursor_position();
+                let win_size = live.logical_window_size();
+                if let WindowDecorations::Custom(chrome) = &self.decorations
+                    && !__platform::hit_test(&self.ui, x, y)
+                    && chrome.is_drag_region(win_size, x, y)
+                {
+                    live.window.show_window_menu(LogicalPosition::new(x, y));
+                    return;
+                }
                 self.dispatch(Input::Context { x, y });
             }
             WindowEvent::CursorLeft { .. } => {
@@ -609,6 +811,22 @@ where
                 button: MouseButton::Left,
                 ..
             } => {
+                if state == ElementState::Pressed
+                    && let WindowDecorations::Custom(chrome) = &self.decorations
+                {
+                    let (x, y) = live.cursor_position();
+                    let win_size = live.logical_window_size();
+                    if let Some(edge) = chrome.hit_resize_edge(win_size, x, y) {
+                        let _ = live.window.drag_resize_window(map_resize_edge(edge));
+                        return;
+                    }
+                    if !__platform::hit_test(&self.ui, x, y)
+                        && chrome.is_drag_region(win_size, x, y)
+                    {
+                        let _ = live.window.drag_window();
+                        return;
+                    }
+                }
                 let input = live.pointer(state);
                 self.dispatch(input);
             }
@@ -751,6 +969,7 @@ where
             }
             _ => {}
         }
+        self.apply_window_action(event_loop);
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {

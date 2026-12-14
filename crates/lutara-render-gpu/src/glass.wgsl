@@ -80,6 +80,10 @@ fn backdrop(point:vec2f,size:vec2u,stride:u32)->vec4f {
     let p3=scalar(b+17u);
     let p4=scalar(b+18u);
     let p5=scalar(b+19u);
+    let opt_pack=words[b+20u];
+    let spec_mul=f32(opt_pack&255u)*0.01;
+    let abs_mul=f32((opt_pack>>8u)&255u)*0.01;
+    let rim_w=f32((opt_pack>>16u)&255u)*0.01;
     var ray=vec2f(0);
     var shine=0.;
     var attenuation=1.;
@@ -118,9 +122,9 @@ fn backdrop(point:vec2f,size:vec2u,stride:u32)->vec4f {
         let key=dot(normal,vec2f(-0.6,-0.8));
         let glint=pow(max(key,0.),4.)+0.46*pow(max(-key,0.),6.);
         let shoulder=1.-smoothstep(0.,0.31,abs(si-0.77));
-        let rim=1.-smoothstep(0.,1.15,-dist);
-        attenuation=exp(-0.10*(1./ct-1.))*(1.-0.07*u*u*(1.-glint));
-        shine=clamp((reflectance*u*u+glint*shoulder*0.18+rim*(0.12+0.38*glint))*p5,0.,0.84);
+        let rim=select(0.,1.-smoothstep(0.,rim_w,-dist),rim_w>0.001);
+        attenuation=exp(-0.10*abs_mul*(1./ct-1.))*(1.-0.07*abs_mul*u*u*(1.-glint));
+        shine=clamp((reflectance*u*u+glint*shoulder*0.18*spec_mul+rim*(0.12+0.38*glint))*p5,0.,0.84);
     } else if mode==2u && p0>0. {
         // Cylindrical fluted glass ribs along angle p3.
         let ca=cos(p3);

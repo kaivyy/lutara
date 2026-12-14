@@ -11,19 +11,70 @@
 use crate::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-/// Explicit single-line text size and color.
+/// Explicit single-line or wrapped text style with optional family, weight,
+/// italic posture, and explicit line height.
 pub struct TextStyle {
     pub size: u8,
     pub color: Color,
+    pub family: Option<&'static str>,
+    pub weight: u16,
+    pub italic: bool,
+    pub line_height_px: Option<u8>,
 }
 
 impl TextStyle {
     pub const fn new(size: u8, color: Color) -> Self {
-        Self { size, color }
+        Self {
+            size,
+            color,
+            family: None,
+            weight: 400,
+            italic: false,
+            line_height_px: None,
+        }
+    }
+
+    /// Select an explicitly loaded caller font family (e.g. `"Liberation Serif"`, `"Liberation Mono"`).
+    pub const fn family(mut self, name: &'static str) -> Self {
+        self.family = Some(name);
+        self
+    }
+
+    /// Set OpenType font weight (`100..=900`; `400` = regular, `700` = bold).
+    pub const fn weight(mut self, weight: u16) -> Self {
+        self.weight = if weight < 100 {
+            100
+        } else if weight > 900 {
+            900
+        } else {
+            weight
+        };
+        self
+    }
+
+    /// Convenience helper for bold (`weight = 700`).
+    pub const fn bold(mut self) -> Self {
+        self.weight = 700;
+        self
+    }
+
+    /// Enable italic posture when an italic face is loaded.
+    pub const fn italic(mut self) -> Self {
+        self.italic = true;
+        self
+    }
+
+    /// Override line height in logical pixels (defaults to `size + 8`).
+    pub const fn line_height_px(mut self, pixels: u8) -> Self {
+        self.line_height_px = Some(pixels);
+        self
     }
 
     pub(crate) fn line_height(self) -> i32 {
-        i32::from(self.size.max(1)) + 8
+        match self.line_height_px {
+            Some(lh) => i32::from(lh.max(self.size.max(1))),
+            None => i32::from(self.size.max(1)) + 8,
+        }
     }
 }
 
@@ -503,8 +554,8 @@ impl ButtonSize {
     }
 }
 
-/// Local overrides for a themed button. Interaction treatment is applied to
-/// the resulting base colors. Disabled colors take precedence.
+/// Local overrides for a themed button, including independent per-state
+/// fills, borders, foreground ink, border width, and shadow control.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ButtonStyle {
     pub fill: Option<Color>,
@@ -513,6 +564,17 @@ pub struct ButtonStyle {
     pub focus: Option<Color>,
     pub radius: Option<u8>,
     pub padding: Option<(u8, u8)>,
+    pub hover_fill: Option<Color>,
+    pub pressed_fill: Option<Color>,
+    pub hover_foreground: Option<Color>,
+    pub pressed_foreground: Option<Color>,
+    pub hover_border: Option<Color>,
+    pub pressed_border: Option<Color>,
+    pub disabled_fill: Option<Color>,
+    pub disabled_foreground: Option<Color>,
+    pub disabled_border: Option<Color>,
+    pub border_width: Option<u8>,
+    pub shadow: Option<u8>,
 }
 
 impl ButtonStyle {
@@ -524,6 +586,17 @@ impl ButtonStyle {
             focus: None,
             radius: None,
             padding: None,
+            hover_fill: None,
+            pressed_fill: None,
+            hover_foreground: None,
+            pressed_foreground: None,
+            hover_border: None,
+            pressed_border: None,
+            disabled_fill: None,
+            disabled_foreground: None,
+            disabled_border: None,
+            border_width: None,
+            shadow: None,
         }
     }
 
@@ -554,6 +627,142 @@ impl ButtonStyle {
 
     pub const fn padding(mut self, horizontal: u8, vertical: u8) -> Self {
         self.padding = Some((horizontal, vertical));
+        self
+    }
+
+    pub const fn hover_fill(mut self, color: Color) -> Self {
+        self.hover_fill = Some(color);
+        self
+    }
+
+    pub const fn pressed_fill(mut self, color: Color) -> Self {
+        self.pressed_fill = Some(color);
+        self
+    }
+
+    pub const fn hover_foreground(mut self, color: Color) -> Self {
+        self.hover_foreground = Some(color);
+        self
+    }
+
+    pub const fn pressed_foreground(mut self, color: Color) -> Self {
+        self.pressed_foreground = Some(color);
+        self
+    }
+
+    pub const fn hover_border(mut self, color: Color) -> Self {
+        self.hover_border = Some(color);
+        self
+    }
+
+    pub const fn pressed_border(mut self, color: Color) -> Self {
+        self.pressed_border = Some(color);
+        self
+    }
+
+    pub const fn disabled_colors(
+        mut self,
+        fill: Color,
+        foreground: Color,
+        border: Option<Color>,
+    ) -> Self {
+        self.disabled_fill = Some(fill);
+        self.disabled_foreground = Some(foreground);
+        self.disabled_border = border;
+        self
+    }
+
+    /// Explicit border stroke thickness in logical pixels (`1..=6`).
+    pub const fn border_width(mut self, pixels: u8) -> Self {
+        self.border_width = Some(if pixels < 1 {
+            1
+        } else if pixels > 6 {
+            6
+        } else {
+            pixels
+        });
+        self
+    }
+
+    /// Explicit drop-shadow softness (`Some(0)` disables default elevation shadow).
+    pub const fn shadow(mut self, pixels: u8) -> Self {
+        self.shadow = Some(if pixels > 32 { 32 } else { pixels });
+        self
+    }
+}
+
+/// Customizable scrollbar track and thumb visual tokens for `ScrollArea` and `List`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScrollbarStyle {
+    pub track: Option<Color>,
+    pub thumb: Option<Color>,
+    pub hover_thumb: Option<Color>,
+    pub focused_thumb: Option<Color>,
+    pub width: Option<u8>,
+    pub radius: Option<u8>,
+    pub min_thumb: Option<u8>,
+    pub hidden: bool,
+}
+
+impl ScrollbarStyle {
+    pub const fn new() -> Self {
+        Self {
+            track: None,
+            thumb: None,
+            hover_thumb: None,
+            focused_thumb: None,
+            width: None,
+            radius: None,
+            min_thumb: None,
+            hidden: false,
+        }
+    }
+
+    pub const fn track(mut self, color: Color) -> Self {
+        self.track = Some(color);
+        self
+    }
+
+    pub const fn thumb(mut self, color: Color) -> Self {
+        self.thumb = Some(color);
+        self
+    }
+
+    pub const fn hover_thumb(mut self, color: Color) -> Self {
+        self.hover_thumb = Some(color);
+        self
+    }
+
+    pub const fn focused_thumb(mut self, color: Color) -> Self {
+        self.focused_thumb = Some(color);
+        self
+    }
+
+    /// Thumb thickness in logical pixels (`2..=12`, default `6`).
+    pub const fn width(mut self, pixels: u8) -> Self {
+        self.width = Some(if pixels < 2 {
+            2
+        } else if pixels > 12 {
+            12
+        } else {
+            pixels
+        });
+        self
+    }
+
+    pub const fn radius(mut self, pixels: u8) -> Self {
+        self.radius = Some(pixels);
+        self
+    }
+
+    pub const fn min_thumb(mut self, pixels: u8) -> Self {
+        self.min_thumb = Some(if pixels < 8 { 8 } else { pixels });
+        self
+    }
+
+    /// Hide the visual scrollbar track and thumb while keeping wheel/keyboard scrolling active.
+    pub const fn hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
         self
     }
 }
@@ -760,8 +969,10 @@ pub struct ButtonPaint {
     pub fill: Color,
     pub foreground: Color,
     pub border: Option<Color>,
+    pub border_width: u8,
     pub focus: Color,
     pub radius: u8,
+    pub shadow: Option<u8>,
 }
 
 impl ButtonStyle {
@@ -784,19 +995,29 @@ impl ButtonStyle {
             ButtonVariant::Ghost => (Color(0, 0, 0, 0), colors.foreground, None),
             ButtonVariant::Destructive => (colors.danger, colors.on_danger, None),
         };
-        let foreground = self.foreground.unwrap_or(base_fg);
+        let base_foreground = self.foreground.unwrap_or(base_fg);
         let fill = self.fill.unwrap_or(base_fill);
         let resolved_fill = if disabled {
-            if variant == ButtonVariant::Ghost && self.fill.is_none() {
+            if let Some(df) = self.disabled_fill {
+                df
+            } else if variant == ButtonVariant::Ghost && self.fill.is_none() {
                 Color(0, 0, 0, 0)
             } else {
                 colors.secondary
             }
+        } else if state.pressed
+            && let Some(pf) = self.pressed_fill
+        {
+            pf
+        } else if state.hovered
+            && let Some(hf) = self.hover_fill
+        {
+            hf
         } else if variant == ButtonVariant::Ghost && self.fill.is_none() {
             if state.pressed {
                 interaction_fill(
                     colors.secondary,
-                    foreground,
+                    base_foreground,
                     Interaction {
                         hovered: false,
                         pressed: true,
@@ -809,16 +1030,16 @@ impl ButtonStyle {
                 Color(0, 0, 0, 0)
             }
         } else {
-            let active = interaction_fill(fill, foreground, state);
+            let active = interaction_fill(fill, base_foreground, state);
             // Keep stock destructive / primary ink legible when the rest pair
             // has little contrast headroom. Explicit palettes retain control.
             if (state.hovered || state.pressed)
                 && self.fill.is_none()
                 && self.foreground.is_none()
                 && matches!(variant, ButtonVariant::Primary | ButtonVariant::Destructive)
-                && active.contrast_ratio(foreground) < 4.5
+                && active.contrast_ratio(base_foreground) < 4.5
             {
-                let away = if foreground.luminance() > fill.luminance() {
+                let away = if base_foreground.luminance() > fill.luminance() {
                     Color::rgb(0, 0, 0)
                 } else {
                     Color::rgb(255, 255, 255)
@@ -828,12 +1049,32 @@ impl ButtonStyle {
                 active
             }
         };
+        let resolved_foreground = if disabled {
+            self.disabled_foreground.unwrap_or(colors.muted)
+        } else if state.pressed {
+            self.pressed_foreground.unwrap_or(base_foreground)
+        } else if state.hovered {
+            self.hover_foreground.unwrap_or(base_foreground)
+        } else {
+            base_foreground
+        };
+        let resolved_border = if disabled {
+            self.disabled_border.or(self.border).or(base_border)
+        } else if state.pressed {
+            self.pressed_border.or(self.border).or(base_border)
+        } else if state.hovered {
+            self.hover_border.or(self.border).or(base_border)
+        } else {
+            self.border.or(base_border)
+        };
         ButtonPaint {
             fill: resolved_fill,
-            foreground: if disabled { colors.muted } else { foreground },
-            border: self.border.or(base_border),
+            foreground: resolved_foreground,
+            border: resolved_border,
+            border_width: self.border_width.unwrap_or(1).clamp(1, 6),
             focus: self.focus.unwrap_or(colors.focus),
             radius: self.radius.unwrap_or(theme.button_radius),
+            shadow: self.shadow,
         }
     }
 }

@@ -2,7 +2,7 @@
 use crate::core::RectExt;
 use std::ops::RangeInclusive;
 
-use super::{ElementId, Key, Label, Role, Ui, layout::Layout};
+use super::{ElementId, Key, Label, Ui, layout::Layout};
 use crate::{Color, Rect};
 
 /// A horizontal control with a label and a numeric readout.
@@ -148,7 +148,7 @@ impl Ui {
     }
 
     pub(crate) fn dragging_slider(&self) -> bool {
-        self.pointer.is_some_and(|id| id.role == Role::Slider)
+        self.pointer.is_some_and(|id| self.is_builtin_slider(id))
     }
 
     pub(super) fn slider_key(&mut self, key: Key) -> Option<ElementId> {
