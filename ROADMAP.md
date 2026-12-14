@@ -232,6 +232,33 @@ the Performance Lab and matched framework comparisons on the roadmap.
 
 ## Phase 7 · Production validation and release
 
+### Phase 7A · Public developer preview and distribution (updated cumulative priority)
+
+Approved execution sequence preserving every earlier phase and unresolved qualification gate (`kiviTuner` and the full native Gallery are not prerequisites for public developer preview distribution):
+
+1. Phase 0 — Research and competitor audits (complete).
+2. Phase 1 — Architecture and benchmark foundation (targeted Linux scope complete; Windows/macOS gates open).
+3. Phase 2 — Rendering and platform foundation (Linux offscreen/Xvfb complete; physical desktop & Windows/macOS gates open).
+4. Phase 3 — Modern UI foundation (Linux internal & opt-in services complete; live AT-SPI/IME/multilingual font gates open).
+5. Phase 4A–4B.1 — Premium FX audit, ordered compositor, and modular workspace architecture (Linux scope complete).
+6. Phase 4C–4C.2 — Premium effects, materials, motion, and visual craft refinement (Linux scope complete).
+7. Phase 4E-A — Premium UI, `SurfaceStyle`, `DataGrid`, and `HexView` (Linux scope complete).
+8. Phase 4E-B — Advanced visualization, 2D `Canvas`, charts, heatmaps, and waveforms (Linux scope complete).
+9. Phase 4E-C — Docking, multi-window, assets, embedded 3D, and interop (Linux scope complete; decoder adoption gated).
+10. Phase 4E-D — Professional editor toolkit (`lutara-editor`) and `CustomMaterial` (Linux scope complete).
+11. Final Phase 4E refinement (checkpointed at `1c971cdb`).
+12. Phase 4D.0 — Unrestricted customization and custom window chrome (checkpointed at `bde475fe`; visual direction accepted as a development-preview baseline).
+13. **Phase 7A.1 (current milestone)** — Secure public developer preview preparation (`0.1.0-dev.2` metadata & workspace packaging, security/license/crates.io audits, curated lossless showcase, premium README, pinned GitHub Actions CI/CD, public templates/docs, external consumer verification, static website plan) and reviewed normal push of `dev` to private `kaivyy/lutara`.
+14. **Phase 7A.2 (approval-gated)** — Approved public GitHub repository visibility for `kaivyy/lutara`.
+15. **Phase 7A.3 (approval-gated)** — Approved `0.1.0-dev.2` crates.io dev prerelease in topological dependency order (`lutara-core` -> `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu` -> `lutara-editor`, `lutara-platform` -> `lutara`), registry verification, and annotated release tag.
+16. **Phase 7A.4 (approval-gated)** — Official lightweight static website and documentation at `https://lutara.kaivylabs.com` ([website plan](docs/website-plan.md)).
+17. Phase 4D — Incremental Component Gallery, FX Gallery, and Interactive Lab (`examples/`-isolated).
+18. Phase 5 — Extreme performance, memory, build-time, and energy optimization.
+19. Phase 7B — Continuous releases, CLI, documentation, and ecosystem validation.
+20. Future Web — Genuine WASM/WebGPU interactive playground.
+21. Phase 6 — Independent `kiviTuner` consumer adoption.
+22. Future — Native Android/iOS, language bindings (C ABI/C++/Go/Python), MCP/RPC, and optional direct backends.
+
 | Gate | Definition |
 | --- | --- |
 | Objectives | Establish desktop release readiness under MIT OR Apache-2.0. |

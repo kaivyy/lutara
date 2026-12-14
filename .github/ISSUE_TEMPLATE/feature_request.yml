@@ -1,0 +1,28 @@
+name: Feature Proposal
+description: Propose a focused framework capability aligned with Lutara's roadmap
+title: "[Proposal]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lutara prioritizes minimal dependencies, `#![forbid(unsafe_code)]`, backend-neutral public UI APIs, and explicit resource bounds.
+        Please check `ROADMAP.md` before proposing new framework scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Concrete use case
+      description: What real application need cannot be built cleanly with existing Lutara primitives (`Custom`, `CustomLayout`, `VectorIcon`, `CustomMaterial`, etc.)?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed minimal API and ownership boundary
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Dependency, performance, and platform considerations
+      description: Mention any new dependencies, memory/GPU bounds, or OS-specific behavior.

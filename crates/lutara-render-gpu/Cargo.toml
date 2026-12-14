@@ -2,9 +2,16 @@
 name = "lutara-render-gpu"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
-description = "Vulkan GPU quad and optical glass renderer for Lutara"
+homepage.workspace = true
+documentation = "https://docs.rs/lutara-render-gpu"
+readme = "README.md"
+description = "Vulkan GPU quad, optical glass, local accent, and optional 3D viewport renderer for Lutara"
+keywords = ["gui", "rendering", "vulkan", "wgpu", "lutara"]
+categories = ["graphics", "rendering"]
 
 [features]
 default = []

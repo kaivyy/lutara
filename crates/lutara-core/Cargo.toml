@@ -2,9 +2,16 @@
 name = "lutara-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
-description = "Backend-independent core types, geometry, styling tokens, and 2D scene representation for Lutara"
+homepage.workspace = true
+documentation = "https://docs.rs/lutara-core"
+readme = "README.md"
+description = "Backend-independent core types, geometry, styling tokens, vector icons, window chrome contracts, and 2D scene representation for Lutara"
+keywords = ["gui", "ui", "scene", "layout", "lutara"]
+categories = ["gui", "graphics"]
 
 [features]
 default = []

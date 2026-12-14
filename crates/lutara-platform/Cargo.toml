@@ -2,9 +2,16 @@
 name = "lutara-platform"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
-description = "Linux desktop window lifecycle, softbuffer CPU presenter, clipboard, and accessibility integration for Lutara"
+homepage.workspace = true
+documentation = "https://docs.rs/lutara-platform"
+readme = "README.md"
+description = "Linux desktop window lifecycle, custom chrome, softbuffer CPU presenter, clipboard, and accessibility integration for Lutara"
+keywords = ["gui", "windowing", "linux", "accessibility", "lutara"]
+categories = ["gui", "os", "accessibility"]
 
 [features]
 default = []

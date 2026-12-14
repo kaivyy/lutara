@@ -27,7 +27,14 @@ The following repository assets were authored independently for Lutara under `MI
 - Vector-free geometric UI icons rendered via `crates/lutara-ui/src/ui/` (`crates/lutara-ui/src/ui/visual_paint.rs`)
 - Procedural example illustration pixel array: `examples/shared/landscape.rs`
 - Phase 2A counter golden captures (`research/benchmarks/lutara-cpu-foundation/screenshots/{before,after}.{ppm,png}`)
-- Curated showcase PNG captures (`docs/assets/*.png`)
+- Curated showcase captures (`docs/assets/*.png` and lossless `docs/assets/showcase/*.webp`)
+
+### Phase 4D.0 and Phase 7A.1 distribution provenance
+
+- All 7 workspace crates (`lutara`, `lutara-core`, `lutara-ui`, `lutara-editor`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-platform`) ship identical `LICENSE-MIT` and `LICENSE-APACHE` files inside every `.crate` package archive.
+- Published `.crate` packages exclude `docs/**`, `examples/**`, `research/**`, `tests/**`, `tools/**`, `website/**`, and internal phase harnesses so no third-party font files (`IBMPlexSans-Text.ttf`, `NotoSansArabic-vf.ttf`) or large showcase captures are redistributed inside crates.io tarballs.
+- Phase 4D.0 multi-font verification (`src/phase4d0.rs`) optionally loads system-installed `Liberation{Sans,Serif,Mono}` fonts (SIL OFL-1.1) at runtime via `TextEngine::load_font` with graceful fallback to the pinned test fixture; no external fonts are bundled into Lutara.
+- Zero external dependencies were added in Phase 4D.0 or Phase 7A.1 (`327` locked external registry pins remain byte-identical). Full PNG, JPEG, WebP, and SVG document decoders remain approval-gated (MPL-2.0 `resvg` remains rejected for Lutara core), and macOS `dispatch 0.2.0` remains an open license blocker.
 
 ## 3. Pinned Direct Crate Dependencies
 

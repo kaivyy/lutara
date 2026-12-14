@@ -1,11 +1,22 @@
 # Changelog
 
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
-The project uses Semantic Versioning (`0.1.0-dev.1` marks the initial GitHub Foundation Checkpoint after Phase 3J Final Integration).
+The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` is the prepared development preview release candidate pending explicit public visibility and crates.io approval).
 
-## [Unreleased]
+## [0.1.0-dev.2] - Unreleased (Development Preview Preparation)
 
 ### Added
+
+- **Phase 7A.1 Secure Public Developer Preview Preparation:**
+  - Prepared consistent workspace publication metadata across all `7` acyclic crates (`version = "0.1.0-dev.2"`, `rust-version = "1.100.1"`, `homepage = "https://lutara.kaivylabs.com"`, per-crate `documentation`, `keywords`, `categories`, `README.md`, identical `LICENSE-MIT` and `LICENSE-APACHE` files, and clean `.crate` exclusions totaling `431.5 KiB` compressed across all `7` crates with `lutara` at `64.0 KiB`).
+  - Curated `12` 100% pixel-identical lossless WebP showcase captures (`docs/assets/showcase/*.webp`, `841.5 KiB` total, zero EXIF/XMP metadata, excluded from crates.io packages) from verified Intel UHD Graphics 630 Vulkan Phase 4D.0 and Final 4E refinement runs.
+  - Authored public international English [README.md](README.md) with compiled verified Rust examples, updated [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), GitHub issue/PR templates, and static website plan [docs/website-plan.md](docs/website-plan.md).
+  - Added least-privilege pinned-SHA GitHub Actions CI workflows (`.github/workflows/ci.yml`, manual `gpu-qualification.yml`, manual-approval `release-crates.yml`) and `tools/check-ci-isolation.py` enforcing `327` locked external pins, `11/11` feature graphs, and `#![forbid(unsafe_code)]`.
+  - Verified `4` standalone external consumer applications outside the Lutara workspace (`minimal_logic` `2` external crates, `desktop_cpu` `103`, `desktop_gpu` `140`, `advanced_optional` `144`).
+
+### Fixed
+
+- Fixed broken rustdoc intra-doc link in `crates/lutara-core/src/chrome.rs` and annotated `clippy::approx_constant` in `crates/lutara-core/src/accent.rs` without changing float behavior so `cargo doc` (`-D warnings`) and scoped `cargo clippy` pass cleanly.
 
 - **Phase 4D.0 Unrestricted Customization (preparatory submilestone before Phase 4D; Linux technical, efficiency & no-fork extensibility qualified; visual direction accepted as development-preview baseline; physical desktop, non-Linux chrome & decoder gates open):**
   - Added headless & custom-painted `Custom` / `CustomPaint` widget (`Role::Custom`, focus, keyboard/pointer dispatch, semantic `value`/`checked`/`selected`, `sensitive` redaction, per-widget `CursorIcon`) alongside `Stack` (Z-layered composition) and `CustomLayout` (`LayoutSolver` dropped immediately after layout with zero retained closures).

@@ -1,0 +1,53 @@
+name: Bug Report
+description: Report a reproducible defect in Lutara
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue in Lutara (`0.1.0-dev.2` development preview).
+        For suspected security vulnerabilities, please use GitHub Private Vulnerability Reporting instead of opening a public issue.
+  - type: input
+    id: commit_or_version
+    attributes:
+      label: Commit SHA or version
+      placeholder: "e.g. 0.1.0-dev.2 or exact commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Feature profile
+      options:
+        - default (logic-only)
+        - cpu-headless
+        - desktop-cpu (Linux)
+        - desktop-gpu (Linux Vulkan)
+        - editor
+        - visualization
+        - viewport-3d (Linux Vulkan)
+        - native-clipboard
+        - accessibility
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Rust version, and GPU/display environment
+      placeholder: "e.g. Linux x86_64, rustc 1.100.1, X11/Wayland, Intel UHD 630"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Provide a small runnable Rust snippet or exact `cargo` command.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. actual behavior
+    validations:
+      required: true

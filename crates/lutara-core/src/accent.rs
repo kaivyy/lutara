@@ -747,6 +747,7 @@ impl Field {
             for i in 0..count {
                 let [bx, by] = a.points[i];
                 if drift > 0.0 && a.speed > 0.0 {
+                    #[allow(clippy::approx_constant)]
                     let ph = ang_base + (i as f32 + 1.0) * 1.618_034 + (a.seed & 255) as f32 * 0.03;
                     let dx = ph.cos() * drift;
                     let dy = (ph * 0.77 + 1.1).sin() * drift;

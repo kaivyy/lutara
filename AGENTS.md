@@ -250,9 +250,16 @@ external crates, `#![forbid(unsafe_code)]`, bounded `64`-entry / `128 KiB` vecto
 icon raster cache, zero retained layout closures, and `10` independent `1280x800`
 visual identities (`research/reports/phase-4d0-unrestricted-customization.md` and
 `research/reports/phase-4d0-evidence/`). Preserve capability-honest OS reporting
-(`ChromeCapabilities`) and keep owner visual acceptance, non-Linux native chrome
-and GPU, and external image/SVG decoders separately gated. Phase 4D Gallery &
-Interactive Lab needs separate approval.
+(`ChromeCapabilities`) and keep non-Linux native chrome and GPU, physical
+desktop verification, and external image/SVG decoders separately gated. **Phase
+7A.1** prepares the `0.1.0-dev.2` public developer preview baseline (anchored on
+Phase 4D.0 checkpoint `bde475fe`, `327` external `Cargo.lock` pins
+byte-identical, `431.5 KiB` compressed workspace `.crate` archives, pinned-SHA
+least-privilege CI, `tools/check-ci-isolation.py`, external consumer
+verification, and static website plan `docs/website-plan.md`). Public visibility
+(Phase 7A.2), crates.io publication (Phase 7A.3), website deployment (Phase
+7A.4), and Phase 4D Gallery & Interactive Lab each require separate explicit
+owner approval.
 
 ## Anti-bloat rules
 

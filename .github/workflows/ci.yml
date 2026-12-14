@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt-clippy-docs:
+    name: Format, Scoped Clippy & Rustdoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: fmt-clippy-docs
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Scoped Clippy (logic workspace)
+        run: cargo clippy --locked --workspace --no-default-features --lib --tests -- -A clippy::all -D clippy::correctness -D clippy::suspicious
+      - name: Scoped Clippy (CPU and visualization)
+        run: cargo clippy --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara-render-cpu -p lutara --no-default-features --features cpu-headless,visualization --lib -- -A clippy::all -D clippy::correctness -D clippy::suspicious
+      - name: Verify documentation builds cleanly
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps -p lutara-core -p lutara-ui -p lutara-editor -p lutara-render-cpu -p lutara --no-default-features --features cpu-headless,visualization
+
+  logic-and-isolation:
+    name: Logic Tests, Provenance & Feature Isolation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: logic-isolation
+      - name: Verify lock provenance, 11 feature graphs, and zero unsafe
+        run: python3 tools/check-ci-isolation.py
+      - name: Run core, UI, editor, and public API-only logic tests
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization
+      - name: Run logic-only beginner examples
+        run: |
+          cargo run --locked --no-default-features --example customize
+          cargo run --locked --no-default-features --example data_grid
+          cargo run --locked --no-default-features --example hex_editor
+          cargo run --locked --no-default-features --example semantics
+          cargo run --locked --no-default-features --features editor --example editor_toolkit
+
+  cpu-headless:
+    name: CPU Headless & Visualization Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cpu-headless
+      - name: Test CPU renderer crate
+        run: cargo test --locked -p lutara-render-cpu --features canvas
+      - name: Test CPU headless, visualization, and public API render suite
+        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization
+
+  linux-workspace-and-package:
+    name: Linux All-Features Check & Cargo Packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: linux-workspace-package
+      - name: Check entire Linux workspace with all features and targets
+        run: cargo check --locked --workspace --all-features --all-targets
+      - name: Test platform accessibility and GPU unit suites (no GPU device required)
+        run: |
+          cargo test --locked -p lutara-platform --features accessibility
+          cargo test --locked -p lutara-render-gpu --features viewport-3d
+          cargo test --locked -p lutara --no-default-features --features desktop-gpu,viewport-3d --lib
+      - name: Verify Cargo packaging for all 7 workspace crates
+        run: cargo package --workspace --locked
+
+  portable-cross-platform-compile:
+    name: Portable Logic & CPU Compile Check (Non-Native)
+    # Note: compilation and logic/CPU tests on Windows/macOS do NOT constitute
+    # native DX12, Metal, or desktop windowing qualification.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: portable-${{ matrix.os }}
+      - name: Verify portable logic and editor crates build and pass tests
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization
+      - name: Verify portable CPU headless profile compiles
+        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization

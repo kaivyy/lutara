@@ -1,0 +1,76 @@
+name: Publish Crates (Manual Approval)
+
+# Never runs automatically on push to dev or main.
+# Publication requires explicit manual dispatch, version confirmation, and
+# approval on the protected GitHub `crates-io-release` environment.
+#
+# Authentication policy:
+# - Subsequent releases prefer crates.io Trusted Publishing (OIDC, `id-token: write`).
+# - For the initial creation of brand-new crates on crates.io, follow crates.io's
+#   official initial-publication authentication flow (either Trusted Publishing
+#   configured on crates.io or a short-lived scoped maintainer token stored only
+#   as a protected environment secret, never committed to Git).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected workspace prerelease version (e.g. 0.1.0-dev.2)"
+        required: true
+        type: string
+      dry_run:
+        description: "Run packaging and dry-run verification without publishing"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-publish:
+    name: Verify & Publish Workspace Crates
+    runs-on: ubuntu-latest
+    environment: crates-io-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Verify workspace version matches requested input
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          ws = tomllib.loads(open("Cargo.toml").read())["workspace"]["package"]["version"]
+          req = os.environ["REQUESTED_VERSION"]
+          assert ws == req, f"Cargo.toml workspace version {ws!r} != requested {req!r}"
+          assert "-dev." in ws, f"Refusing non-dev prerelease version {ws!r} via Phase 7A workflow"
+          print(f"Verified workspace version: {ws}")
+          PY
+      - name: Verify provenance, feature isolation, and zero unsafe
+        run: python3 tools/check-ci-isolation.py
+      - name: Verify full workspace packaging
+        run: cargo package --workspace --locked
+      - name: Dry-run publication order check
+        if: ${{ inputs.dry_run }}
+        run: |
+          echo "Dry-run mode enabled. No packages will be uploaded to crates.io."
+          echo "Dependency-first publication order:"
+          echo "  1. lutara-core"
+          echo "  2. lutara-ui, lutara-render-cpu, lutara-render-gpu"
+          echo "  3. lutara-editor, lutara-platform"
+          echo "  4. lutara"
+          cargo publish --workspace --locked --dry-run
+      - name: Publish workspace in topological dependency order
+        if: ${{ !inputs.dry_run }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "ERROR: Protected environment secret CRATES_IO_TOKEN (or configured OIDC auth step) is required for live publishing."
+            exit 1
+          fi
+          cargo publish --workspace --locked

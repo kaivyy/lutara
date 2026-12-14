@@ -48,7 +48,7 @@ pub enum ControlsSide {
 /// Application-requested native window lifecycle or chrome action.
 ///
 /// Custom titlebars, traffic-light controls, or application shortcuts enqueue
-/// these actions through [`Ui::request_window_action`] without importing
+/// these actions through `Ui::request_window_action` without importing
 /// backend windowing types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WindowAction {

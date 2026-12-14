@@ -2,9 +2,16 @@
 name = "lutara-editor"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/lutara-editor"
+readme = "README.md"
 description = "Optional professional editor toolkit primitives (timeline, node graph, inspector, hierarchy, gizmos, commands, assets) for Lutara"
+keywords = ["gui", "editor", "timeline", "node-graph", "lutara"]
+categories = ["gui", "visualization"]
 
 [features]
 default = []

@@ -2,9 +2,16 @@
 name = "lutara-render-cpu"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
-description = "Software tiny-skia and backdrop glass renderer for Lutara"
+homepage.workspace = true
+documentation = "https://docs.rs/lutara-render-cpu"
+readme = "README.md"
+description = "Software tiny-skia, canvas, and backdrop glass renderer for Lutara"
+keywords = ["gui", "rendering", "2d", "cpu", "lutara"]
+categories = ["graphics", "rendering"]
 
 [features]
 default = []

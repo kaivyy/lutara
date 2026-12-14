@@ -2,9 +2,17 @@
 name = "lutara-ui"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
-description = "UI components, flex layout, input dispatch, text editing, semantics, and optional text shaping for Lutara"
+homepage.workspace = true
+documentation = "https://docs.rs/lutara-ui"
+readme = "README.md"
+description = "UI components, flex and custom layout, input dispatch, text editing, semantics, plots, docking, and optional text shaping for Lutara"
+keywords = ["gui", "ui", "widgets", "layout", "lutara"]
+categories = ["gui"]
+exclude = ["src/ui/*_tests.rs"]
 
 [features]
 default = []
