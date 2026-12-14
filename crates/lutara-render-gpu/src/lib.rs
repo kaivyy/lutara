@@ -608,12 +608,32 @@ impl SceneRenderer {
                 if needed == 0 {
                     self.ports.clear();
                 } else {
+                    let placements = scene.placements();
+                    let mut scratch = 0;
+                    let bytes: u64 = self
+                        .batch
+                        .ports
+                        .iter()
+                        .map(|&(_, i, size)| {
+                            let mesh = &placements[i].view.mesh;
+                            // One packing vector is live at a time across all viewport uploads.
+                            scratch = scratch.max(viewport::Renderer::packing_bytes(mesh));
+                            viewport::Renderer::required(mesh, size)
+                        })
+                        .sum();
+                    if bytes + scratch as u64 > 40 * 1024 * 1024 {
+                        return Err(
+                            "combined physical viewport targets and buffers exceed 40 MiB".into(),
+                        );
+                    }
                     self.ports.truncate(needed);
+                    for (port, &(_, i, size)) in self.ports.iter_mut().zip(&self.batch.ports) {
+                        port.trim(&placements[i].view.mesh, size);
+                    }
                     while self.ports.len() < needed {
                         self.ports
                             .push(viewport::Renderer::new(&self.device, self.format));
                     }
-                    let placements = scene.placements();
                     for (slot_idx, &(_, placement_idx, size)) in self.batch.ports.iter().enumerate()
                     {
                         let p = &placements[placement_idx];
@@ -651,9 +671,9 @@ impl SceneRenderer {
         }
         if self.trace {
             #[cfg(feature = "viewport-3d")]
-            let extra = self.ports.len() * 2;
+            let port_count = self.ports.len();
             #[cfg(not(feature = "viewport-3d"))]
-            let extra = 0;
+            let port_count = 0;
             let custom_pipes = self.custom.as_ref().map_or(0, |c| c.pipeline_count());
             let ext_pipes = usize::from(self.external.is_some());
             if self.batch.plan.fallback() > 0 || (!active && self.batch.plan.active()) {
@@ -675,10 +695,10 @@ impl SceneRenderer {
                     + self.masks.as_ref().map_or(0, w::Buffer::size),
                 (if active || self.fx.is_some() { 4 } else { 1 })
                     + usize::from(self.accents.is_some())
-                    + extra
+                    + port_count * 4
                     + custom_pipes
                     + ext_pipes,
-                (if active { 2 } else { 0 }) + extra,
+                (if active { 2 } else { 0 }) + port_count * 2,
                 u64::from(width) * u64::from(height) * 4,
                 self.batch.image_bytes,
             );
@@ -694,6 +714,7 @@ impl SceneRenderer {
         let ports_slice = &self.ports;
         let batch = &self.batch;
         let trace = self.trace;
+        let mut uniform_upload = 0;
         let mut custom_cache = self.custom.as_deref_mut();
         let mut external_comp = self.external.as_deref_mut();
 
@@ -785,6 +806,7 @@ impl SceneRenderer {
                                                 pass,
                                                 &batch.customs[idx],
                                                 idx,
+                                                &mut uniform_upload,
                                                 viewport,
                                             )
                                         });
@@ -805,6 +827,7 @@ impl SceneRenderer {
                                                     pass,
                                                     &batch.externals[idx],
                                                     idx,
+                                                    &mut uniform_upload,
                                                     viewport,
                                                 )
                                             },
@@ -869,6 +892,9 @@ impl SceneRenderer {
             );
         } else {
             base(encoder, 0..count, None);
+        }
+        if trace && (!batch.customs.is_empty() || !batch.externals.is_empty()) {
+            eprintln!("material_uniform_upload_bytes={uniform_upload}");
         }
         Ok(())
     }

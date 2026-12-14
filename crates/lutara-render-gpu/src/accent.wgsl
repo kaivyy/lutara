@@ -338,7 +338,9 @@ fn slab_normal(p: vec2f, h: vec2f, r: f32, d: f32, bevel: f32, dome: f32) -> vec
         let pool = bell((ray.y-0.58)/(0.19+edge));
         let tone = 0.02+0.38*sky+0.36*pool+0.28*window;
         let light = 0.32*window+0.36*strip+0.22*pow(1.-ndv,3.);
-        var rgb = mix(second.rgb,v.color.rgb,tone)+vec3f(light);
+        // Broad rough reflections stay inside the material's tonal range.
+        let gloss = 1.-smoothstep(0.18,0.60,radius);
+        var rgb = mix(second.rgb,v.color.rgb,mix(0.34+0.42*tone,tone,gloss))+vec3f(light*mix(0.24,1.,gloss));
         if param_a > 0.0 {
             let ph = (1.0 - ndv) * 1.6 + h0 * 0.9 + progress * 0.25;
             let spec = 0.5 + 0.5 * cos(TAU * (ph + vec3f(0.0, 0.33, 0.67)));
@@ -361,7 +363,7 @@ fn slab_normal(p: vec2f, h: vec2f, r: f32, d: f32, bevel: f32, dome: f32) -> vec
         let spec = pow(sat(dot(n, normalize(ldir + vec3f(0.0, 0.0, 1.0)))), 32.0);
         let fresnel = 0.12 + 0.88 * pow(1.0 - ndv, 3.0);
         let base_rgb = mix(v.color.rgb, second.rgb, 0.35 * (1.0 - uv.y));
-        let rgb = mix(base_rgb, rainbow, param_a * (0.56 + 0.44 * fresnel)) + vec3f(spec * 0.45);
+        let rgb = mix(base_rgb, rainbow, param_a * (0.56 + 0.44 * fresnel)) + vec3f(spec * (0.12 + 0.38 * param_a));
         ink = vec4f(sat3(rgb), v.color.a);
         alpha = mask_a;
     } else if kind == 11u {

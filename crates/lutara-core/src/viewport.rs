@@ -59,8 +59,15 @@ impl Geometry {
         {
             return None;
         }
-        let tri_count = indices.len() / 3;
-        let chunk_bounds = if tri_count > PICK_ACCEL_MIN_TRIS {
+        let chunk_bounds = Self::bounds(&vertices, &indices);
+        Some(Arc::new(Self {
+            vertices,
+            indices,
+            chunk_bounds,
+        }))
+    }
+    fn bounds(vertices: &[Vertex], indices: &[u32]) -> Vec<(Vec3, Vec3)> {
+        if indices.len() / 3 > PICK_ACCEL_MIN_TRIS {
             indices
                 .chunks(PICK_CHUNK_TRIS * 3)
                 .map(|chunk| {
@@ -78,12 +85,7 @@ impl Geometry {
                 .collect()
         } else {
             Vec::new()
-        };
-        Some(Arc::new(Self {
-            vertices,
-            indices,
-            chunk_bounds,
-        }))
+        }
     }
     pub fn has_pick_acceleration(&self) -> bool {
         !self.chunk_bounds.is_empty()
@@ -493,6 +495,51 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn indexed_picking_agrees_with_linear_at_edges_and_misses() {
+        use std::time::Instant;
+        let surface = || Geometry::surface(256, 256, |_, _| (0., Color::rgb(32, 68, 170))).unwrap();
+        let mut mesh = surface();
+        let t = Instant::now();
+        let chunks = Geometry::bounds(&mesh.vertices, &mesh.indices);
+        let build = t.elapsed();
+        assert_eq!(chunks, mesh.chunk_bounds);
+        let bytes = chunks.capacity() * std::mem::size_of::<(Vec3, Vec3)>();
+        let rays = [
+            [0., 0.],
+            [0.5, 0.5],
+            [0.3, 0.6],
+            [0.5, 0.8],
+            [0.7, 0.4],
+            [0.1, 0.1],
+            [0.4, 0.55],
+            [0.65, 0.55],
+            [1., 1.],
+        ];
+        let sweep = |v: &Viewport| {
+            rays.map(|r| {
+                let t = Instant::now();
+                let hit = v.pick(r, 1.);
+                (hit, t.elapsed().as_nanos())
+            })
+        };
+        let mut viewport = Viewport::new(mesh.clone());
+        let fast = sweep(&viewport);
+        assert!(fast[1].0.is_some() && fast[0].0.is_none());
+        let t = Instant::now();
+        viewport.mesh = surface();
+        let replacement = t.elapsed();
+        Arc::get_mut(&mut mesh).unwrap().chunk_bounds.clear();
+        viewport.mesh = mesh;
+        let linear = sweep(&viewport);
+        assert_eq!(fast.map(|r| r.0), linear.map(|r| r.0));
+        eprintln!(
+            "pick build_bounds={build:?} bytes={bytes} replace={replacement:?} indexed_ns={:?} linear_ns={:?}",
+            fast.map(|r| r.1),
+            linear.map(|r| r.1)
+        );
+    }
+
     #[test]
     fn largest_surface_and_owner_lifecycle() {
         let start = std::time::Instant::now();

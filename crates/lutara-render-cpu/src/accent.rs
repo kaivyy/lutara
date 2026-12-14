@@ -594,9 +594,11 @@ impl<'a> Prepared<'a> {
                 let pool = bell((ry - 0.58) / (0.19 + edge));
                 let tone = 0.02 + 0.38 * sky + 0.36 * pool + 0.28 * window;
                 let light = 0.32 * window + 0.36 * strip + 0.22 * (1. - ndv).powi(3);
-                let mut rgb = mix_rgb(self.c1, self.c0, tone);
+                let gloss = 1. - smoothstep(0.18, 0.60, f.radius);
+                let broad = 0.34 + 0.42 * tone;
+                let mut rgb = mix_rgb(self.c1, self.c0, broad + gloss * (tone - broad));
                 for ch in &mut rgb {
-                    *ch += light;
+                    *ch += light * (0.24 + 0.76 * gloss);
                 }
                 if f.param_a > 0.0 {
                     let ph = (1.0 - ndv) * 1.6 + h0 * 0.9 + f.progress * 0.25;
@@ -646,9 +648,9 @@ impl<'a> Prepared<'a> {
                 let base_rgb = mix_rgb(self.c0, self.c1, 0.35 * (1.0 - w));
                 let blended = mix_rgb(base_rgb, rainbow, f.param_a * (0.56 + 0.44 * fresnel));
                 let rgb = [
-                    blended[0] + spec * 0.45,
-                    blended[1] + spec * 0.45,
-                    blended[2] + spec * 0.45,
+                    blended[0] + spec * (0.12 + 0.38 * f.param_a),
+                    blended[1] + spec * (0.12 + 0.38 * f.param_a),
+                    blended[2] + spec * (0.12 + 0.38 * f.param_a),
                 ];
                 (to_color(rgb, f.colors[0].3), sat(mask_a * f.strength))
             }

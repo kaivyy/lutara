@@ -171,7 +171,7 @@ impl TimelineState {
     }
 
     pub fn x_to_tick(&self, track_area: Rect, x: f64) -> Option<i64> {
-        if !x.is_finite() || self.pixels_per_tick <= 0.0 {
+        if !x.is_finite() || !self.pixels_per_tick.is_finite() || self.pixels_per_tick <= 0.0 {
             return None;
         }
         let [l, _, _, _] = track_area.edges();
@@ -195,14 +195,19 @@ impl TimelineState {
 
     pub fn visible_tracks(&self, track_area: Rect, total_tracks: usize) -> std::ops::Range<usize> {
         let [_, t, _, b] = track_area.edges();
-        let h = (b - t).max(0);
-        let visible = ((h + self.row_height - 1) / self.row_height.max(4)) as usize;
+        let h = b.saturating_sub(t).max(0) as usize;
+        let visible = h.div_ceil(self.row_height.max(4) as usize);
         let start = self.first_track.min(total_tracks);
         start..start.saturating_add(visible).min(total_tracks)
     }
 
     pub fn zoom_around(&mut self, track_area: Rect, anchor_x: f64, factor: f64) -> bool {
-        if !factor.is_finite() || factor <= 0.0 {
+        if !anchor_x.is_finite()
+            || !self.pixels_per_tick.is_finite()
+            || self.pixels_per_tick <= 0.
+            || !factor.is_finite()
+            || factor <= 0.0
+        {
             return false;
         }
         let [l, _, _, _] = track_area.edges();
@@ -392,6 +397,7 @@ mod tests {
             color: Color::rgb(250, 200, 80),
         };
         assert_eq!(tl.best_snap(t, &[marker], &[], 10.0), t + 4);
+        assert!(!tl.zoom_around(area, f64::NAN, 2.));
         assert!(tl.zoom_around(area, 400.0, 2.0));
         assert_eq!(
             tl.handle_key(Key::Space, false),

@@ -10,10 +10,10 @@ const MAX_CUSTOM_PIPELINES: usize = 16;
 const MAX_EXTERNAL_ENTRIES: usize = 8;
 const CUSTOM_UNIFORM_BYTES: usize = 288; // 2 * vec4f header + 16 * vec4f user
 const CUSTOM_SLOT_STRIDE: u32 = 512; // >= 288 and aligned to 256
-const MAX_CUSTOM_SLOTS: usize = 8;
+const MAX_CUSTOM_SLOTS: usize = lutara_core::MAX_CUSTOM_SHADERS_PER_SCENE;
 const EXTERNAL_UNIFORM_BYTES: usize = 32;
 const EXTERNAL_SLOT_STRIDE: u32 = 256; // aligned to 256
-const MAX_EXTERNAL_SLOTS: usize = 8;
+const MAX_EXTERNAL_SLOTS: usize = lutara_core::MAX_EXTERNAL_SURFACES;
 
 const CUSTOM_PRELUDE: &str = r#"
 struct LutaraCustom {
@@ -104,6 +104,7 @@ pub(super) struct CustomCache {
     format: w::TextureFormat,
     pipelines: HashMap<u64, CachedPipeline>,
     order: Vec<u64>,
+    uniforms: [Option<[u8; CUSTOM_UNIFORM_BYTES]>; MAX_CUSTOM_SLOTS],
     uniform_buf: w::Buffer,
     bind_layout: w::BindGroupLayout,
     bind_group: w::BindGroup,
@@ -146,6 +147,7 @@ impl CustomCache {
             format,
             pipelines: HashMap::new(),
             order: Vec::new(),
+            uniforms: [None; MAX_CUSTOM_SLOTS],
             uniform_buf,
             bind_layout,
             bind_group,
@@ -206,7 +208,7 @@ impl CustomCache {
                 multiview_mask: None,
                 cache: None,
             });
-            let failed = wait_for(scope.pop()).ok().flatten().is_some();
+            let failed = !matches!(wait_for(scope.pop()), Ok(None));
             self.order.push(hash);
             self.pipelines.insert(
                 hash,
@@ -230,8 +232,12 @@ impl CustomCache {
         pass: &mut w::RenderPass<'_>,
         slot: &CustomDrawSlot,
         slot_index: usize,
+        uniform_upload: &mut usize,
         viewport: (u32, u32, f32),
     ) -> bool {
+        if slot_index >= self.uniforms.len() {
+            return false;
+        }
         let (width, height, scale) = viewport;
         let [l, t, r, b] = slot.bounds.edges().map(|v| (v as f32 * scale).round());
         let [vl, vt, vr, vb] = slot.visible.edges().map(|v| (v as f32 * scale).round());
@@ -257,7 +263,11 @@ impl CustomCache {
             bw,
             bh,
             f32::from(slot.radius) * scale,
-            slot.material.time,
+            if slot.material.time.is_finite() {
+                slot.material.time
+            } else {
+                0.0
+            },
         ];
         for (i, val) in header.into_iter().enumerate() {
             bytes[i * 4..i * 4 + 4].copy_from_slice(&val.to_le_bytes());
@@ -271,8 +281,12 @@ impl CustomCache {
         if self.ensure_pipeline(device, &slot.material).is_none() {
             return false;
         }
-        let dyn_off = (slot_index.min(MAX_CUSTOM_SLOTS - 1) as u32) * CUSTOM_SLOT_STRIDE;
-        queue.write_buffer(&self.uniform_buf, u64::from(dyn_off), &bytes);
+        let dyn_off = (slot_index as u32) * CUSTOM_SLOT_STRIDE;
+        if self.uniforms[slot_index].as_ref() != Some(&bytes) {
+            queue.write_buffer(&self.uniform_buf, u64::from(dyn_off), &bytes);
+            *uniform_upload += bytes.len();
+            self.uniforms[slot_index] = Some(bytes);
+        }
         let Some(CachedPipeline::Ready(pipeline)) =
             self.pipelines.get(&slot.material.spec.content_hash())
         else {
@@ -300,6 +314,7 @@ pub(super) struct ExternalCompositor {
     bind_layout: w::BindGroupLayout,
     sampler: w::Sampler,
     uniform_buf: w::Buffer,
+    uniforms: [Option<[u8; EXTERNAL_UNIFORM_BYTES]>; MAX_EXTERNAL_SLOTS],
     entries: HashMap<u64, RegisteredSurface>,
     order: Vec<u64>,
 }
@@ -387,6 +402,7 @@ impl ExternalCompositor {
             pipeline,
             bind_layout,
             sampler,
+            uniforms: [None; MAX_EXTERNAL_SLOTS],
             uniform_buf,
             entries: HashMap::new(),
             order: Vec::new(),
@@ -548,8 +564,12 @@ impl ExternalCompositor {
         pass: &mut w::RenderPass<'_>,
         slot: &ExternalDrawSlot,
         slot_index: usize,
+        uniform_upload: &mut usize,
         viewport: (u32, u32, f32),
     ) -> InteropStatus {
+        if slot_index >= self.uniforms.len() {
+            return InteropStatus::Unsupported;
+        }
         let (width, height, scale) = viewport;
         let [l, t, r, b] = slot.bounds.edges().map(|v| (v as f32 * scale).round());
         let [vl, vt, vr, vb] = slot.visible.edges().map(|v| (v as f32 * scale).round());
@@ -559,6 +579,13 @@ impl ExternalCompositor {
         let ey = (vb.max(0.0) as u32).min(height);
         if ex <= sx || ey <= sy {
             return InteropStatus::Unsupported;
+        }
+        if self
+            .entries
+            .get(&slot.surface.id)
+            .is_some_and(|e| e.revision != slot.surface.revision)
+        {
+            self.unregister(slot.surface.id);
         }
         if !self.entries.contains_key(&slot.surface.id)
             && let Some(img) = &slot.surface.fallback
@@ -596,8 +623,12 @@ impl ExternalCompositor {
         for (i, val) in ndc.into_iter().enumerate() {
             bytes[i * 4..i * 4 + 4].copy_from_slice(&val.to_le_bytes());
         }
-        let dyn_off = (slot_index.min(MAX_EXTERNAL_SLOTS - 1) as u32) * EXTERNAL_SLOT_STRIDE;
-        queue.write_buffer(&self.uniform_buf, u64::from(dyn_off), &bytes);
+        let dyn_off = (slot_index as u32) * EXTERNAL_SLOT_STRIDE;
+        if self.uniforms[slot_index].as_ref() != Some(&bytes) {
+            queue.write_buffer(&self.uniform_buf, u64::from(dyn_off), &bytes);
+            *uniform_upload += bytes.len();
+            self.uniforms[slot_index] = Some(bytes);
+        }
         pass.set_scissor_rect(sx, sy, ex - sx, ey - sy);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &entry.bind_group, &[dyn_off]);

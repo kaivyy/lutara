@@ -216,7 +216,7 @@ cost and developer experience as separate gates. User visual acceptance
 remains pending.
 
 The user explicitly postponed Phase 4D (Gallery & Interactive Lab) until after
-Phase 4E (`4C.2 -> 4E-A -> 4E-B + 4E-C -> 4D -> 5 -> 6 -> 7 -> Future`) without
+Phase 4E (`4C.2 -> 4E-A -> 4E-B + 4E-C -> 4E-D -> refinement -> 4D -> 5 -> 6 -> 7 -> Future`) without
 removing Phase 4D. **Phase 4E-A** qualified universal `SurfaceStyle` and
 multi-surface accents across `Button`, `NavigationItem`, `TextInput`, `Card`,
 `DataGrid`, and `HexView` with automatic `TextEngine::append_ui_sync` budget
@@ -231,12 +231,14 @@ and `8` native-resolution `1280x800` captures (`0` new external crates, `327`
 `Cargo.lock` pins preserved, `0` warnings across `11` feature profiles and `12`
 crate checks, `101` logic / `16` examples / `131` CPU / `121 + 7` Intel UHD 630
 & Lavapipe / `8` platform tests / `60.06 s` `0/0/0` quiet runs). User visual
-acceptance for 4C.2 and 4E-A remains pending. Combined 4E-B + 4E-C execution is approved. Track acceptance separately in
-[the checklist](CHECKLIST.md). Keep paths bounded, stream refresh application-paced,
-docking state application-owned and [Vulkan 3D opt-in](docs/architecture.md#optional-surface-rendering).
-Use one locked offline Cargo job under existing supervision. For this milestone
-keep the task record inside `research/reports/phase-4e-bc-qualification.md`.
-Keep 4D postponed until both gates close and separate approval is given.
+acceptance for 4C.2 and 4E-A remains pending. The 4E-B/C work and 4E-D editor checkpoint precede final 4E refinement.
+Keep measured and synthetic data visibly distinct. Require equivalent samples,
+indices and timing boundaries for comparisons. Include every viewport slot,
+physical dimensions, rounded buffers and the peak packing vector in the 40 MiB
+limit. Preserve [visual and hardware gates](CHECKLIST.md) independently.
+Keep paths bounded, refresh application-paced and docking state app-owned.
+Use one supervised locked offline Cargo job. Keep local refinement evidence in
+`research/reports/phase-4e-refinement-evidence/`. Phase 4D needs separate approval.
 
 ## Anti-bloat rules
 

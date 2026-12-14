@@ -148,11 +148,43 @@ Local evidence and the task record are indexed by
 - **Regression**. Component totals including shared tests are 111 logic, 141 CPU and 131 standard Vulkan plus seven explicit suites per adapter. Optional visual, canvas and 3D checks are additional. All 316 comparable historical PPM outputs matched byte for byte. Ten new 1280 × 800 Intel/Lavapipe pairs and nine CPU/Intel pairs had maximum RGB difference 2. Static Xvfb CPU and Lavapipe observations over 60 seconds each recorded zero redraw requests, frames and presents. User visual acceptance is pending.
 - **Dependency decision**. Keep decoded RGBA and application vector paths. The trial cache contains the matching stock `png 0.18.1` MIT OR Apache-2.0 archive, outside production. `zune-jpeg 0.5.15`, `image-webp 0.2.4` and `resvg 0.51.0` are reference lock candidates only. Approve and verify optional graphs, notices, input and output limits, decode memory, malformed data and binary cost before adoption. No decoder, SVG parser or new production dependency was added.
 
+## Final Phase 4E refinement
+
+The local checkpoint `7e08c14` preserves 4E-D. Owner visual review, physical
+desktop tests and approval for 4D remain separate. No crate, feature or
+external dependency was added. For an ordinary solid control use
+`Button::themed("save", "Save")`. The stock highlight occupies one logical
+pixel. Explicit fills keep their own treatment. Choose `LiquidGlass::clear()`
+for a narrow optical edge or tune `.bevel(6).refraction(7).rim_light(68)`.
+`Material::plastic` now selects a satin finish. Choose `Material::glossy`
+for a stronger highlight. Visual defaults changed intentionally. Contrast
+checks cover selected pairs and button states, not whole applications.
+
+The 18 views at 1280×800 stayed within three RGB levels between Intel and
+Lavapipe, including analytic wire coverage (previous maximum 182). All 14
+comparable CPU views passed. Glass, 3D, shared textures and custom WGSL
+have separate CPU fallbacks. Both original counter goldens matched exactly.
+Controlled Switch and Slider updates settled after 352 ms in the sample.
+Two-window CPU and software Vulkan X11 runs each recorded no self-request,
+frame or presentation during 60 seconds of quiet. These results do not
+measure physical power or desktop FPS.
+
+The original 310× comparison used unequal summaries. In the corrected
+release test, a scan and 800 aligned query buckets produced 1,915 identical
+points on one million samples. Scanning took 12.24 ms, querying took 86.83 µs,
+and index construction took 13.80 ms with 121,600 B of vector capacity.
+This measures a fixed window. The application owns updates and invalidation.
+For the same nine rays on 130,050 flat triangles, indexed and linear picking
+agreed. Observed median release costs were 21.77 µs and 4.86 ms respectively.
+See [viewport ownership](architecture.md#optional-surface-rendering) and the
+[remaining gates](../CHECKLIST.md). Earlier results below describe their
+original revisions.
+
 ## Phase 4E-B+C closure and Phase 4E-D qualification
 
 The 2026-12-14 Linux qualification anchored on local Phase 4E-B+C checkpoint `73c514e` (`0` new external crates; `327` external `Cargo.lock` pins preserved; `334` total packages including the 7th optional crate `lutara-editor`; `Cargo.lock` SHA-256 `23bf0ba3f5587611fa2493fba100a5e69d2b40ef62645623617d978c93bb873d`; `#![forbid(unsafe_code)]`; `0` warnings). Full local evidence and the Rune `dev` (`68f5f02a40b2e93891c65288be911f7031a1f7f5`) read-only audit live in gitignored `research/reports/phase-4e-d-qualification.md`.
 
-- **Phase 4E-B closure (Linux technical & efficiency PASS; visual acceptance pending):** `RangeSummaryProvider` reduced 1,000,000-sample envelope computation from `103.7 ms` raw scan to `0.334 ms` (`310x` speedup). Added `Chart::{region, annotate_x, threshold_y, tooltip, bars_rounded, histogram_bins}`, 8-point `Handles` + rotate/pivot, `Ui::attach_drawing` + `AccessKitBridge` `AkRole::GraphicsObject` action routing, and deterministic `1.25x`/`1.5x` HiDPI verification.
+- **Phase 4E-B closure (Linux technical & efficiency PASS; visual acceptance pending):** The original `103.7 ms` vs `0.334 ms` trial used unequal envelopes. Its speedup claim is withdrawn. See [the corrected comparison](#final-phase-4e-refinement). Added `Chart::{region, annotate_x, threshold_y, tooltip, bars_rounded, histogram_bins}`, 8-point `Handles` + rotate/pivot, `Ui::attach_drawing` + `AccessKitBridge` `AkRole::GraphicsObject` action routing, and deterministic `1.25x`/`1.5x` HiDPI verification.
 - **Phase 4E-C closure (Linux technical & efficiency PASS; decoder adoption & visual acceptance pending):** Added 5-zone `DockZone` / `FloatingPanel` / `WorkspaceLayout` focus & cross-window moves, live Xvfb-verified shared-device Vulkan multi-window `run_gpu_windows` (`created_shared_device=true` + `reused_device=true`, `1` pipeline, `0` post-settle idle redraws), multi-viewport 3D (`<= 4` viewports within `40 MiB` logical budget) with `LineList` wireframe, `selected_triangle` highlight, 2D axis gizmo, and 64-tri chunked AABB picking (`130,050` triangles picked in `170` to `221 us`), `ExternalSurface` zero-copy Vulkan texture composition + honest CPU RGBA fallback, and `SurfaceCapabilities`/`ColorSpace` reporting. Read-only decoder audit keeps `png 0.18.1`, `zune-jpeg 0.5.15`, and `image-webp 0.2.4/0.2.5` approval-gated and rejects MPL-2.0 `resvg` for Lutara core.
 - **Visual craft & Phase 4E-D editor toolkit (Linux technical & efficiency PASS; visual acceptance pending):** Upgraded default UI and theming (`Theme::{studio, studio_light, obsidian, slate, comfortable}`, 26 geometric icons, auto-width `Badge`, `Button::{align, icon, material}` with top sheen, 1px splitter hairlines, recessed inputs with prefix/suffix/error/read-only, named `Spring` presets, `lutara::prelude`, bounded `CustomMaterial` WGSL shaders with dynamic 512 B offsets and CPU fallback). Extracted optional `crates/lutara-editor` (`editor` feature = `2` external crates, `0.93 s` warm incremental edit check, `editor_toolkit` stripped `0.65 MiB`) delivering `TimelineState` + cubic Bézier curves, `NodeGraphState`, `PropertyInspector`, `SceneHierarchy`, `CommandRegistry` + `HistoryTransaction`, `GizmoState` + `Input::Pen`, `ThumbnailCache`, and `LinkedSession`.
 - **Verification matrix & parity:** Passed `115` logic, `8` editor, `13` core+3D, `167` CPU+visualization (Phase 2A counter goldens 100% byte-identical), `11` std GPU + `9/9` explicit Vulkan offscreen suites + `3/3` `lutara-render-gpu` each on Intel UHD 630 and Lavapipe, `3/3` accessibility, live Xvfb X11 clipboard (`12.46 s`), `60.0 s` `0/0/0` Xvfb CPU quiet idle, and `20.0 s` Xvfb shared-GPU multi-window (`29` example targets; stripped `cpu_counter` `3.76 MiB`, `native_counter` `10.52 MiB`). Across `18` native `1280x800` captures, `17/18` achieved `<= 3` RGB Intel vs Lavapipe (`15-viewport-3d` 1px `LineList` rasterizer tie-break delta `182`) and `14/14` pure 2D scenes achieved `<= 3` RGB CPU vs Intel (with explicit CPU fallbacks on `05`, `15`, `17`, `18`). All `16/16` historical + `166`-file `4E-D` `SHA256SUMS` manifests verified PASS (`38.54 GiB` of `50 GiB` scoped storage).

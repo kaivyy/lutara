@@ -204,6 +204,11 @@ mod tests {
 
     #[test]
     fn shader_spec_validates_bounds_and_hashes() {
+        let values = ShaderUniforms::new()
+            .vec4(15, [f32::NAN, f32::INFINITY, 1., 2.])
+            .scalar(64, 7.)
+            .scalar(63, f32::NEG_INFINITY);
+        assert_eq!(values.slots()[15], [0., 0., 1., 0.]);
         assert!(ShaderSpec::new("").is_none());
         assert!(ShaderSpec::new("   ").is_none());
         assert!(ShaderSpec::with_entry_point("fn x() {}", "123bad").is_none());

@@ -82,7 +82,7 @@ impl Default for Motion {
             transitions: false,
             transition_ms: DEFAULT_FADE,
             easing: Easing::EaseOut,
-            control_spring: Spring::new(520.0, 0.82),
+            control_spring: Spring::new(560.0, 0.94),
             reduced: false,
             cards: Vec::new(),
             lit: false,

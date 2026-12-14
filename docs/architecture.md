@@ -155,7 +155,7 @@ rectangles, gradients, materials and images still use `Scene` directly.
   then scan that interval, retaining first, low, high and last in source order
   per column (up to 2048 columns). Implement optional `RangeSummaryProvider`
   (`envelope_with_summary`) so 1M+ sample sources summarize in O(columns)
-  without full scans (`0.334 ms` vs `103.7 ms` raw scan on 1M samples). Scatter
+  without full scans for supported columns. Verify extrema and original indices against the raw series. Scatter
   accepts at most 8192 preselected points. Heatmaps visit at most 16384 visible
   cells. `Stream` caps storage at 1048576 pairs per channel, drops old samples
   and coalesces changes through `take_dirty`. Pause stops acceptance.
@@ -183,21 +183,26 @@ rectangles, gradients, materials and images still use `Scene` directly.
   device, honest CPU RGBA fallback, explicit `SurfaceCapabilities`/`ColorSpace`
   reporting) extend customization without exposing `wgpu` types publicly.
 
+GPU caches compare each 288 B shader block and 32 B surface transform before
+writing. The scene caps of eight custom and four external slots also bound
+these mirrors. Producers must advance surface revisions on replacement.
+Keep source trust and runtime cost separate from WGSL validation. Validation
+cannot bound fragment work or promise reasonable execution time.
+
 ### Optional surface rendering
 
 `viewport-3d` supports up to `MAX_VIEWPORTS = 4` optional placements per scene
-within one combined `2048^2` physical pixel budget (`40 MiB` logical allowance).
-Each viewport's opaque background serves as CPU fallback. The Vulkan renderer
-draws indexed triangles with depth, optional `LineList` wireframe overlay (no
-`POLYGON_MODE_LINE` requirement), and `selected_triangle` highlight into each
-viewport target, then composites in painter order. `Viewport::pick` builds
-64-triangle chunked AABBs for large meshes (`> 2,048` tris), picking a 130,050-
-triangle surface in `170` to `221 us` on demand without GPU readback, and
-`Camera::axis_gizmo_2d()` projects 2D orientation gizmo axes cleanly.
-
-The independent 40 MiB logical allowance covers RGBA8 plus Depth32Float
-(2048² physical pixels maximum, 32 MiB), two buffers up to 2 MiB each,
-a 96-byte uniform and one packing vector up to 1.75 MiB. No multisampling
+with at most 2048² total logical pixels. Before allocating, check the physical
+dimensions (2048 per side) and aggregate device resources plus one temporary
+packing vector against 40 MiB. Count 8 B per pixel for color and depth,
+power-of-two vertex and index buffers and 128 B per slot for transform and
+two overlay colors. Release shrinking slots before growing others. Packing
+uses at most 1.75 MiB at a time. CPU rendering uses the opaque background.
+Vulkan draws shaded triangles, optional wire coverage and a selected triangle
+into each depth-tested viewport before ordered composition. Wire coverage
+uses the same buffers as storage, screen-linear barycentrics and derivatives.
+Full silhouette antialiasing remains open. `Viewport::pick` uses chunk bounds
+built by `Geometry` for meshes above 2048 triangles. No multisampling
 or readback target is required for picking. The CPU mesh holds at most 65536
 vertices and 393216 indices by capacity. Keep its Arc stable for camera changes.
 Target replacement drops the old views first. Removal on scene rebuild,

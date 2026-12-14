@@ -1,6 +1,6 @@
 //! Multi-window Linux Vulkan example sharing one compatible GPU device/queue.
 //! Exercises two live windows, independent resize/invalidation, focus, and reopen.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lutara::prelude::*;
@@ -51,9 +51,12 @@ fn main() -> std::io::Result<()> {
         &mut text.borrow_mut(),
     );
 
+    let main_bounds = Rc::new(Cell::new(Rect::new(0, 0, 520, 280)));
+    let current = Rc::clone(&main_bounds);
     let c1 = Rc::clone(&count);
     let t1 = Rc::clone(&text);
     let mut resize_main = move |bounds: Rect, ui: &mut Ui| {
+        current.set(bounds);
         ui.set_measured_view(view_main(bounds, *c1.borrow()), &mut t1.borrow_mut());
     };
     let c2 = Rc::clone(&count);
@@ -65,11 +68,7 @@ fn main() -> std::io::Result<()> {
     let c3 = Rc::clone(&count);
     let t3 = Rc::clone(&text);
     let activate_main = Box::new(move |id: ElementId, ui: &mut Ui| -> Option<WindowRequest> {
-        let bounds = ui
-            .semantics()
-            .next()
-            .map(|_| Rect::new(0, 0, 520, 280))
-            .unwrap_or(Rect::new(0, 0, 520, 280));
+        let bounds = main_bounds.get();
         if id == ElementId::button("main", "inc") {
             let mut n = c3.borrow_mut();
             *n += 1;
@@ -101,7 +100,11 @@ fn main() -> std::io::Result<()> {
     let t5 = Rc::clone(&text);
     let paint_aux = Box::new(move |ui: &Ui| {
         let mut s = Scene::default();
-        let _ = *c5.borrow();
+        if trace {
+            let expected = format!("Live value: {}", c5.borrow());
+            assert!(ui.semantics().any(|node| node.label == expected));
+            eprintln!("inspector {expected}");
+        }
         t5.borrow_mut().append_ui(&mut s, ui)?;
         Ok(s)
     });

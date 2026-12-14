@@ -42,14 +42,14 @@ impl Electric {
         Self::border()
             .colors(Color::rgb(244, 252, 255), Color::rgb(56, 189, 248))
             .cool_color(Color::rgb(99, 102, 241))
-            .thickness(0.8)
-            .halo(10.5, 1.15)
-            .amplitude(7.5)
+            .thickness(0.72)
+            .halo(8.0, 0.85)
+            .amplitude(5.0)
             .strands(2)
             .strand_gap(2.8)
             .forks(2)
             .fork_length(32.0)
-            .flicker(0.32)
+            .flicker(0.2)
     }
     /// High-energy three-strand plasma border with four tapering forks.
     pub fn storm() -> Self {
@@ -161,7 +161,7 @@ impl Electric {
 pub struct Glow(Accent);
 impl Glow {
     pub fn soft() -> Self {
-        Self(Accent::new(Kind::Soft))
+        Self(Accent::new(Kind::Soft)).radius(11.).intensity(0.72)
     }
     pub fn neon() -> Self {
         Self(Accent::new(Kind::Neon))
@@ -351,25 +351,25 @@ impl Material {
         a.themed = false;
         a.colors[0] = Color::rgb(218, 226, 238);
         a.colors[1] = Color::rgb(34, 42, 56);
-        a.radius = 0.22; // roughness
+        a.radius = 0.53; // roughness
         a.amplitude = 0.025; // iridescence
-        a.inner = 14.0; // bevel width
-        a.param_c = 0.38; // amplitude of the two surface waves
+        a.inner = 4.0; // bevel width
+        a.param_c = 0.22; // amplitude of the two surface waves
         Self(a)
     }
     pub fn gold() -> Self {
         let mut a = Self::chrome();
         a.0.colors[0] = Color::rgb(248, 202, 126);
         a.0.colors[1] = Color::rgb(82, 54, 18);
-        a.0.radius = 0.24;
-        a.0.amplitude = 0.08;
+        a.0.radius = 0.50;
+        a.0.amplitude = 0.04;
         a
     }
     pub fn rose_gold() -> Self {
         let mut a = Self::chrome();
         a.0.colors[0] = Color::rgb(238, 184, 174);
         a.0.colors[1] = Color::rgb(78, 44, 48);
-        a.0.radius = 0.26;
+        a.0.radius = 0.52;
         a.0.amplitude = 0.12;
         a
     }
@@ -377,9 +377,9 @@ impl Material {
         let mut a = Self::chrome();
         a.0.colors[0] = Color::rgb(172, 180, 192);
         a.0.colors[1] = Color::rgb(28, 32, 40);
-        a.0.radius = 0.34;
+        a.0.radius = 0.62;
         a.0.amplitude = 0.06;
-        a.0.param_c = 0.32;
+        a.0.param_c = 0.19;
         a
     }
 
@@ -393,9 +393,9 @@ impl Material {
         a.colors[0] = Color::rgb(238, 242, 248);
         a.colors[1] = Color::rgb(180, 205, 240);
         a.radius = 0.30; // spectral shift
-        a.amplitude = 0.52; // iridescence strength
-        a.inner = 16.0; // bevel width
-        a.param_c = 0.55; // surface dome
+        a.amplitude = 0.23; // iridescence strength
+        a.inner = 4.0; // bevel width
+        a.param_c = 0.26; // surface dome
         Self(a)
     }
     pub fn oil_slick() -> Self {
@@ -417,7 +417,7 @@ impl Material {
 
     /// Tactile molded polymer with dome/dished bevel, GGX highlight, and dielectric Fresnel.
     pub fn plastic(base: Color) -> Self {
-        Self::glossy(base)
+        Self::matte(base)
     }
     pub fn glossy(base: Color) -> Self {
         let mut a = Accent::new(Kind::Plastic);
@@ -425,15 +425,15 @@ impl Material {
         a.colors[0] = base;
         a.radius = 0.16; // roughness
         a.amplitude = 0.55; // dome curvature (-1..1)
-        a.inner = 14.0; // bevel width
+        a.inner = 4.0; // bevel width
         a.param_c = 0.85; // specular strength
         Self(a)
     }
     pub fn matte(base: Color) -> Self {
         let mut a = Self::glossy(base);
-        a.0.radius = 0.58;
-        a.0.amplitude = 0.32;
-        a.0.param_c = 0.45;
+        a.0.radius = 0.62;
+        a.0.amplitude = 0.20;
+        a.0.param_c = 0.30;
         a
     }
     pub fn dished(base: Color) -> Self {

@@ -103,9 +103,9 @@ impl Palette {
     /// Subtle top-edge specular sheen for solid primary/destructive buttons.
     pub fn top_sheen(self, fill: Color) -> Color {
         if fill.luminance() > 0.55 {
-            Color(255, 255, 255, 42)
+            Color(255, 255, 255, 15)
         } else {
-            Color(255, 255, 255, 34)
+            Color(255, 255, 255, 10)
         }
     }
 }
@@ -809,7 +809,24 @@ impl ButtonStyle {
                 Color(0, 0, 0, 0)
             }
         } else {
-            interaction_fill(fill, foreground, state)
+            let active = interaction_fill(fill, foreground, state);
+            // Keep stock destructive / primary ink legible when the rest pair
+            // has little contrast headroom. Explicit palettes retain control.
+            if (state.hovered || state.pressed)
+                && self.fill.is_none()
+                && self.foreground.is_none()
+                && matches!(variant, ButtonVariant::Primary | ButtonVariant::Destructive)
+                && active.contrast_ratio(foreground) < 4.5
+            {
+                let away = if foreground.luminance() > fill.luminance() {
+                    Color::rgb(0, 0, 0)
+                } else {
+                    Color::rgb(255, 255, 255)
+                };
+                interaction_fill(fill, away, state)
+            } else {
+                active
+            }
         };
         ButtonPaint {
             fill: resolved_fill,
@@ -939,10 +956,34 @@ mod tests {
                 ("danger/surface", c.danger, c.surface, 3.0),
             ] {
                 let ratio = a.contrast_ratio(b);
+                eprintln!("contrast {name} {pair} {ratio:.3}");
                 assert!(
                     ratio >= min,
                     "{name} {pair} contrast {ratio:.2}:1 below {min:.1}:1"
                 );
+            }
+            for variant in [
+                ButtonVariant::Primary,
+                ButtonVariant::Secondary,
+                ButtonVariant::Outline,
+                ButtonVariant::Destructive,
+            ] {
+                for state in [
+                    Interaction::default(),
+                    Interaction {
+                        hovered: true,
+                        ..Default::default()
+                    },
+                    Interaction {
+                        pressed: true,
+                        ..Default::default()
+                    },
+                ] {
+                    let paint = ButtonStyle::default().resolve(theme, variant, false, state);
+                    let ratio = paint.fill.contrast_ratio(paint.foreground);
+                    eprintln!("button {name} {variant:?} {state:?} ratio={ratio:.3}");
+                    assert!(ratio >= 4.5, "{name} {variant:?} {ratio}");
+                }
             }
             for variant in [
                 BadgeVariant::Neutral,

@@ -1,5 +1,5 @@
 //! Up to 4 lazy color/depth 3D viewports sharing one 40 MiB logical budget.
-//! Supports shaded indexed triangles, optional LineList wireframe overlay,
+//! Supports shaded indexed triangles, optional analytic wireframe overlay,
 //! and picked-triangle highlight without requiring POLYGON_MODE_LINE.
 use super::{quad_pipeline, upload, w};
 use lutara_core::viewport::{Geometry, Viewport};
@@ -14,14 +14,39 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> tint: vec4f;
-@vertex fn wire_vs(@location(0) p: vec3f) -> @builtin(position) vec4f {
+@vertex fn select_vs(@location(0) p: vec3f) -> @builtin(position) vec4f {
     let h = vec4f(p, 1.0);
     var clip = vec4f(dot(frame.x, h), dot(frame.y, h), dot(frame.z, h), dot(frame.w, h));
     clip.z = max(clip.z - 0.00025 * clip.w, 0.0);
     return clip;
 }
-@fragment fn wire_fs() -> @location(0) vec4f {
+@fragment fn select_fs() -> @location(0) vec4f {
     return vec4f(tint.rgb * tint.a, tint.a);
+}
+// Pull the existing indexed positions without expanding the mesh or duplicating shared edges.
+@group(0) @binding(2) var<storage,read> vertices: array<f32>;
+@group(0) @binding(3) var<storage,read> indices: array<u32>;
+struct Wire {
+    @builtin(position) position: vec4f,
+    @location(0) @interpolate(linear) bary: vec3f,
+}
+@vertex fn wire_vs(@builtin(vertex_index) i: u32) -> Wire {
+    let base = indices[i] * 7u;
+    let h = vec4f(vertices[base], vertices[base+1u], vertices[base+2u], 1.);
+    let clip = vec4f(dot(frame.x,h),dot(frame.y,h),dot(frame.z,h),dot(frame.w,h));
+    var bary = vec3f(0.);
+    bary[i % 3u] = 1.;
+    return Wire(clip,bary);
+}
+@fragment fn wire_fs(v: Wire) -> @location(0) vec4f {
+    // Screen-space distance to the nearest edge. Fade subpixel triangles.
+    let dx = dpdx(v.bary);
+    let dy = dpdy(v.bary);
+    let slope = sqrt(max(dx*dx + dy*dy,vec3f(1e-12)));
+    let d = v.bary / slope;
+    let fade = 1.-smoothstep(0.25,1.,max(slope.x,max(slope.y,slope.z)));
+    let a = tint.a * fade * (1.-smoothstep(0.,1.05,min(d.x,min(d.y,d.z))));
+    return vec4f(tint.rgb*a,a);
 }
 "#;
 
@@ -39,13 +64,11 @@ pub(super) struct Renderer {
     overlay: w::RenderPipeline,
     vertices: Option<w::Buffer>,
     indices: Option<w::Buffer>,
-    wire_indices: Option<w::Buffer>,
-    wire_count: u32,
     params: w::Buffer,
     tint_buf: w::Buffer,
     select_tint_buf: w::Buffer,
     bind: w::BindGroup,
-    wire_bind: w::BindGroup,
+    wire_bind: Option<w::BindGroup>,
     select_bind: w::BindGroup,
     targets: Option<Targets>,
     current: Option<Viewport>,
@@ -107,23 +130,27 @@ impl Renderer {
             label: Some("Lutara wireframe"),
             source: w::ShaderSource::Wgsl(WIRE_WGSL.into()),
         });
-        let make_overlay_pipe = |label: &str, topology: w::PrimitiveTopology| {
+        let make_overlay_pipe = |label: &str, wire: bool| {
             device.create_render_pipeline(&w::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: None,
                 vertex: w::VertexState {
                     module: &wire_mod,
-                    entry_point: Some("wire_vs"),
+                    entry_point: Some(if wire { "wire_vs" } else { "select_vs" }),
                     compilation_options: Default::default(),
-                    buffers: &[Some(w::VertexBufferLayout {
-                        array_stride: 28,
-                        step_mode: w::VertexStepMode::Vertex,
-                        attributes: &w::vertex_attr_array![0=>Float32x3],
-                    })],
+                    buffers: if wire {
+                        &[]
+                    } else {
+                        &[Some(w::VertexBufferLayout {
+                            array_stride: 28,
+                            step_mode: w::VertexStepMode::Vertex,
+                            attributes: &w::vertex_attr_array![0=>Float32x3],
+                        })]
+                    },
                 },
                 fragment: Some(w::FragmentState {
                     module: &wire_mod,
-                    entry_point: Some("wire_fs"),
+                    entry_point: Some(if wire { "wire_fs" } else { "select_fs" }),
                     compilation_options: Default::default(),
                     targets: &[Some(w::ColorTargetState {
                         format: COLOR,
@@ -132,7 +159,7 @@ impl Renderer {
                     })],
                 }),
                 primitive: w::PrimitiveState {
-                    topology,
+                    topology: w::PrimitiveTopology::TriangleList,
                     ..Default::default()
                 },
                 depth_stencil: Some(w::DepthStencilState {
@@ -147,9 +174,8 @@ impl Renderer {
                 cache: None,
             })
         };
-        let wire_pipeline = make_overlay_pipe("Lutara wireframe", w::PrimitiveTopology::LineList);
-        let select_pipeline =
-            make_overlay_pipe("Lutara triangle pick", w::PrimitiveTopology::TriangleList);
+        let wire_pipeline = make_overlay_pipe("Lutara wireframe", true);
+        let select_pipeline = make_overlay_pipe("Lutara triangle pick", false);
 
         let params = device.create_buffer(&w::BufferDescriptor {
             label: Some("Viewport transform"),
@@ -186,7 +212,7 @@ impl Renderer {
                 ],
             })
         };
-        let wire_bind = make_tint_bind(&wire_pipeline, &tint_buf);
+        let wire_bind = None;
         let select_bind = make_tint_bind(&select_pipeline, &select_tint_buf);
 
         let overlay = quad_pipeline(
@@ -209,8 +235,6 @@ impl Renderer {
             overlay,
             vertices: None,
             indices: None,
-            wire_indices: None,
-            wire_count: 0,
             params,
             tint_buf,
             select_tint_buf,
@@ -224,8 +248,7 @@ impl Renderer {
     }
 
     fn mesh(&mut self, device: &w::Device, queue: &w::Queue, geo: &Geometry) {
-        let mut bytes =
-            Vec::with_capacity((geo.vertices().len() * 28).max(geo.indices().len() * 4));
+        let mut bytes = Vec::with_capacity(Self::packing_bytes(geo));
         for v in geo.vertices() {
             for n in v.position.into_iter().chain(v.normal) {
                 bytes.extend(n.to_le_bytes())
@@ -238,7 +261,7 @@ impl Renderer {
             queue,
             &mut self.vertices,
             &bytes,
-            w::BufferUsages::VERTEX,
+            w::BufferUsages::VERTEX | w::BufferUsages::STORAGE,
             0,
         );
         self.stats.mesh_upload += bytes.len() as u64;
@@ -251,37 +274,62 @@ impl Renderer {
             queue,
             &mut self.indices,
             &bytes,
-            w::BufferUsages::INDEX,
+            w::BufferUsages::INDEX | w::BufferUsages::STORAGE,
             0,
         );
         self.stats.mesh_upload += bytes.len() as u64;
-        self.wire_indices = None;
-        self.wire_count = 0;
+        self.wire_bind = None;
     }
 
-    fn ensure_wireframe(&mut self, device: &w::Device, queue: &w::Queue, geo: &Geometry) {
-        if self.wire_indices.is_some() {
-            return;
+    fn ensure_wireframe(&mut self, device: &w::Device) {
+        if self.wire_bind.is_none() {
+            let buffers = [
+                &self.params,
+                &self.tint_buf,
+                self.vertices.as_ref().unwrap(),
+                self.indices.as_ref().unwrap(),
+            ];
+            self.wire_bind = Some(device.create_bind_group(&w::BindGroupDescriptor {
+                label: Some("Viewport wire positions"),
+                layout: &self.wire_pipeline.get_bind_group_layout(0),
+                entries: &std::array::from_fn::<_, 4, _>(|i| w::BindGroupEntry {
+                    binding: i as u32,
+                    resource: buffers[i].as_entire_binding(),
+                }),
+            }));
         }
-        // Cap wireframe line indices to fit within 2 MiB (524,288 u32s = 87,381 triangles).
-        let max_tris = (2 * 1024 * 1024 / 24).min(geo.indices().len() / 3);
-        let mut bytes = Vec::with_capacity(max_tris * 24);
-        for tri in geo.indices().chunks_exact(3).take(max_tris) {
-            for edge in [tri[0], tri[1], tri[1], tri[2], tri[2], tri[0]] {
-                bytes.extend(edge.to_le_bytes());
-            }
+    }
+
+    /// Rounded device allocations, including the two overlay colors.
+    pub fn required(geo: &Geometry, size: [u32; 2]) -> u64 {
+        let (vb, ib) = Self::capacities(geo);
+        u64::from(size[0]) * u64::from(size[1]) * 8 + vb + ib + 128
+    }
+
+    pub fn packing_bytes(geo: &Geometry) -> usize {
+        (geo.vertices().len() * 28).max(geo.indices().len() * 4)
+    }
+
+    fn capacities(geo: &Geometry) -> (u64, u64) {
+        (
+            (geo.vertices().len() as u64 * 28).next_power_of_two(),
+            (geo.indices().len() as u64 * 4).next_power_of_two(),
+        )
+    }
+
+    /// Release shrinking slots before another viewport grows into the budget.
+    pub fn trim(&mut self, geo: &Geometry, size: [u32; 2]) {
+        if self.targets.as_ref().is_some_and(|t| t.size != size) {
+            self.targets = None;
         }
-        if !bytes.is_empty() {
-            upload(
-                device,
-                queue,
-                &mut self.wire_indices,
-                &bytes,
-                w::BufferUsages::INDEX,
-                0,
-            );
-            self.wire_count = (bytes.len() / 4) as u32;
-            self.stats.mesh_upload += bytes.len() as u64;
+        let (vb, ib) = Self::capacities(geo);
+        if self.vertices.as_ref().is_some_and(|b| b.size() > vb)
+            || self.indices.as_ref().is_some_and(|b| b.size() > ib)
+        {
+            self.wire_bind = None;
+            self.vertices = None;
+            self.indices = None;
+            self.current = None;
         }
     }
 
@@ -318,7 +366,7 @@ impl Renderer {
             self.mesh(d, q, &v.mesh)
         }
         if v.wireframe {
-            self.ensure_wireframe(d, q, &v.mesh);
+            self.ensure_wireframe(d);
         }
         let [width, height] = size;
         if resize {
@@ -379,9 +427,11 @@ impl Renderer {
         };
         if v.wireframe {
             write_color(&self.tint_buf, v.wireframe_color);
+            self.stats.uniform_upload += 16;
         }
         if v.selected_triangle.is_some() {
             write_color(&self.select_tint_buf, v.selection_color);
+            self.stats.uniform_upload += 16;
         }
 
         self.stats.renders += 1;
@@ -415,9 +465,8 @@ impl Renderer {
         });
         let vb = self.vertices.as_ref().unwrap();
         let ib = self.indices.as_ref().unwrap();
-        let wire_bytes = self.wire_indices.as_ref().map_or(0, w::Buffer::size);
-        self.stats.bytes =
-            width as u64 * height as u64 * 8 + vb.size() + ib.size() + wire_bytes + 96;
+
+        self.stats.bytes = width as u64 * height as u64 * 8 + vb.size() + ib.size() + 128;
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, vb.slice(..));
@@ -425,18 +474,15 @@ impl Renderer {
         pass.draw_indexed(0..v.mesh.indices().len() as u32, 0, 0..1);
 
         if v.wireframe
-            && let Some(wib) = &self.wire_indices
-            && self.wire_count > 0
+            && let Some(bind) = &self.wire_bind
         {
             pass.set_pipeline(&self.wire_pipeline);
-            pass.set_bind_group(0, &self.wire_bind, &[]);
-            pass.set_vertex_buffer(0, vb.slice(..));
-            pass.set_index_buffer(wib.slice(..), w::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.wire_count, 0, 0..1);
+            pass.set_bind_group(0, bind, &[]);
+            pass.draw(0..v.mesh.indices().len() as u32, 0..1);
         }
 
         if let Some(tri) = v.selected_triangle {
-            let start = tri.saturating_mul(3) as u32;
+            let start = u32::try_from(tri.saturating_mul(3)).unwrap_or(u32::MAX);
             if start.saturating_add(3) <= v.mesh.indices().len() as u32 {
                 pass.set_pipeline(&self.select_pipeline);
                 pass.set_bind_group(0, &self.select_bind, &[]);

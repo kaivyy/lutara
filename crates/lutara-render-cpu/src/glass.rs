@@ -101,9 +101,9 @@ impl CpuSurface {
                         let edge = (1.0 + distance / bevel_px).clamp(0.0, 1.0);
                         let dir1 = (-0.55 * normal.0 - 0.83 * normal.1).max(0.0);
                         let dir2 = (0.55 * normal.0 + 0.83 * normal.1).max(0.0);
-                        let spec = dir1.powi(4) * 0.55 + dir2.powi(3) * 0.18;
-                        let hairline = (1.0 - ((-distance) / (1.8 * scale)).clamp(0.0, 1.0))
-                            * (0.24 + 0.36 * dir1);
+                        let spec = dir1.powi(4) * 0.34 + dir2.powi(3) * 0.12;
+                        let hairline = (1.0 - ((-distance) / (1.15 * scale)).clamp(0.0, 1.0))
+                            * (0.16 + 0.28 * dir1);
                         let intensity = ((edge.powi(3) * (0.16 + spec) + hairline * 0.5)
                             * (f32::from(glass.rim_light) * 0.01))
                             .clamp(0.0, 0.82);

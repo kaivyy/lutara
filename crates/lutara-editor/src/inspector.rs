@@ -120,10 +120,14 @@ impl InspectorState {
         delta_px: f64,
         fine: bool,
     ) -> Option<InspectorProposal> {
-        if row.read_only || !delta_px.is_finite() {
+        if row.read_only || !delta_px.is_finite() || !origin_value.is_finite() {
             return None;
         }
         if let PropertyValue::Number { min, max, step, .. } = row.value {
+            if !min.is_finite() || !max.is_finite() || min > max || !step.is_finite() || step <= 0.
+            {
+                return None;
+            }
             let mult = if fine { 0.1 } else { 1.0 };
             let raw = origin_value + delta_px * step * mult;
             let snapped = (raw / (step * mult).max(1e-9)).round() * (step * mult).max(1e-9);
@@ -138,14 +142,12 @@ impl InspectorState {
 
     /// Keyboard navigation and incremental adjustment across visible non-collapsed inspector rows.
     pub fn handle_key(&mut self, groups: &[InspectorGroup], key: Key) -> Option<InspectorProposal> {
+        let filter = self.filter.to_lowercase();
         let visible: Vec<&InspectorRow> = groups
             .iter()
             .filter(|g| !g.collapsed)
             .flat_map(|g| g.rows.iter())
-            .filter(|r| {
-                self.filter.is_empty()
-                    || r.label.to_lowercase().contains(&self.filter.to_lowercase())
-            })
+            .filter(|r| filter.is_empty() || r.label.to_lowercase().contains(&filter))
             .collect();
         if visible.is_empty() {
             return None;
@@ -179,17 +181,10 @@ impl InspectorState {
                     PropertyValue::Bool(v) if matches!(key, Key::Space | Key::Enter) => {
                         Some(InspectorProposal::SetBool(row.id, !v))
                     }
-                    PropertyValue::Number {
-                        value,
-                        min,
-                        max,
-                        step,
-                        ..
-                    } if matches!(key, Key::ArrowLeft | Key::ArrowRight) => {
-                        Some(InspectorProposal::SetNumber(
-                            row.id,
-                            (value + dir * step).clamp(*min, *max),
-                        ))
+                    PropertyValue::Number { value, .. }
+                        if matches!(key, Key::ArrowLeft | Key::ArrowRight) =>
+                    {
+                        Self::scrub_number(row, *value, dir, false)
                     }
                     PropertyValue::Enum { selected, options }
                         if !options.is_empty()
@@ -216,6 +211,28 @@ impl InspectorState {
 mod tests {
     use super::*;
 
+    #[test]
+    fn invalid_numeric_metadata_never_proposes_or_panics() {
+        for (min, max, step) in [
+            (4., 1., 1.),
+            (0., f64::NAN, 1.),
+            (0., 1., 0.),
+            (0., 1., f64::INFINITY),
+        ] {
+            let row = InspectorRow::new(
+                PropertyId(1),
+                "Scale",
+                PropertyValue::Number {
+                    value: 1.,
+                    min,
+                    max,
+                    step,
+                    unit: "",
+                },
+            );
+            assert!(InspectorState::scrub_number(&row, 1., 1., false).is_none());
+        }
+    }
     #[test]
     fn inspector_scrub_keyboard_readonly_and_reset() {
         let groups = vec![InspectorGroup {

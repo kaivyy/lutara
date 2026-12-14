@@ -359,7 +359,18 @@ pub fn report_process_usage(cpu_ticks: u64) -> Result<(), Box<dyn std::error::Er
 #[cfg(feature = "viewport-3d")]
 impl OffscreenRenderer {
     pub fn viewport_stats(&self) -> Option<super::viewport::Stats> {
-        self.0.ports.first().map(|p| p.stats)
+        self.0
+            .ports
+            .iter()
+            .map(|p| p.stats)
+            .reduce(|mut total, item| {
+                total.bytes += item.bytes;
+                total.mesh_upload += item.mesh_upload;
+                total.uniform_upload += item.uniform_upload;
+                total.renders += item.renders;
+                total.resizes += item.resizes;
+                total
+            })
     }
 
     pub fn viewport_count(&self) -> usize {

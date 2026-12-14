@@ -84,12 +84,12 @@ impl Default for LiquidGlass {
         Self {
             frost: BackdropBlur::new(0).tint(Color(240, 248, 255, 32)),
             optics: Optics {
-                bevel: 16,
-                displacement: 10,
+                bevel: 7,
+                displacement: 6,
                 dispersion: 0,
                 magnification: 100,
                 ior: 148,
-                rim_light: 100,
+                rim_light: 72,
             },
         }
     }
@@ -100,15 +100,15 @@ impl LiquidGlass {
     pub const fn clear() -> Self {
         Self {
             frost: BackdropBlur::new(0)
-                .tint(Color(242, 248, 255, 22))
+                .tint(Color(242, 248, 255, 12))
                 .saturation(106),
             optics: Optics {
-                bevel: 24,
-                displacement: 18,
-                dispersion: 4,
-                magnification: 104,
+                bevel: 6,
+                displacement: 7,
+                dispersion: 2,
+                magnification: 101,
                 ior: 150,
-                rim_light: 95,
+                rim_light: 68,
             },
         }
     }
@@ -117,16 +117,16 @@ impl LiquidGlass {
     pub const fn frosted() -> Self {
         Self {
             frost: BackdropBlur::new(10)
-                .tint(Color(244, 248, 255, 68))
+                .tint(Color(244, 248, 255, 52))
                 .saturation(118)
                 .contrast(96),
             optics: Optics {
-                bevel: 14,
+                bevel: 7,
                 displacement: 8,
                 dispersion: 5,
                 magnification: 102,
                 ior: 146,
-                rim_light: 80,
+                rim_light: 60,
             },
         }
     }

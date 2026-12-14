@@ -87,7 +87,8 @@ impl TextEngine {
                         let full_h = track_h.saturating_add(open.max_scroll);
                         let thumb_h = ((i64::from(track_h) * i64::from(track_h))
                             / i64::from(full_h))
-                        .clamp(20, i64::from(track_h)) as i32;
+                        .clamp(20.min(i64::from(track_h)), i64::from(track_h))
+                            as i32;
                         let travel = track_h.saturating_sub(thumb_h);
                         let thumb_y = inner.top().saturating_add(
                             ((i64::from(open.scroll) * i64::from(travel))
@@ -434,7 +435,9 @@ impl TextEngine {
                         bounds = bounds.inset(1);
                         radius = radius.saturating_sub(1);
                     }
-                    let solid_elevated = !node.leaf.disabled
+                    let solid_elevated = local.fill.is_none()
+                        && accents.is_none()
+                        && !node.leaf.disabled
                         && !state.pressed
                         && !state.focused
                         && node.leaf.id.role == super::Role::Button
@@ -449,7 +452,7 @@ impl TextEngine {
                             bounds.right(),
                             bounds.bottom().saturating_add(1),
                         );
-                        let sa = if colors.is_light() { 24 } else { 64 };
+                        let sa = if colors.is_light() { 16 } else { 40 };
                         scene.shadow(drop, clip, radius, 3, crate::Color(0, 0, 0, sa));
                     }
                     if state.focused {
@@ -480,7 +483,7 @@ impl TextEngine {
                         let [bl, bt, br, bb] = bounds.edges();
                         let bh = bb.saturating_sub(bt);
                         if bh >= 10 {
-                            let sheen_rect = Rect::new(bl, bt, br.saturating_sub(bl), bh / 2);
+                            let sheen_rect = Rect::new(bl, bt, br.saturating_sub(bl), 1);
                             if let Some(sclip) = sheen_rect.intersect(clip) {
                                 scene.gradient(
                                     bounds,

@@ -183,7 +183,13 @@ impl<'a> Studio<'a> {
             ((h / 2).min(12) as u8).saturating_sub(1),
             self.t.colors.surface.mix(accent, 34),
         );
-        self.text_centered(rect, 12, accent, txt, rect);
+        let bg = self.t.colors.surface.mix(accent, 34);
+        let ink = if accent.contrast_ratio(bg) >= 4.5 {
+            accent
+        } else {
+            self.t.colors.foreground
+        };
+        self.text_centered(rect, 12, ink, txt, rect);
     }
 
     fn header(&mut self, workspace: &str, title: &str, right_meta: &str, badge: (&str, Color)) {
@@ -216,7 +222,8 @@ impl<'a> Studio<'a> {
             .rect(Rect::new(0, 766, W as i32, 34), FRAME, c.surface_chrome());
         self.s
             .rect(Rect::new(0, 766, W as i32, 1), FRAME, c.border_subtle);
-        self.text(24, 774, 620, 12, c.muted, left);
+        self.text(24, 774, 730, 12, c.muted, left);
+        self.text(760, 774, 145, 12, c.muted, "Synthetic demo");
         let (rw, _) = self.f.measure(right, TextStyle::new(12, c.muted), None);
         self.text(W as i32 - 24 - rw, 774, rw + 8, 12, c.muted, right);
     }
@@ -264,9 +271,9 @@ fn padded_col(id: &'static str, r: Rect, pad: i32, gap: i32, t: Theme) -> Column
 fn synthetic_artwork(w: u32, h: u32, variant: u8) -> RgbaImage {
     let mut px = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
-        let fy = y as f32 / (h.max(1) as f32);
+        let fy = (y as f32 + 0.5) / h as f32;
         for x in 0..w {
-            let fx = x as f32 / (w.max(1) as f32);
+            let fx = (x as f32 + 0.5) / w as f32;
             let dx = (fx - 0.50) * (w as f32 / h.max(1) as f32);
             let dy = fy - 0.45;
             let dist = (dx * dx + dy * dy).sqrt();
@@ -297,31 +304,44 @@ fn synthetic_artwork(w: u32, h: u32, variant: u8) -> RgbaImage {
                 }
                 _ => {
                     // External engine viewport render (metallic sphere + horizon grid)
-                    let sphere = (0.30 - dist).max(0.0) / 0.30;
-                    if sphere > 0.0 {
+                    // Analytic pixel footprints at the producer resolution. No extra render target.
+                    let bg = if fy > 0.62 {
+                        let z = (fy - 0.62) / 0.38;
+                        let dx = 6. / (z + 0.14);
+                        let gy = 1.4 / (z + 0.06);
+                        let xw =
+                            (dx / w as f32).hypot((fx - 0.5) * dx / ((z + 0.14) * 0.38 * h as f32));
+                        let yw = gy / ((z + 0.06) * 0.38 * h as f32);
+                        let coverage = |v: f32, width: f32| {
+                            (1.05 - (v - v.round()).abs() / width).clamp(0., 1.)
+                                * (1. - 2. * width).max(0.)
+                        };
+                        let line =
+                            coverage((fx - 0.5) * dx, xw).max(coverage(gy, yw)) * (z * 5.).min(1.);
+                        (18. + line * 42., 24. + line * 92., 36. + line * 140.)
+                    } else {
+                        (
+                            14. + fy * 18. + ring * 10.,
+                            19. + fy * 28. + wave * 14.,
+                            31. + fy * 46. + ring * 20.,
+                        )
+                    };
+                    let coverage = ((0.30 - dist) * h as f32 + 0.5).clamp(0., 1.);
+                    if coverage > 0. {
                         let nz = (1.0 - (dist / 0.30).powi(2)).max(0.0).sqrt();
                         let nx = dx / 0.30;
                         let ny = dy / 0.30;
                         let ndotl = (nx * -0.45 + ny * -0.55 + nz * 0.70).max(0.0);
                         let spec = (nx * -0.35 + ny * -0.45 + nz * 0.82).max(0.0).powf(18.0);
                         let rim = (1.0 - nz).powf(2.4);
+                        let blend = |base: f32, lit: f32| base + coverage * (lit.min(255.) - base);
                         (
-                            (34.0 + ndotl * 112.0 + spec * 180.0 + rim * 65.0).min(255.0),
-                            (66.0 + ndotl * 148.0 + spec * 170.0 + rim * 120.0).min(255.0),
-                            (110.0 + ndotl * 140.0 + spec * 190.0 + rim * 155.0).min(255.0),
+                            blend(bg.0, 34. + ndotl * 112. + spec * 125. + rim * 56.),
+                            blend(bg.1, 66. + ndotl * 148. + spec * 105. + rim * 95.),
+                            blend(bg.2, 110. + ndotl * 140. + spec * 94. + rim * 126.),
                         )
-                    } else if fy > 0.62 {
-                        let gz = (fy - 0.62) / 0.38;
-                        let gx = ((fx - 0.5) / (gz + 0.14) * 6.0).fract().abs();
-                        let gy = (1.0 / (gz + 0.06) * 1.4).fract();
-                        let line = if gx < 0.05 || gy < 0.06 { 1.0 } else { 0.0 };
-                        (18.0 + line * 48.0, 24.0 + line * 110.0, 36.0 + line * 160.0)
                     } else {
-                        (
-                            14.0 + fy * 18.0 + ring * 10.0,
-                            19.0 + fy * 28.0 + wave * 14.0,
-                            31.0 + fy * 46.0 + ring * 20.0,
-                        )
+                        bg
                     }
                 }
             };
@@ -375,9 +395,9 @@ const AURORA_WGSL: &str = r#"
     let c1 = lutara.user[1].rgb;
     let c2 = lutara.user[2].rgb;
     let base = mix(c0, c1, wave1 * 0.65 + p.x * 0.35);
-    let col = mix(base, c2, sheen * 0.72 + wave2 * 0.16);
+    let col = mix(base, c2, sheen * 0.24 + wave2 * 0.06);
     let edge = 1.0 - smoothstep(0.0, 0.08, min(min(p.x, 1.0 - p.x), min(p.y, 1.0 - p.y)));
-    let out_rgb = col + vec3f(0.18, 0.14, 0.07) * edge;
+    let out_rgb = col + vec3f(0.06, 0.04, 0.02) * edge;
     return vec4f(out_rgb * alpha, alpha);
 }
 "#;
@@ -388,11 +408,11 @@ const TOPO_WGSL: &str = r#"
     if alpha <= 0.001 { discard; }
     let p = v.uv * vec2f(lutara.info.x / max(lutara.info.y, 1.0), 1.0);
     let field = sin(p.x * 4.5) * cos(p.y * 4.5) + 0.45 * sin((p.x + p.y) * 7.0);
-    let ring = abs(fract(field * 3.2) - 0.5);
+    let ring = abs(fract(field * lutara.user[2].x) - 0.5);
     let contour = 1.0 - smoothstep(0.025, 0.075, ring);
     let bg = lutara.user[0].rgb;
     let line = lutara.user[1].rgb;
-    let vignette = mix(0.28, 0.52, v.uv.x * 0.5 + (1.0 - v.uv.y) * 0.5);
+    let vignette = mix(0.13, 0.25, v.uv.x * 0.5 + (1.0 - v.uv.y) * 0.5);
     let col = mix(bg, line, contour * vignette);
     return vec4f(col * alpha, alpha);
 }
@@ -429,7 +449,7 @@ fn scene_01_ordinary_light(f: &mut TextEngine) -> Scene {
     st.header(
         "Lutara Design System  /  Light",
         "Ordinary Controls & Form States",
-        "Zero FX overhead  ·  WCAG AA",
+        "Solid surfaces  ·  Light theme",
         ("Solid UI", c.accent),
     );
 
@@ -471,7 +491,7 @@ fn scene_01_ordinary_light(f: &mut TextEngine) -> Scene {
                 .spacing(16, 12)
                 .label(Label::themed("h", "Actions & Variants").tone(LabelTone::Subheading))
                 .label(
-                    Label::themed("s", "Primary sheen, crisp borders, and clear focus rings.")
+                    Label::themed("s", "Choose an action or change the defaults.")
                         .tone(LabelTone::Muted)
                         .wrap(),
                 )
@@ -546,7 +566,7 @@ fn scene_01_ordinary_light(f: &mut TextEngine) -> Scene {
                 .radio_group(
                     RadioGroup::new("render_mode", "Render Backend", Some("vk"))
                         .option(RadioOption::new("cpu", "CPU Headless (Deterministic)"))
-                        .option(RadioOption::new("vk", "Vulkan Hardware (Zero-Copy)")),
+                        .option(RadioOption::new("vk", "Vulkan")),
                 ),
         )
         .elevation(6),
@@ -560,12 +580,9 @@ fn scene_01_ordinary_light(f: &mut TextEngine) -> Scene {
                 "Progress & Sync",
                 Column::nested("load_card")
                     .spacing(16, 10)
-                    .spinner(Spinner::new("spin", "Indexing 1,000,000 rows"))
+                    .spinner(Spinner::new("spin", "Indexing sample rows"))
                     .progress_bar(ProgressBar::new("prog", "Asset Cache", 74))
-                    .label(
-                        Label::themed("l2", "424 B delta upload · 0 idle redraws")
-                            .tone(LabelTone::Muted),
-                    ),
+                    .label(Label::themed("l2", "740 of 1,000 sample files").tone(LabelTone::Muted)),
             )
             .elevation(4),
         )
@@ -629,7 +646,7 @@ fn scene_02_ordinary_dark(f: &mut TextEngine) -> Scene {
     st.header(
         "Lutara Design System  /  Dark",
         "Stepped-Luminance Dark Interface",
-        "Elevated contrast  ·  Zero gratuitous glass",
+        "Sample data  ·  No live telemetry",
         ("Dark Solid", c.accent),
     );
 
@@ -764,7 +781,7 @@ fn scene_02_ordinary_dark(f: &mut TextEngine) -> Scene {
                 )
                 .slider(Slider::new("dpr", "Render Scale (%)", 125, 100..=200, 25))
                 .switch(Switch::new("v1", "Coalesced event-driven redraws", true))
-                .switch(Switch::new("v2", "Strict #![forbid(unsafe_code)]", true))
+                .switch(Switch::new("v2", "Forbid unsafe code", true))
                 .row(
                     Row::new("act")
                         .spacing(0, 10)
@@ -783,10 +800,10 @@ fn scene_02_ordinary_dark(f: &mut TextEngine) -> Scene {
                 "Build & Qualification Health",
                 Column::nested("dh")
                     .spacing(16, 12)
-                    .label(Label::themed("t", "Qualification Pipeline").tone(LabelTone::Subheading))
-                    .progress_bar(ProgressBar::new("p1", "Workspace Crate Isolation", 100))
-                    .progress_bar(ProgressBar::new("p2", "Cross-Adapter Visual Parity", 96))
-                    .progress_bar(ProgressBar::new("p3", "Editor Toolkit Coverage", 92))
+                    .label(Label::themed("t", "Sample workspace progress").tone(LabelTone::Subheading))
+                    .progress_bar(ProgressBar::new("p1", "Source import", 100))
+                    .progress_bar(ProgressBar::new("p2", "Asset indexing", 96))
+                    .progress_bar(ProgressBar::new("p3", "Preview generation", 92))
                     .separator(Separator::new("dsep"))
                     .label(
                         Label::themed(
@@ -799,9 +816,9 @@ fn scene_02_ordinary_dark(f: &mut TextEngine) -> Scene {
                     .row(
                         Row::new("dbtn")
                             .spacing(0, 8)
-                            .badge(Badge::new("ok", "0 Warnings").variant(BadgeVariant::Success))
-                            .badge(Badge::new("safe", "0 Unsafe").variant(BadgeVariant::Accent))
-                            .badge(Badge::new("err", "0 Failures").variant(BadgeVariant::Success)),
+                            .badge(Badge::new("ok", "Imported").variant(BadgeVariant::Success))
+                            .badge(Badge::new("safe", "Indexed").variant(BadgeVariant::Accent))
+                            .badge(Badge::new("err", "Saved").variant(BadgeVariant::Success)),
                     ),
             )
             .elevation(8),
@@ -857,7 +874,7 @@ fn scene_03_compact_pro(f: &mut TextEngine) -> Scene {
                         .size(ButtonSize::Compact),
                 )
                 .badge(Badge::new("st", "60 Hz Target").variant(BadgeVariant::Success))
-                .badge(Badge::new("mem", "RSS 24 MiB").variant(BadgeVariant::Accent)),
+                .badge(Badge::new("mem", "Demo 24 MiB").variant(BadgeVariant::Accent)),
         );
     st.ui(bar);
 
@@ -938,7 +955,7 @@ fn scene_03_compact_pro(f: &mut TextEngine) -> Scene {
                 .row(
                     Row::new("r2")
                         .spacing(0, 10)
-                        .text_input(TextInput::new("f3", "Frame Rate", "60").prefix("FPS"))
+                        .text_input(TextInput::new("f3", "Target Rate", "60").prefix("FPS"))
                         .text_input(
                             TextInput::new("f4", "Pool Cap", "16")
                                 .prefix("GPU")
@@ -946,7 +963,7 @@ fn scene_03_compact_pro(f: &mut TextEngine) -> Scene {
                         ),
                 )
                 .slider(Slider::new("zoom", "Timeline Zoom", 64, 10..=100, 2))
-                .progress_bar(ProgressBar::new("cov", "Test Coverage", 96)),
+                .progress_bar(ProgressBar::new("cov", "Sample build progress", 96)),
         ))
         .card(Card::new(
             "Live Output Log",
@@ -1017,7 +1034,7 @@ fn scene_04_comfortable_modern(f: &mut TextEngine) -> Scene {
         920,
         15,
         c.muted,
-        "Native Rust workspace synced. Zero background polling, crisp subpixel typography, predictable frame budgets.",
+        "Native Rust workspace synced. Pick up a recent project or start from a template.",
     );
     let hero_btns = Column::new("hero_btns", Rect::new(72, 176, 420, 42))
         .theme(t)
@@ -1031,8 +1048,8 @@ fn scene_04_comfortable_modern(f: &mut TextEngine) -> Scene {
                 ),
         );
     st.ui(hero_btns);
-    st.pill(1042, 110, 172, 30, TEAL, "All checks passing");
-    st.text(1042, 152, 180, 13, c.muted, "7 crates · 0 warnings");
+    st.pill(1042, 110, 172, 30, TEAL, "Workspace ready");
+    st.text(1042, 152, 180, 13, c.muted, "7 workspace crates");
     st.text(1042, 174, 180, 13, c.muted, "Offline locked build");
 
     // 3 spacious modern cards
@@ -1046,7 +1063,7 @@ fn scene_04_comfortable_modern(f: &mut TextEngine) -> Scene {
         (
             "Native Performance",
             "Single-pass quad batching for ordinary UI, lazy effect allocation, and deterministic zero-upload idle frames.",
-            "< 0.5 ms paint",
+            "On demand",
             TEAL,
         ),
         (
@@ -1177,7 +1194,7 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
     st.header(
         "Universal Material System  /  GPU + CPU Fallback",
         "Materials Across Cards, Buttons, Inputs & Surfaces",
-        "Dose-capped <= 3 backdrops  ·  16 MiB GPU pool",
+        "Three backdrop samples  ·  16 MiB GPU pool",
         ("Universal FX", VIOLET),
     );
 
@@ -1192,9 +1209,9 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
                 .label(
                     Label::themed(
                         "d1",
-                        "Thin optical rim dispersion & specular bevel over live backdrop.",
+                        "A thin optical edge refracts the pattern behind this surface.",
                     )
-                    .tone(LabelTone::Muted)
+                    .tone(LabelTone::Body)
                     .wrap(),
                 )
                 .row(
@@ -1204,11 +1221,11 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
                         .button(
                             Button::themed("b2", "Plastic")
                                 .variant(ButtonVariant::Secondary)
-                                .material(Material::plastic(BLUE)),
+                                .material(Material::plastic(Color::rgb(56, 85, 142))),
                         ),
                 ),
         )
-        .liquid_glass(LiquidGlass::clear().dispersion(8).rim_light(110))
+        .liquid_glass(LiquidGlass::clear())
         .elevation(12),
     );
     st.ui(glass_card);
@@ -1227,13 +1244,13 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
                         "d2",
                         "Periodic vertical flutes refracting background stripes cleanly.",
                     )
-                    .tone(LabelTone::Muted)
+                    .tone(LabelTone::Body)
                     .wrap(),
                 )
                 .row(
                     Row::new("r2")
                         .spacing(0, 10)
-                        .button(Button::themed("b3", "Iridescent").material(Material::oil_slick()))
+                        .button(Button::themed("b3", "Iridescent").material(Material::pearl()))
                         .button(Button::themed("b4", "Outline").variant(ButtonVariant::Outline)),
                 ),
         )
@@ -1254,7 +1271,7 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
                         "d3",
                         "Separable downsampled backdrop blur with crisp text contrast.",
                     )
-                    .tone(LabelTone::Muted)
+                    .tone(LabelTone::Body)
                     .wrap(),
                 )
                 .text_input(TextInput::new("ti_m", "Material Tag", "frosted-v2").prefix("FX")),
@@ -1268,18 +1285,18 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
     let mat_cards: [(&str, &str, Accent, Color); 4] = [
         (
             "Liquid Metal",
-            "Anisotropic gunmetal sheen with directional specular sweep.",
+            "Brushed tones with a soft directional reflection.",
             Material::titanium()
-                .color(Color::rgb(96, 108, 128))
+                .color(Color::rgb(60, 72, 92))
                 .shadow_color(Color::rgb(14, 18, 26))
-                .roughness(0.36)
+                .roughness(0.68)
                 .into(),
             Color::rgb(205, 222, 245),
         ),
         (
             "Iridescent Foil",
-            "Angle-dependent spectral interference across card perimeter.",
-            Material::oil_slick().border(5.0).into(),
+            "A narrow spectral accent follows the card edge.",
+            Material::pearl().border(1.8).into(),
             VIOLET,
         ),
         (
@@ -1293,8 +1310,8 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
             "Soft radial edge halo for active focal states & highlights.",
             Glow::aura(BLUE)
                 .color(MINT)
-                .radius(14.0)
-                .intensity(1.1)
+                .radius(10.0)
+                .intensity(0.62)
                 .into(),
             MINT,
         ),
@@ -1356,12 +1373,12 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
                 )
                 .button(
                     Button::themed("m3", "Iridescent")
-                        .material(Material::oil_slick())
+                        .material(Material::pearl())
                         .icon(IconKind::Spark),
                 )
                 .button(
                     Button::themed("m4", "Satin Plastic")
-                        .material(Material::plastic(INDIGO))
+                        .material(Material::plastic(Color::rgb(144, 162, 238)))
                         .icon(IconKind::Layers),
                 )
                 .button(Button::themed("m5", "Outline Crisp").variant(ButtonVariant::Outline))
@@ -1370,8 +1387,8 @@ fn scene_05_material_components(f: &mut TextEngine) -> Scene {
     st.ui(btn_bar);
 
     st.footer(
-        "Universal Material Composition  ·  3 optical backdrops + 4 procedural surfaces  ·  Zero bloat",
-        "GPU 16 MiB cap  ·  CPU fallback verified",
+        "Universal Material Composition  ·  Optical and analytic surfaces",
+        "GPU 16 MiB cap  ·  CPU fallback",
     );
     st.s
 }
@@ -1382,8 +1399,8 @@ fn scene_06_advanced_chart(f: &mut TextEngine) -> Scene {
     let mut st = Studio::new(f, t);
     st.header(
         "Visualization  /  Telemetry Analytics",
-        "Multi-Series Throughput, Region Selection & Live Tooltip",
-        "RangeSummaryProvider O(columns)  ·  Linked inspection",
+        "Multi-Series Throughput, Region Selection & Sample Tooltip",
+        "Synthetic data  ·  Cursor at 13:00",
         ("Chart Suite", BLUE),
     );
 
@@ -1395,10 +1412,34 @@ fn scene_06_advanced_chart(f: &mut TextEngine) -> Scene {
         c.border_subtle,
         4,
     );
+    let downstream: Vec<Point> = (0..=240)
+        .map(|i| {
+            let x = i as f64 * 0.1;
+            let y = 58.0
+                + 24.0 * ((x - 4.0) * 0.34).sin()
+                + 11.0 * (x * 0.82).cos()
+                + 16.0 * (-((x - 13.0) / 2.6).powi(2)).exp();
+            [x, y.clamp(12.0, 114.0)]
+        })
+        .collect();
+    let upstream: Vec<Point> = (0..=240)
+        .map(|i| {
+            let x = i as f64 * 0.1;
+            let y = 34.0 + 16.0 * ((x - 1.5) * 0.31).sin() + 7.0 * (x * 0.95).sin();
+            [x, y.clamp(8.0, 96.0)]
+        })
+        .collect();
+    let d_pt = downstream[130];
+    let u_pt = upstream[130];
+    let peak = downstream
+        .iter()
+        .max_by(|a, b| a[1].total_cmp(&b[1]))
+        .unwrap();
+    let minute = (peak[0] * 60.).round() as i32;
     let legends = [
-        ("Downstream (MB/s)", BLUE, "84.6"),
-        ("Upstream (MB/s)", TEAL, "52.3"),
-        ("Burst Envelope", VIOLET, "±11.2"),
+        ("Downstream (MB/s)", BLUE, &format!("{:.1}", d_pt[1])[..]),
+        ("Upstream (MB/s)", TEAL, &format!("{:.1}", u_pt[1])[..]),
+        ("Band (MB/s)", VIOLET, "±9.0"),
         ("SLA Threshold", AMBER, "92.0"),
     ];
     for (i, (name, col, val)) in legends.iter().enumerate() {
@@ -1428,7 +1469,11 @@ fn scene_06_advanced_chart(f: &mut TextEngine) -> Scene {
             TextStyle::new(12, c.muted),
             |hor, v| {
                 if hor {
-                    format!("{:02}:00", v.round() as i32)
+                    format!(
+                        "{:02}:{:02}",
+                        (v * 60.).round() as i32 / 60,
+                        (v * 60.).round() as i32 % 60
+                    )
                 } else {
                     format!("{:.0}", v)
                 }
@@ -1450,23 +1495,6 @@ fn scene_06_advanced_chart(f: &mut TextEngine) -> Scene {
     chart.bars_rounded(&mut st.s, &bars, 3);
 
     // Smooth dual curves + confidence envelope
-    let downstream: Vec<Point> = (0..=240)
-        .map(|i| {
-            let x = i as f64 * 0.1;
-            let y = 58.0
-                + 24.0 * ((x - 4.0) * 0.34).sin()
-                + 11.0 * (x * 0.82).cos()
-                + 16.0 * (-((x - 13.0) / 2.6).powi(2)).exp();
-            [x, y.clamp(12.0, 114.0)]
-        })
-        .collect();
-    let upstream: Vec<Point> = (0..=240)
-        .map(|i| {
-            let x = i as f64 * 0.1;
-            let y = 34.0 + 16.0 * ((x - 1.5) * 0.31).sin() + 7.0 * (x * 0.95).sin();
-            [x, y.clamp(8.0, 96.0)]
-        })
-        .collect();
     let band_triples: Vec<[f64; 3]> = downstream
         .iter()
         .map(|&[x, y]| [x, (y - 9.0).max(4.0), (y + 9.0).min(118.0)])
@@ -1514,16 +1542,20 @@ fn scene_06_advanced_chart(f: &mut TextEngine) -> Scene {
         .annotate_x(
             &mut st.s,
             st.f,
-            13.0,
-            "Peak Burst · 13:00",
+            peak[0],
+            &format!(
+                "Peak {:02}:{:02}  ·  {:.1}",
+                minute / 60,
+                minute % 60,
+                peak[1]
+            ),
             CORAL,
             c.surface_elevated,
         )
         .unwrap();
 
-    let inspect_x = 13.0;
-    let d_pt = downstream[130];
-    let u_pt = upstream[130];
+    let inspect_x = d_pt[0];
+    eprintln!("peak={peak:?} cursor={d_pt:?} upstream={u_pt:?}");
     if let (Some(dp), Some(up)) = (chart.map(d_pt), chart.map(u_pt)) {
         View::new(plot_rect)
             .unwrap()
@@ -1565,7 +1597,7 @@ fn scene_06_advanced_chart(f: &mut TextEngine) -> Scene {
 
     st.footer(
         "Chart::axes · band · bars_rounded · region · threshold_y · annotate_x · tooltip",
-        "240 visible pts  ·  1M summary-ready",
+        "241 samples per series",
     );
     st.s
 }
@@ -1578,15 +1610,41 @@ fn scene_07_realtime_waveform(f: &mut TextEngine) -> Scene {
         "Oscilloscope  /  Bounded Streaming FIFO",
         "Dual-Channel Real-Time Waveform Capture",
         "1 kHz · 1,000-sample ring · Rising-edge trigger",
-        ("LIVE · TRIG", MINT),
+        ("Sample FIFO", MINT),
     );
 
     // Measurement readout strip
+    let mut ch1 = Stream::new(1000).unwrap();
+    let mut ch2 = Stream::new(1000).unwrap();
+    let batch1: Vec<Point> = (0..1000)
+        .map(|i| {
+            let x = i as f64 / 1000.0;
+            let y = 1.18 * (x * std::f64::consts::TAU * 5.0).sin()
+                + 0.14 * (x * std::f64::consts::TAU * 15.0).sin();
+            [x, y]
+        })
+        .collect();
+    let batch2: Vec<Point> = (0..1000)
+        .map(|i| {
+            let x = i as f64 / 1000.0;
+            let env = 0.65 + 0.35 * (x * std::f64::consts::TAU * 1.5).cos();
+            let y = 0.96 * env * (x * std::f64::consts::TAU * 5.0 - 0.60).sin();
+            [x, y]
+        })
+        .collect();
+    let span = |pts: &[Point]| {
+        let (lo, hi) = pts
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(p[1]), hi.max(p[1]))
+            });
+        format!("{:.2} V", hi - lo)
+    };
     let readouts = [
-        ("CH1 Vpp", "2.48 V", MINT),
+        ("CH1 Vpp", &span(&batch1)[..], MINT),
         ("CH1 Freq", "5.00 Hz", MINT),
-        ("CH2 Vpp", "1.92 V", AMBER),
-        ("Phase Shift", "+34.2°", BLUE),
+        ("CH2 Vpp", &span(&batch2)[..], AMBER),
+        ("Carrier shift", "−34.4°", BLUE),
         ("Trigger", "RISING +0.65 V", CORAL),
         ("FIFO Depth", "1,000 / 1,000", TEAL),
     ];
@@ -1625,24 +1683,6 @@ fn scene_07_realtime_waveform(f: &mut TextEngine) -> Scene {
         )
         .unwrap();
 
-    let mut ch1 = Stream::new(1000).unwrap();
-    let mut ch2 = Stream::new(1000).unwrap();
-    let batch1: Vec<Point> = (0..1000)
-        .map(|i| {
-            let x = i as f64 / 999.0;
-            let y = 1.18 * (x * std::f64::consts::TAU * 5.0).sin()
-                + 0.14 * (x * std::f64::consts::TAU * 15.0).sin();
-            [x, y]
-        })
-        .collect();
-    let batch2: Vec<Point> = (0..1000)
-        .map(|i| {
-            let x = i as f64 / 999.0;
-            let env = 0.65 + 0.35 * (x * std::f64::consts::TAU * 1.5).cos();
-            let y = 0.96 * env * (x * std::f64::consts::TAU * 5.0 - 0.60).sin();
-            [x, y]
-        })
-        .collect();
     ch1.append(&batch1);
     ch2.append(&batch2);
 
@@ -1714,7 +1754,7 @@ fn scene_07_realtime_waveform(f: &mut TextEngine) -> Scene {
     }
 
     st.footer(
-        "plot::Stream bounded FIFO  ·  No wall-clock drift  ·  Event-driven dirty ticks",
+        "plot::Stream bounded FIFO  ·  Synthetic signals  ·  Event-driven dirty ticks",
         "2 channels × 1,000 pts  ·  1280 × 800",
     );
     st.s
@@ -1727,7 +1767,7 @@ fn scene_08_interactive_heatmap(f: &mut TextEngine) -> Scene {
     st.header(
         "Calibration Map  /  2D Surface Matrix",
         "Interactive Thermal & Load Heatmap",
-        "16 × 12 virtualized cells  ·  Selection F09:G10",
+        "16 × 12 sample cells  ·  Selection F09:G10",
         ("Heatmap", AMBER),
     );
 
@@ -1790,10 +1830,10 @@ fn scene_08_interactive_heatmap(f: &mut TextEngine) -> Scene {
         let [lx, ly, rx, by] = rect.edges();
         let inset = Rect::new(lx + 2, ly + 2, (rx - lx - 4).max(1), (by - ly - 4).max(1));
         st.s.rounded_rect(inset, grid_rect, 5, fill);
-        let txt_col = if v > 0.62 {
-            Color::rgb(18, 22, 28)
+        let txt_col = if fill.luminance() > 0.179 {
+            Color::rgb(0, 0, 0)
         } else {
-            Color::rgb(236, 242, 248)
+            Color::rgb(255, 255, 255)
         };
         st.text_centered(
             inset,
@@ -1836,6 +1876,10 @@ fn scene_08_interactive_heatmap(f: &mut TextEngine) -> Scene {
     );
 
     // Right Linked Inspector Card
+    let temp = |r, c| 20. + 85. * cell_val(r, c);
+    let row_mean = (0..16).map(|c| temp(5, c)).sum::<f64>() / 16.;
+    let col_mean = (0..12).map(|r| temp(r, 8)).sum::<f64>() / 12.;
+    eprintln!("F09={} row={row_mean} column={col_mean}", temp(5, 8));
     let insp = padded_col("hm_insp", Rect::new(904, 82, 348, 666), 16, 14, t)
         .card(
             Card::new(
@@ -1844,8 +1888,8 @@ fn scene_08_interactive_heatmap(f: &mut TextEngine) -> Scene {
                     .spacing(16, 10)
                     .badge(Badge::new("sel", "Region F09:G10 (4 cells)").variant(BadgeVariant::Warning))
                     .label(Label::themed("h1", "Active Cell: F09").tone(LabelTone::Subheading))
-                    .label(Label::themed("v1", "Value: 98.4 °C  (Peak +2.1%)").tone(LabelTone::Body))
-                    .label(Label::themed("v2", "Row Mean: 74.8 °C · Col Mean: 81.2 °C").tone(LabelTone::Muted))
+                    .label(Label::themed("v1", format!("Value: {:.1} °C",temp(5,8))).tone(LabelTone::Body))
+                    .label(Label::themed("v2", format!("Row: {row_mean:.1} °C · Column: {col_mean:.1} °C")).tone(LabelTone::Muted))
                     .separator(Separator::new("s1"))
                     .text_input(TextInput::new("off", "Target Offset", "+1.50").prefix("Δ").suffix("°C"))
                     .slider(Slider::new("sm", "Smoothing Weight", 35, 0..=100, 5))
@@ -1863,11 +1907,11 @@ fn scene_08_interactive_heatmap(f: &mut TextEngine) -> Scene {
                 "Linked Navigation",
                 Column::nested("hm_l")
                     .spacing(16, 8)
-                    .label(Label::themed("lt", "Keyboard & Semantic Sync").tone(LabelTone::Subheading))
+                    .label(Label::themed("lt", "Inspecting the selection").tone(LabelTone::Subheading))
                     .label(
                         Label::themed(
                             "ld",
-                            "Arrow keys move focus cell; Shift+Arrow expands range; Drawing::attach links to table/chart.",
+                            "F09 is the active sample. The outline marks a four-cell range. Statistics use the original samples.",
                         )
                         .tone(LabelTone::Muted)
                         .wrap(),
@@ -2172,10 +2216,10 @@ fn scene_10_image_editor(f: &mut TextEngine) -> Scene {
             Column::nested("adj")
                 .spacing(14, 10)
                 .label(Label::themed("h", "Tone & Exposure").tone(LabelTone::Subheading))
-                .slider(Slider::new("exp", "Exposure (+0.35 EV)", 68, 0..=100, 1))
-                .slider(Slider::new("con", "Contrast (+12)", 62, 0..=100, 1))
-                .slider(Slider::new("sat", "Saturation (+8)", 58, 0..=100, 1))
-                .slider(Slider::new("hi", "Highlights (-14)", 36, 0..=100, 1)),
+                .slider(Slider::new("exp", "Exposure (0.01 EV)", 35, -100..=100, 1))
+                .slider(Slider::new("con", "Contrast", 12, -50..=50, 1))
+                .slider(Slider::new("sat", "Saturation", 8, -50..=50, 1))
+                .slider(Slider::new("hi", "Highlights", -14, -50..=50, 1)),
         ))
         .card(Card::new(
             "Layers",
@@ -2269,7 +2313,17 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
                 .badge(Badge::new("fps", "60 fps").variant(BadgeVariant::Accent)),
         );
     st.ui(transport);
-    st.pill(580, 81, 134, 26, BLUE, &format_timecode(4_240, 1000));
+    let mut tl = TimelineState {
+        first_tick: 0,
+        pixels_per_tick: 0.098,
+        snap_ticks: 50,
+        row_height: 48,
+        playhead: 4_240,
+        ..Default::default()
+    };
+    tl.selected_clips.push(ClipId(2));
+
+    st.pill(580, 81, 134, 26, BLUE, &format_timecode(tl.playhead, 1000));
     st.text(
         730,
         86,
@@ -2288,16 +2342,7 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
     // Ruler strip at top of track area (follows exact inner r=9 rounded top corners)
     st.panel_header(track_rect, 10, 32, c.surface_chrome(), track_rect);
     st.s.rect(Rect::new(283, 157, 980, 1), track_rect, c.border_subtle);
-    st.text(28, 133, 220, 12, c.muted, "TRACKS (6 / 100,000 VIRT)");
-
-    let mut tl = TimelineState {
-        first_tick: 0,
-        pixels_per_tick: 0.098,
-        row_height: 48,
-        playhead: 4_240,
-        ..Default::default()
-    };
-    tl.selected_clips.push(ClipId(2));
+    st.text(28, 133, 220, 12, c.muted, "TRACKS   /   06");
 
     let tracks = [
         ("Camera Rig", BLUE, false, false, false),
@@ -2377,28 +2422,28 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
         }
     }
 
-    // Clips & Keyframe diamonds
+    // Clips & Keyframes
     for (idx, (tr, start, end, lbl, col)) in clips.iter().enumerate() {
         let ry = 160 + *tr as i32 * 48;
         let x0 = tl.tick_to_x(track_rect, *start).round() as i32;
         let x1 = tl.tick_to_x(track_rect, *end).round() as i32;
         let cw = (x1 - x0).max(16);
-        let selected = idx == 2;
+        let selected = tl.selected_clips.contains(&ClipId(idx as u64));
         let border = if selected {
             Color::rgb(255, 255, 255)
         } else {
-            col.opacity(190)
+            col.opacity(130)
         };
-        let fill = c.surface_well().mix(*col, if selected { 86 } else { 58 });
-        let clip_box = Rect::new(x0, ry + 5, cw, 37);
+        let fill = c.surface_well().mix(*col, if selected { 65 } else { 38 });
+        let clip_box = Rect::new(x0, ry + 7, cw, 34);
         st.s.rounded_rect(clip_box, track_rect, 7, border);
         st.s.rounded_rect(
-            Rect::new(x0 + 1, ry + 6, (cw - 2).max(1), 35),
+            Rect::new(x0 + 1, ry + 8, (cw - 2).max(1), 32),
             track_rect,
             6,
             fill,
         );
-        st.panel_header(clip_box, 7, 3, *col, track_rect);
+        st.panel_header(clip_box, 7, 2, *col, track_rect);
         st.text_clipped(x0 + 10, ry + 11, cw - 16, 12, c.foreground, lbl, track_rect);
     }
 
@@ -2445,13 +2490,6 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
     st.s.rounded_rect(graph_rect, curve_panel, 8, Color::rgb(14, 17, 23));
     st.dot_grid(graph_rect, 24, Color::rgb(31, 37, 48));
 
-    // Left curve parameter summary
-    st.text(32, 526, 220, 12, c.muted, "SELECTED KEYFRAME");
-    st.text(32, 548, 220, 14, c.foreground, "Time: 00:04.240");
-    st.text(32, 572, 220, 14, MINT, "Value: 0.842");
-    st.text(32, 598, 220, 12, c.muted, "In Tangent:  (-0.28, +0.00)");
-    st.text(32, 618, 220, 12, c.muted, "Out Tangent: (+0.32, +0.18)");
-
     // Evaluate real editor::timeline::evaluate_curve!
     let k0 = KeyframeSpec {
         id: KeyframeId(1),
@@ -2465,7 +2503,7 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
     let k1 = KeyframeSpec {
         id: KeyframeId(2),
         track: TrackId(2),
-        time: 4_240,
+        time: tl.playhead,
         value: 0.84,
         in_tangent: [-0.28, 0.0],
         out_tangent: [0.30, 0.14],
@@ -2480,9 +2518,33 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
         out_tangent: [0.0, 0.0],
         easing: CurveEasing::Bezier,
     };
+    // Left curve parameter summary
+    st.text(32, 526, 220, 12, c.muted, "SELECTED KEYFRAME");
+    st.text(
+        32,
+        548,
+        220,
+        14,
+        c.foreground,
+        &format!("Time: {}", format_timecode(k1.time, 1000)),
+    );
+    st.text(32, 572, 220, 14, MINT, &format!("Value: {:.3}", k1.value));
+    st.text(32, 598, 220, 12, c.muted, "In Tangent:  (-0.28, +0.00)");
+    st.text(
+        32,
+        618,
+        220,
+        12,
+        c.muted,
+        &format!(
+            "Out tangent: ({:+.2}, {:+.2})",
+            k1.out_tangent[0], k1.out_tangent[1]
+        ),
+    );
+
     let mut curve_path = Path::new();
     for step in 0..=160 {
-        let tick = step * 62;
+        let tick = step * 10_000 / 160;
         let val = if tick <= k1.time {
             let u = tick as f64 / k1.time.max(1) as f64;
             TimelineState::eval_curve(k0, k1, u)
@@ -2498,12 +2560,16 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
             curve_path.line_to([gx, gy]);
         }
     }
-    let kx1 = 282.0 + (4240.0 / 10_000.0) * 964.0;
-    let ky1 = 724.0 - 0.84 * 188.0;
+    let kx1 = 282.0 + (k1.time as f64 / 10_000.0) * 964.0;
+    let ky1 = 724.0 - k1.value * 188.0;
+    let left = kx1 + k1.in_tangent[0] * (kx1 - 282.);
+    let right = kx1 + k1.out_tangent[0] * (1246. - kx1);
+    let top = ky1 - k1.out_tangent[1] * 188.;
     let mut tangents = Path::new();
     tangents
-        .move_to([kx1 - 110.0, ky1])
-        .line_to([kx1 + 115.0, ky1 - 24.0]);
+        .move_to([left, ky1])
+        .line_to([kx1, ky1])
+        .line_to([right, top]);
     {
         let mut cv = Canvas::new(&mut st.s, graph_rect, 1.0).unwrap();
         cv.draw(&curve_path, Ink::Stroke(Stroke::new(2.8)), MINT)
@@ -2518,22 +2584,26 @@ fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
         AMBER,
     );
     st.s.rounded_rect(
-        Rect::new((kx1 - 110.0) as i32 - 4, ky1 as i32 - 4, 9, 9),
+        Rect::new((left) as i32 - 4, ky1 as i32 - 4, 9, 9),
         graph_rect,
         4,
         AMBER,
     );
     st.s.rounded_rect(
-        Rect::new((kx1 + 115.0) as i32 - 4, (ky1 - 24.0) as i32 - 4, 9, 9),
+        Rect::new((right) as i32 - 4, (top) as i32 - 4, 9, 9),
         graph_rect,
         4,
         AMBER,
     );
-    st.s.rect(Rect::new(px, 518, 2, 224), graph_rect, CORAL.opacity(180));
+    st.s.rect(
+        Rect::new(kx1.round() as i32, 518, 1, 224),
+        graph_rect,
+        CORAL.opacity(180),
+    );
 
     st.footer(
-        "lutara_editor::timeline  ·  TimelineState · evaluate_curve · Keyframe diamonds · Snap",
-        "100,000 virtual tracks  ·  1280 × 800",
+        "lutara_editor::timeline  ·  TimelineState · evaluate_curve · Keyframes · Snap",
+        "6 sample tracks  ·  1280 × 800",
     );
     st.s
 }
@@ -2555,14 +2625,14 @@ fn scene_12_node_graph(f: &mut TextEngine) -> Scene {
 
     // Semantic Group Frame ("Color & Optics Pipeline")
     let group_rect = Rect::new(310, 112, 650, 520);
-    st.s.rounded_rect(group_rect, area, 14, VIOLET.opacity(34));
+    st.s.rounded_rect(group_rect, area, 14, VIOLET.opacity(22));
     st.s.rounded_rect(
         Rect::new(311, 113, 648, 518),
         area,
         13,
         Color(32, 28, 48, 130),
     );
-    st.panel_header(group_rect, 14, 30, VIOLET.opacity(46), area);
+    st.panel_header(group_rect, 14, 30, VIOLET.opacity(34), area);
     st.text(
         326,
         120,
@@ -2699,12 +2769,12 @@ fn scene_12_node_graph(f: &mut TextEngine) -> Scene {
             let mut p = Path::new();
             p.move_to(a).cubic([a[0] + dx, a[1]], [b[0] - dx, b[1]], b);
             if active {
-                cv.draw(&p, Ink::Stroke(Stroke::new(6.5)), col.opacity(48))
+                cv.draw(&p, Ink::Stroke(Stroke::new(4.0)), col.opacity(32))
                     .unwrap();
             }
             cv.draw(
                 &p,
-                Ink::Stroke(Stroke::new(if active { 2.6 } else { 2.0 })),
+                Ink::Stroke(Stroke::new(if active { 2.2 } else { 1.65 })),
                 col,
             )
             .unwrap();
@@ -2718,7 +2788,7 @@ fn scene_12_node_graph(f: &mut TextEngine) -> Scene {
         let border = if sel { AMBER } else { c.border_subtle };
         st.panel(b, 10, Color::rgb(24, 28, 36), border, 10);
         // Header tint & top accent bar following exact inner r=9 top corners
-        st.panel_header(b, 10, 32, col.opacity(52), area);
+        st.panel_header(b, 10, 32, col.opacity(36), area);
         st.panel_header(b, 10, 3, col, area);
         st.text(x + 12, y + 8, w - 24, 13, c.foreground, title);
 
@@ -2863,36 +2933,45 @@ fn scene_13_property_inspector(f: &mut TextEngine) -> Scene {
     }
 
     // Section 1: Transform (Vec3 X/Y/Z colored chips + Rotation + Scale)
-    let draw_vec3 = |st: &mut Studio<'_>, y: i32, lbl: &str, vals: [&str; 3], modified: bool| {
-        if modified {
-            st.s.rounded_rect(Rect::new(374, y + 12, 6, 6), FRAME, 3, BLUE);
-        }
-        st.text(390, y + 5, 170, 13, c.foreground, lbl);
-        let axes = [
-            ("X", CORAL, vals[0]),
-            ("Y", MINT, vals[1]),
-            ("Z", BLUE, vals[2]),
-        ];
-        for (i, (ax, col, v)) in axes.iter().enumerate() {
-            let x = 584 + i as i32 * 214;
-            st.s.rounded_rect(Rect::new(x, y, 200, 30), FRAME, 7, c.border_subtle);
-            st.s.rounded_rect(Rect::new(x + 1, y + 1, 198, 28), FRAME, 6, c.surface_well());
-            let chip = Rect::new(x + 1, y + 1, 24, 28);
-            st.s.rounded_rect(chip, FRAME, 6, col.opacity(45));
-            st.text_centered(chip, 12, *col, ax, chip);
-            st.text(x + 34, y + 5, 120, 13, c.foreground, v);
-            st.text(x + 168, y + 6, 26, 11, c.muted, "m");
-        }
-    };
+    let draw_vec3 =
+        |st: &mut Studio<'_>, y: i32, lbl: &str, unit: &str, vals: [&str; 3], modified: bool| {
+            if modified {
+                st.s.rounded_rect(Rect::new(374, y + 12, 6, 6), FRAME, 3, BLUE);
+            }
+            st.text(390, y + 5, 170, 13, c.foreground, lbl);
+            let axes = [
+                ("X", CORAL, vals[0]),
+                ("Y", MINT, vals[1]),
+                ("Z", BLUE, vals[2]),
+            ];
+            for (i, (ax, col, v)) in axes.iter().enumerate() {
+                let x = 584 + i as i32 * 214;
+                st.s.rounded_rect(Rect::new(x, y, 200, 30), FRAME, 7, c.border_subtle);
+                st.s.rounded_rect(Rect::new(x + 1, y + 1, 198, 28), FRAME, 6, c.surface_well());
+                let chip = Rect::new(x + 1, y + 1, 24, 28);
+                st.s.rounded_rect(chip, FRAME, 6, col.opacity(45));
+                st.text_centered(chip, 12, *col, ax, chip);
+                st.text(x + 34, y + 5, 120, 13, c.foreground, v);
+                st.text(x + 168, y + 6, 26, 11, c.muted, unit);
+            }
+        };
     draw_vec3(
         &mut st,
         136,
         "Position",
+        "m",
         ["+0.420", "+1.250", "-0.880"],
         true,
     );
-    draw_vec3(&mut st, 178, "Rotation", ["14.5°", "68.0°", "0.0°"], true);
-    draw_vec3(&mut st, 220, "Scale", ["1.000", "1.000", "1.000"], false);
+    draw_vec3(&mut st, 178, "Rotation", "°", ["14.5", "68.0", "0.0"], true);
+    draw_vec3(
+        &mut st,
+        220,
+        "Scale",
+        "",
+        ["1.000", "1.000", "1.000"],
+        false,
+    );
     // Mixed-value multi-select row
     st.text(390, 268, 170, 13, c.foreground, "Pivot Mode");
     st.s.rounded_rect(Rect::new(584, 262, 260, 30), FRAME, 7, AMBER.opacity(120));
@@ -2921,7 +3000,7 @@ fn scene_13_property_inspector(f: &mut TextEngine) -> Scene {
     let sliders = [
         ("Roughness", 0.24_f32, "0.24", BLUE),
         ("Metallic", 0.88_f32, "0.88", VIOLET),
-        ("Refraction Index", 0.56_f32, "1.52 IOR", AMBER),
+        ("Refraction Index", 0.52_f32, "1.52 IOR", AMBER),
     ];
     for (i, (lbl, frac, val, col)) in sliders.iter().enumerate() {
         let y = 402 + i as i32 * 44;
@@ -2941,7 +3020,7 @@ fn scene_13_property_inspector(f: &mut TextEngine) -> Scene {
     st.s.rounded_rect(Rect::new(584, 588, 220, 30), FRAME, 7, CORAL);
     st.s.rounded_rect(Rect::new(585, 589, 218, 28), FRAME, 6, c.surface_well());
     st.text(598, 595, 160, 13, CORAL, "12  (max 8)");
-    st.pill(816, 591, 250, 24, CORAL, "Exceeds 40 MiB viewport budget");
+    st.pill(816, 591, 250, 24, CORAL, "Above configured maximum");
 
     st.text(390, 642, 170, 13, c.muted, "Shader Content Hash");
     st.s.rounded_rect(Rect::new(584, 636, 420, 30), FRAME, 7, c.border_subtle);
@@ -2965,7 +3044,7 @@ fn scene_14_scene_hierarchy(f: &mut TextEngine) -> Scene {
     st.header(
         "Scene Hierarchy  /  Phase 4E-D Layer & Outliner Tree",
         "Virtualized Tree, Indentation Guides, Eye/Lock & Drag-Drop",
-        "Cycle-safe reparenting  ·  100k-node ready  ·  Multi-select",
+        "Hierarchy example  ·  Multi-select",
         ("Outliner", MINT),
     );
 
@@ -3085,7 +3164,7 @@ fn scene_14_scene_hierarchy(f: &mut TextEngine) -> Scene {
         let ry = 194 + i as i32 * 44;
         let row_rect = Rect::new(30, ry, 508, 38);
         if selected {
-            st.s.rounded_rect(row_rect, tree_panel, 7, BLUE.opacity(46));
+            st.s.rounded_rect(row_rect, tree_panel, 7, BLUE.opacity(38));
             st.s.rounded_rect(Rect::new(30, ry + 5, 3, 28), tree_panel, 2, BLUE);
         } else if i % 2 == 1 {
             st.s.rounded_rect(row_rect, tree_panel, 6, c.surface_well().opacity(140));
@@ -3093,10 +3172,10 @@ fn scene_14_scene_hierarchy(f: &mut TextEngine) -> Scene {
 
         // Indentation guides
         for d in 0..depth {
-            let gx = 46 + d * 22;
+            let gx = 46 + d * 18;
             st.s.rect(Rect::new(gx, ry, 1, 44), tree_panel, c.border_subtle);
         }
-        let ix = 42 + depth * 22;
+        let ix = 42 + depth * 18;
         if has_kids {
             st.f.paint_icon(
                 &mut st.s,
@@ -3108,7 +3187,7 @@ fn scene_14_scene_hierarchy(f: &mut TextEngine) -> Scene {
         }
         st.s.rounded_rect(Rect::new(ix + 16, ry + 14, 10, 10), tree_panel, 3, col);
         let name_col = if visible { c.foreground } else { c.muted };
-        st.text(ix + 34, ry + 9, 250 - depth * 22, 13, name_col, name);
+        st.text(ix + 34, ry + 9, 250 - depth * 18, 13, name_col, name);
         st.text(358, ry + 10, 74, 11, col, kind);
 
         // Crisp vector Visibility & Lock icons
@@ -3182,13 +3261,13 @@ fn scene_14_scene_hierarchy(f: &mut TextEngine) -> Scene {
                         Row::new("msr")
                             .spacing(0, 8)
                             .badge(Badge::new("m1", "3 Nodes Selected").variant(BadgeVariant::Accent))
-                            .badge(Badge::new("m2", "Cycle-Safe Drop Verified").variant(BadgeVariant::Success)),
+                            .badge(Badge::new("m2", "Drop preview").variant(BadgeVariant::Success)),
                     )
                     .label(Label::themed("t", "Hero Assembly + 2 Mesh Children").tone(LabelTone::Subheading))
                     .label(
                         Label::themed(
                             "d",
-                            "SceneHierarchy maintains a flat visible-row projection so 100,000-node scenes mount only the viewport window in O(visible).",
+                            "SceneHierarchy maintains a flat visible-row projection so only visible rows need to be drawn.",
                         )
                         .tone(LabelTone::Muted)
                         .wrap(),
@@ -3220,7 +3299,7 @@ fn scene_14_scene_hierarchy(f: &mut TextEngine) -> Scene {
 
     st.footer(
         "lutara_editor::hierarchy  ·  SceneHierarchy · Tree Guides · Eye/Lock · Cycle-Safe Drag-Drop",
-        "12 mounted / 1,024 logical nodes",
+        "Sample outline · 12 rows",
     );
     st.s
 }
@@ -3232,9 +3311,19 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
     st.header(
         "3D Editor Viewport  /  Multi-Viewport Vulkan",
         "Shaded Surface, Wireframe Overlay, Triangle Pick & Axis Gizmo",
-        "2 viewports <= 40 MiB cap  ·  Chunked AABB pick",
+        "2 viewport slots · 40 MiB GPU budget",
         ("Vulkan 3D", BLUE),
     );
+
+    #[cfg(feature = "viewport-3d")]
+    let (primary_vp, selection) = {
+        let mut view = terrain_mesh(None, true);
+        let id = view.pick([0.44, 0.50], 642.0 / 632.0).unwrap();
+        view.selected_triangle = Some(id);
+        (view, format!("Face #{id}"))
+    };
+    #[cfg(not(feature = "viewport-3d"))]
+    let selection = "CPU preview".to_owned();
 
     // Viewport toolbar
     let tb = Column::new("vp_tb", Rect::new(20, 72, 916, 36))
@@ -3266,7 +3355,7 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
                         .icon(IconKind::Reset)
                         .size(ButtonSize::Compact),
                 )
-                .badge(Badge::new("pk", "Picked Tri #612").variant(BadgeVariant::Warning)),
+                .badge(Badge::new("pk", selection.as_str()).variant(BadgeVariant::Warning)),
         );
     st.ui(tb);
 
@@ -3281,10 +3370,12 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
     );
     let main_vp_rect = Rect::new(22, 118, 642, 632);
     #[cfg(feature = "viewport-3d")]
+    let selected = primary_vp.selected_triangle;
+    #[cfg(feature = "viewport-3d")]
     let axes = {
-        let primary_vp = terrain_mesh(Some(612), true);
         let a = primary_vp.camera.axis_gizmo_2d();
-        let _ = st.s.viewport(main_vp_rect, main_vp_rect, primary_vp);
+        st.s.viewport(main_vp_rect, main_vp_rect, primary_vp)
+            .unwrap();
         a
     };
     #[cfg(not(feature = "viewport-3d"))]
@@ -3348,11 +3439,11 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
     let aux_vp_rect = Rect::new(682, 118, 252, 300);
     #[cfg(feature = "viewport-3d")]
     {
-        let mut ortho_vp = terrain_mesh(Some(612), false);
+        let mut ortho_vp = terrain_mesh(selected, false);
         ortho_vp.camera.projection = viewport::Projection::Orthographic(2.8);
         ortho_vp.camera.elevation = 1.25;
         ortho_vp.camera.yaw = 0.25;
-        let _ = st.s.viewport(aux_vp_rect, aux_vp_rect, ortho_vp);
+        st.s.viewport(aux_vp_rect, aux_vp_rect, ortho_vp).unwrap();
     }
     #[cfg(not(feature = "viewport-3d"))]
     st.dot_grid(aux_vp_rect, 24, Color::rgb(32, 39, 52));
@@ -3366,14 +3457,21 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
         c.border_subtle,
         4,
     );
-    st.text(696, 448, 220, 12, c.muted, "MULTI-VIEWPORT TELEMETRY");
+    st.text(696, 448, 220, 12, c.muted, "VIEWPORT SETTINGS");
     for (i, (k, v)) in [
-        ("Active Viewports", "2 / 4 max"),
+        (
+            "Active Viewports",
+            if cfg!(feature = "viewport-3d") {
+                "2 / 4 max"
+            } else {
+                "0 / 4 max"
+            },
+        ),
         ("Mesh Vertices", "1,296"),
         ("Mesh Triangles", "2,450"),
-        ("Picked Triangle", "#612 (Amber)"),
-        ("Wireframe Mode", "LineList Pass"),
-        ("Orbit Upload", "96 B uniform"),
+        ("Selected face", selection.as_str()),
+        ("Wireframe Mode", "Edge coverage"),
+        ("Transform", "96 B uniform"),
         ("Logical Budget", "< 40 MiB cap"),
     ]
     .iter()
@@ -3408,7 +3506,7 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
                         .prefix("Dst")
                         .suffix("m"),
                 )
-                .slider(Slider::new("fov", "Field of View (°)", 46, 20..=90, 1))
+                .slider(Slider::new("fov", "Field of View (°)", 48, 20..=90, 1))
                 .switch(Switch::new("wfs", "Wireframe Overlay", true))
                 .switch(Switch::new("sh", "Triangle Selection Highlight", true))
                 .switch(Switch::new("aabb", "64-Tri AABB Pick Accel", true)),
@@ -3416,7 +3514,7 @@ fn scene_15_viewport_3d(f: &mut TextEngine) -> Scene {
     st.ui(insp);
 
     st.footer(
-        "viewport::Viewport · Multi-viewport <= 4 · LineList wireframe · Selection highlight · Axis gizmo",
+        "viewport::Viewport · Multi-viewport <= 4 · Analytic wireframe · Selection highlight · Axis gizmo",
         "Vulkan Offscreen + CPU fallback",
     );
     st.s
@@ -3688,7 +3786,7 @@ fn scene_16_docking_workspace(f: &mut TextEngine) -> Scene {
     for (i, cmd) in matches.iter().take(5).enumerate() {
         let ry = 452 + i as i32 * 46;
         if i == 0 {
-            st.s.rounded_rect(Rect::new(370, ry, 540, 40), pal, 8, BLUE.opacity(46));
+            st.s.rounded_rect(Rect::new(370, ry, 540, 40), pal, 8, BLUE.opacity(38));
         }
         st.text(386, ry + 10, 320, 13, c.foreground, &cmd.label);
         st.text(712, ry + 11, 86, 11, c.muted, cmd.category);
@@ -3716,7 +3814,7 @@ fn scene_17_external_interop(f: &mut TextEngine) -> Scene {
     st.header(
         "External Engine Interop  /  Zero-Copy GPU & Color Capabilities",
         "External Viewport Surface Compositing & ColorSpace Contract",
-        "Zero-copy wgpu TextureView on Vulkan  ·  Honest CPU RGBA fallback",
+        "Zero-copy wgpu TextureView on Vulkan  ·  CPU RGBA fallback",
         ("Interop Ready", TEAL),
     );
 
@@ -3755,7 +3853,7 @@ fn scene_17_external_interop(f: &mut TextEngine) -> Scene {
     let rows = [
         (
             "Vulkan Path:",
-            "Shared device TextureView composite — 0 GPU-to-CPU readback bytes",
+            "Shared device TextureView composite — no compositor readback",
         ),
         (
             "CPU Path:",
@@ -3788,22 +3886,22 @@ fn scene_17_external_interop(f: &mut TextEngine) -> Scene {
         370,
         12,
         c.muted,
-        "Explicitly queried from active backend before surface binding.",
+        "Interface options, subject to backend capabilities.",
     );
     st.s.rect(Rect::new(864, 146, 372, 1), cap_panel, c.border_subtle);
 
     let caps = [
         ("Working Format", "Rgba8Unorm / Srgb", BLUE),
-        ("Color Spaces", "sRGB · Linear · P3 · scRGB", MINT),
+        ("Requested spaces", "sRGB · Linear · P3 · scRGB", MINT),
         ("sRGB Linearization", "Color::to_linear_rgb()", TEAL),
-        ("Zero-Copy Textures", "Supported on Shared Vulkan", MINT),
+        ("Zero-Copy Textures", "Shared device only", MINT),
         ("CPU Fallback Status", "InteropStatus::CpuFallback", AMBER),
         (
             "HDR Output (10/16b)",
             "Capability-gated (Linux/Win/Mac)",
             VIOLET,
         ),
-        ("Max Texture Dim", "8192 px (Vulkan) / 2048 px", BLUE),
+        ("External RGBA", "2048 px input limit", BLUE),
         ("Max Surfaces/Scene", "4 bounded entries", TEAL),
     ];
     for (i, (k, v, col)) in caps.iter().enumerate() {
@@ -3880,7 +3978,7 @@ fn scene_18_custom_theme_material(f: &mut TextEngine) -> Scene {
     st.header(
         "Obsidian Identity  /  Custom Theme + WGSL Shader Extension",
         "Full Brand Customization Without Forking Lutara",
-        "Theme::obsidian()  ·  2 live WGSL CustomMaterials",
+        "Theme::obsidian()  ·  2 custom materials",
         ("Obsidian FX", GOLD),
     );
 
@@ -3901,6 +3999,7 @@ fn scene_18_custom_theme_material(f: &mut TextEngine) -> Scene {
 
     // Custom WGSL Material #2: Procedural Topographic Contour Shader
     let spec2 = ShaderSpec::with_entry_point(TOPO_WGSL, "custom_fs").unwrap();
+    let density = 72;
     let mat2 = CustomMaterial::new(spec2, Color::rgb(26, 28, 34))
         .fallback_gradient(Gradient::Vertical(
             Color::rgb(22, 24, 30),
@@ -3910,7 +4009,8 @@ fn scene_18_custom_theme_material(f: &mut TextEngine) -> Scene {
         .uniforms(
             ShaderUniforms::new()
                 .vec4(0, [0.08, 0.09, 0.12, 1.0])
-                .vec4(1, [0.89, 0.70, 0.39, 1.0]),
+                .vec4(1, [0.89, 0.70, 0.39, 1.0])
+                .scalar(8, density as f32 / 22.5),
         );
 
     // Hero Custom Shader Card #1
@@ -3949,7 +4049,7 @@ fn scene_18_custom_theme_material(f: &mut TextEngine) -> Scene {
                 "WGSL Topographic Field",
                 Column::nested("c2_in")
                     .spacing(22, 12)
-                    .badge(Badge::new("b2", "2nd Shader · Zero Uniform Aliasing").variant(BadgeVariant::Accent))
+                    .badge(Badge::new("b2", "Independent uniform block").variant(BadgeVariant::Accent))
                     .label(Label::themed("h2", "Procedural Contour Surface").tone(LabelTone::Subheading))
                     .label(
                         Label::themed(
@@ -3963,7 +4063,7 @@ fn scene_18_custom_theme_material(f: &mut TextEngine) -> Scene {
                         TextInput::new("ti_o", "Material Preset", "obsidian-champagne-v1")
                             .prefix("ID"),
                     )
-                    .slider(Slider::new("sh_s", "Contour Density", 72, 10..=100, 2)),
+                    .slider(Slider::new("sh_s", "Contour Density", density, 10..=100, 2)),
             )
             .custom_material(mat2)
             .elevation(14),
@@ -4055,7 +4155,9 @@ fn phase4ed_cpu_qualification_and_captures() {
     let mut max_scratch = 0usize;
     let mut total_us = 0u128;
     for (idx, name) in SCENE_NAMES.iter().enumerate() {
+        let start = Instant::now();
         let scene = build_scene(&mut f, idx);
+        eprintln!("prepare={name} us={}", start.elapsed().as_micros());
         let t0 = Instant::now();
         surface.render(&scene);
         let dt = t0.elapsed().as_micros();
@@ -4069,7 +4171,9 @@ fn phase4ed_cpu_qualification_and_captures() {
         let mut first = Vec::new();
         surface.write_ppm(&mut first).unwrap();
         // Repeat byte-determinism
+        let repeat = Instant::now();
         surface.render(&scene);
+        eprintln!("repeat={name} us={}", repeat.elapsed().as_micros());
         let mut second = Vec::new();
         surface.write_ppm(&mut second).unwrap();
         assert_eq!(
@@ -4082,11 +4186,12 @@ fn phase4ed_cpu_qualification_and_captures() {
         eprintln!("cpu_4ed={name} render_us={dt} scratch={scratch}");
     }
 
-    // Fractional HiDPI scale tests (1.25x & 1.5x) on ordinary light & timeline scenes
+    // Fractional HiDPI with physical glyph masks on the ordinary light scene
     for scale in [1.25_f32, 1.5_f32] {
         let pw = (W as f32 * scale).round() as u32;
         let ph = (H as f32 * scale).round() as u32;
         let mut hi = CpuSurface::new(pw, ph).unwrap();
+        f.set_scale(scale);
         let sc = build_scene(&mut f, 0);
         hi.render_scaled(&sc, scale);
         let mut a = Vec::new();
@@ -4094,6 +4199,9 @@ fn phase4ed_cpu_qualification_and_captures() {
         hi.render_scaled(&sc, scale);
         let mut b = Vec::new();
         hi.write_ppm(&mut b).unwrap();
+        if let Some(d) = &out {
+            std::fs::write(d.join(format!("light-{scale}.ppm")), &a).unwrap();
+        }
         assert_eq!(a, b, "HiDPI {scale}x must be byte-deterministic");
     }
 
@@ -4116,7 +4224,10 @@ fn phase4ed_cpu_qualification_and_captures() {
     small.render(&bad_scene);
     let mut ppm = Vec::new();
     small.write_ppm(&mut ppm).unwrap();
-    assert!(!ppm.is_empty());
+    assert_eq!(
+        &ppm[ppm.len() - 128 * 64 * 3 + 64 * 3..][..3],
+        &[96, 64, 128]
+    );
 
     eprintln!(
         "cpu_4ed_summary scenes={} total_us={} max_scratch={}",
@@ -4158,7 +4269,9 @@ fn phase4ed_gpu_qualification_and_captures() {
     std::fs::create_dir_all(&scratch_dir).unwrap();
 
     for (idx, name) in SCENE_NAMES.iter().enumerate() {
+        let start = Instant::now();
         let scene = build_scene(&mut f, idx);
+        eprintln!("prepare={name} us={}", start.elapsed().as_micros());
         gpu.invalidate_scene();
         let mut first = Vec::new();
         let t0 = Instant::now();
@@ -4166,8 +4279,10 @@ fn phase4ed_gpu_qualification_and_captures() {
             .unwrap();
         let dt = t0.elapsed().as_micros();
         let mut second = Vec::new();
+        let repeat = Instant::now();
         cap.write_ppm_vec(&mut gpu, &scene, &scratch_dir.join(name), &mut second)
             .unwrap();
+        eprintln!("repeat={name} us={}", repeat.elapsed().as_micros());
         assert_eq!(
             first, second,
             "{name} Vulkan output must be byte-deterministic"
@@ -4216,6 +4331,7 @@ fn phase4ed_gpu_qualification_and_captures() {
     bad_scene.rect(FRAME, FRAME, Color::rgb(16, 18, 22));
     bad_scene.custom_material(Rect::new(0, 0, 200, 200), FRAME, 8, bad_mat);
     let mut bad_out = Vec::new();
+    gpu.invalidate_scene();
     cap.write_ppm_vec(
         &mut gpu,
         &bad_scene,
@@ -4223,6 +4339,154 @@ fn phase4ed_gpu_qualification_and_captures() {
         &mut bad_out,
     )
     .unwrap();
-    let _ = std::fs::remove_file(scratch_dir.join("bad_wgsl"));
+    let i = bad_out.len() - (W * H * 3) as usize + ((W * 100 + 100) * 3) as usize;
+    assert_eq!(&bad_out[i..i + 3], &[96, 64, 128]);
+    assert_eq!(gpu.viewport_count(), 0);
     eprintln!("gpu_4ed_invalid_wgsl_fallback=ok");
+
+    // A stale producer revision must never mask a new application fallback.
+    let mut small = gpu.capture(16, 16);
+    let rect = Rect::new(0, 0, 16, 16);
+    for (revision, rgb) in [(2, [100u8, 0, 0]), (3, [0, 100, 0])] {
+        let mut scene = Scene::default();
+        let image = RgbaImage::new(1, 1, &[rgb[0], rgb[1], rgb[2], 255]).unwrap();
+        assert!(
+            scene.external_surface(
+                rect,
+                rect,
+                0,
+                ExternalSurface::new(77, 1, 1)
+                    .unwrap()
+                    .revision(revision)
+                    .fallback(image)
+            )
+        );
+        gpu.invalidate_scene();
+        let mut pixels = Vec::new();
+        small
+            .write_ppm_vec(
+                &mut gpu,
+                &scene,
+                &scratch_dir.join("replacement"),
+                &mut pixels,
+            )
+            .unwrap();
+        assert_eq!(&pixels[pixels.len() - 384..][..3], &rgb);
+    }
+    // Two valid logical viewports exceed the physical allocation limit at 150%.
+    let mut over = Scene::default();
+    let tile = Rect::new(0, 0, 1100, 1100);
+    for _ in 0..2 {
+        over.viewport(tile, tile, terrain_mesh(None, true)).unwrap();
+    }
+    small.set_scale(1.5);
+    gpu.invalidate_scene();
+    let error = small
+        .write_ppm_vec(
+            &mut gpu,
+            &over,
+            &scratch_dir.join("budget"),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("40 MiB"), "{error}");
+    assert_eq!(gpu.viewport_count(), 0);
+    small.set_scale(1.0);
+
+    // Force FIFO eviction with distinct, small programs. Return to the first one.
+    for i in (0..17).chain([0]) {
+        let spec = ShaderSpec::new(format!(
+            "@fragment fn fs_main() -> @location(0) vec4f {{return vec4f({i}.0/255.,0.,0.,1.);}}"
+        ))
+        .unwrap();
+        let mut scene = Scene::default();
+        scene.custom_material(
+            rect,
+            rect,
+            0,
+            CustomMaterial::new(spec, Color::rgb(0, 255, 0)),
+        );
+        gpu.invalidate_scene();
+        let mut pixels = Vec::new();
+        small
+            .write_ppm_vec(&mut gpu, &scene, &scratch_dir.join("eviction"), &mut pixels)
+            .unwrap();
+        assert_eq!(&pixels[pixels.len() - 384..][..3], &[i, 0, 0]);
+        assert!(gpu.custom_pipeline_count() <= 16);
+    }
+    assert_eq!(gpu.custom_pipeline_count(), 16);
+    if let Some(d) = dir {
+        for scale in [1.25_f32, 1.5] {
+            f.set_scale(scale);
+            let scene = build_scene(&mut f, 0);
+            let mut hi = gpu.capture((W as f32 * scale) as u32, (H as f32 * scale) as u32);
+            hi.set_scale(scale);
+            gpu.invalidate_scene();
+            hi.write_ppm(&mut gpu, &scene, &d.join(format!("light-{scale}.ppm")))
+                .unwrap();
+        }
+    }
+}
+
+#[cfg(feature = "cpu-headless")]
+#[test]
+fn controlled_motion_reaches_idle() {
+    let mut ui = Ui::default();
+    let mut f = font();
+    let mut cpu = CpuSurface::new(320, 112).unwrap();
+    let view = |on| {
+        Column::new("mode", Rect::new(0, 0, 320, 112))
+            .switch(Switch::new("show", "Show grid", on))
+            .slider(Slider::new(
+                "scale",
+                "Grid spacing",
+                if on { 80 } else { 20 },
+                0..=100,
+                10,
+            ))
+    };
+    ui.set_transitions(true);
+    ui.set_view(view(false));
+    ui.set_view(view(true));
+    let start = Instant::now();
+    let mut poses = 0;
+    let mut previous = Vec::new();
+    for tick in 0..=60 {
+        if tick > 0 {
+            ui.advance_motion(std::time::Duration::from_millis(16));
+        }
+        let mut scene = Scene::default();
+        let bounds = Rect::new(0, 0, 320, 112);
+        scene.rect(bounds, bounds, Theme::light().colors.background);
+        f.append_ui_sync(&mut scene, &mut ui).unwrap();
+        cpu.render(&scene);
+        if previous != cpu.rgba() {
+            poses += 1;
+            previous.clear();
+            previous.extend_from_slice(cpu.rgba());
+        }
+        if matches!(tick, 0 | 3 | 8 | 16 | 32)
+            && let Some(dir) = std::env::var_os("LUTARA_4ED_DIR")
+        {
+            let d = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            cpu.write_ppm(
+                std::fs::File::create(d.join(format!("motion-{}.ppm", tick * 16))).unwrap(),
+            )
+            .unwrap();
+        }
+        if ui.next_frame().is_none() {
+            eprintln!(
+                "settled_ms={} poses={poses} elapsed_us={}",
+                tick * 16,
+                start.elapsed().as_micros()
+            );
+            break;
+        }
+    }
+    assert!(poses >= 3);
+    assert!(ui.next_frame().is_none());
+    ui.set_reduced_motion(true);
+    ui.set_view(view(false));
+    assert!(ui.next_frame().is_none());
 }

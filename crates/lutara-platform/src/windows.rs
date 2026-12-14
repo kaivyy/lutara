@@ -134,9 +134,18 @@ impl<R: Presenter> Windows<'_, R> {
             }
             WindowRequest::Open(_) => {
                 *open = true;
-                d.resumed(el);
+                if let Some(live) = &d.live {
+                    live.window.focus_window();
+                } else {
+                    d.resumed(el);
+                }
             }
             WindowRequest::Refresh(_) => {
+                // Reconcile the application's latest snapshot at the actual window size.
+                if let Some(live) = &mut d.live {
+                    live.viewport_changed = true;
+                    d.bounds = None;
+                }
                 d.ui.invalidate();
             }
             WindowRequest::Focus(_) => {

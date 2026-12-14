@@ -117,10 +117,10 @@ fn backdrop(point:vec2f,size:vec2u,stride:u32)->vec4f {
         let reflectance=mix(f0*f0,1.,pow(1.-ci,5.));
         let key=dot(normal,vec2f(-0.6,-0.8));
         let glint=pow(max(key,0.),4.)+0.46*pow(max(-key,0.),6.);
-        let shoulder=1.-smoothstep(0.,0.42,abs(si-0.73));
-        let rim=1.-smoothstep(0.,1.7,-dist);
-        attenuation=exp(-0.19*(1./ct-1.))*(1.-0.14*u*(1.-glint));
-        shine=clamp((reflectance*u+glint*shoulder*0.35+rim*(0.25+0.5*glint))*p5,0.,0.84);
+        let shoulder=1.-smoothstep(0.,0.31,abs(si-0.77));
+        let rim=1.-smoothstep(0.,1.15,-dist);
+        attenuation=exp(-0.10*(1./ct-1.))*(1.-0.07*u*u*(1.-glint));
+        shine=clamp((reflectance*u*u+glint*shoulder*0.18+rim*(0.12+0.38*glint))*p5,0.,0.84);
     } else if mode==2u && p0>0. {
         // Cylindrical fluted glass ribs along angle p3.
         let ca=cos(p3);

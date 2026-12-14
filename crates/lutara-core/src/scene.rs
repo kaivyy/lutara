@@ -79,7 +79,7 @@ impl Color {
     pub fn luminance(self) -> f32 {
         let lin = |c: u8| {
             let s = f32::from(c) / 255.0;
-            if s <= 0.03928 {
+            if s <= 0.04045 {
                 s / 12.92
             } else {
                 ((s + 0.055) / 1.055).powf(2.4)

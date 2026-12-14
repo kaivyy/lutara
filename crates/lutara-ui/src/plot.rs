@@ -149,11 +149,12 @@ pub fn envelope(source: &(impl Samples + ?Sized), x: Axis, width: usize) -> Vec<
 }
 
 /// Optional pre-aggregated range summary contract for very large datasets (1M+ samples).
-/// Applications can return `[first, min, max, last]` for a bucket `[x_lo, x_hi]` to avoid
+/// Applications can return `[first, min, max, last]` for a column to avoid
 /// O(N) scans without requiring an embedded aggregation database.
 pub trait RangeSummaryProvider: Samples {
     /// Return up to 4 representative points (`first`, `min`, `max`, `last` in source order)
-    /// for `[x_lo, x_hi]`, or `None` to fall back to [`envelope`].
+    /// with their original indices and values. Use half-open columns, including the final right edge.
+    /// Return `None` for unsupported ranges or gaps to fall back to [`envelope`].
     fn bucket_summary(&self, _x_lo: f64, _x_hi: f64) -> Option<Vec<SamplePoint>> {
         None
     }
@@ -174,10 +175,20 @@ pub fn envelope_with_summary(
         let Some(bucket) = source.bucket_summary(x0, x1) else {
             return envelope(source, x, n);
         };
-        for p in bucket.into_iter().take(4) {
-            if p.xy[0].is_finite() && p.xy[1].is_finite() {
-                out.push(p);
+        if bucket.len() > 4 {
+            return envelope(source, x, n);
+        }
+        for mut p in bucket {
+            if p.index >= source.len()
+                || !p.xy.iter().all(|v| v.is_finite())
+                || out
+                    .last()
+                    .is_some_and(|last: &SamplePoint| last.index >= p.index)
+            {
+                return envelope(source, x, n);
             }
+            p.start |= out.is_empty();
+            out.push(p);
         }
     }
     out
@@ -316,67 +327,96 @@ mod tests {
 
     #[test]
     fn range_summary_provider_avoids_full_scan_on_million_points() {
-        struct SyntheticMip {
-            n: usize,
+        // An application-owned fixed window with 800 exact buckets. Recompute a
+        // single dirty bucket on edit, including when its old extremum disappears.
+        struct Indexed {
+            data: Vec<[f64; 2]>,
+            columns: Vec<Vec<SamplePoint>>,
         }
-        impl Samples for SyntheticMip {
+        const STEP: usize = 1250;
+        impl Samples for Indexed {
             fn len(&self) -> usize {
-                self.n
+                self.data.len()
             }
-            fn sample(&self, index: usize) -> [f64; 2] {
-                let x = index as f64;
-                [x, (x * 0.001).sin() * 100.0]
+            fn sample(&self, i: usize) -> [f64; 2] {
+                self.data[i]
             }
         }
-        impl RangeSummaryProvider for SyntheticMip {
-            fn bucket_summary(&self, x_lo: f64, x_hi: f64) -> Option<Vec<SamplePoint>> {
-                if x_hi < x_lo {
+        impl Indexed {
+            fn update(&mut self, c: usize) {
+                let start = c * STEP;
+                let slice = &self.data[start..start + STEP];
+                let mut v = envelope(
+                    slice,
+                    Axis::new(start as f64, (start + STEP) as f64).unwrap(),
+                    1,
+                );
+                for p in &mut v {
+                    p.index += start;
+                    p.start = false;
+                }
+                self.columns[c] = v;
+            }
+        }
+        impl RangeSummaryProvider for Indexed {
+            fn bucket_summary(&self, a: f64, b: f64) -> Option<Vec<SamplePoint>> {
+                let stride = 999_999. / 800.;
+                let c = (a / stride).round() as usize;
+                if (a - c as f64 * stride).abs() > 1e-7
+                    || (b - (c + 1) as f64 * stride).abs() > 1e-7
+                {
                     return None;
                 }
-                let idx0 = (x_lo.max(0.0) as usize).min(self.n - 1);
-                let idx1 = (x_hi.max(0.0) as usize).min(self.n - 1);
-                let mid = (idx0 + idx1) / 2;
-                let p0 = self.sample(idx0);
-                let pm = self.sample(mid);
-                let p1 = self.sample(idx1);
-                Some(vec![
-                    SamplePoint {
-                        index: idx0,
-                        xy: p0,
-                        start: false,
-                    },
-                    SamplePoint {
-                        index: mid,
-                        xy: [pm[0], p0[1].min(pm[1]).min(p1[1])],
-                        start: false,
-                    },
-                    SamplePoint {
-                        index: mid,
-                        xy: [pm[0], p0[1].max(pm[1]).max(p1[1])],
-                        start: false,
-                    },
-                    SamplePoint {
-                        index: idx1,
-                        xy: p1,
-                        start: false,
-                    },
-                ])
+                self.columns.get(c).cloned().filter(|v| !v.is_empty())
             }
         }
-        let s = SyntheticMip { n: 1_000_000 };
-        let axis = Axis::new(0.0, 999_999.0).unwrap();
-        let t0 = std::time::Instant::now();
-        let fast = envelope_with_summary(&s, axis, 800);
-        let fast_us = t0.elapsed().as_micros();
-        let t1 = std::time::Instant::now();
-        let raw = envelope(&s, axis, 800);
-        let raw_us = t1.elapsed().as_micros();
-        assert!(!fast.is_empty() && fast.len() <= 3200);
-        assert!(!raw.is_empty() && raw.len() <= 3200);
+        use std::time::Instant;
+        let data = (0..1_000_000)
+            .map(|i| [i as f64, (i as f64 * 0.001).sin() * 100.])
+            .collect();
+        let axis = Axis::new(0., 999_999.).unwrap();
+        let start = Instant::now();
+        let mut index = Indexed {
+            data,
+            columns: vec![Vec::new(); 800],
+        };
+        for i in 0..800 {
+            index.update(i)
+        }
+        let build = start.elapsed();
+        let bytes = index.columns.capacity() * std::mem::size_of::<Vec<SamplePoint>>()
+            + index
+                .columns
+                .iter()
+                .map(|v| v.capacity() * std::mem::size_of::<SamplePoint>())
+                .sum::<usize>();
+        let t = Instant::now();
+        let raw = envelope(&index, axis, 800);
+        let scan = t.elapsed();
+        let t = Instant::now();
+        let fast = envelope_with_summary(&index, axis, 800);
+        let query = t.elapsed();
+        assert_eq!(raw, fast);
+        assert!(fast.len() <= 3200 && !fast.is_empty());
+        let t = Instant::now();
+        index.columns[0].clear();
+        let invalidate = t.elapsed();
+        index.data[42][1] = 155.;
+        let t = Instant::now();
+        index.update(0);
+        let edit = t.elapsed();
+        let t = Instant::now();
+        for i in 0..64 {
+            index.data[999936 + i][1] = i as f64;
+        }
+        index.update(799);
+        let batch = t.elapsed();
+        let edited = envelope_with_summary(&index, axis, 800);
+        assert!(edited.iter().any(|p| p.index == 42 && p.xy[1] == 155.));
+        assert_eq!(edited, envelope(&index, axis, 800));
         eprintln!(
-            "range_summary_1M fast_us={fast_us} raw_scan_us={raw_us} fast_pts={} raw_pts={}",
-            fast.len(),
-            raw.len()
+            "summary points={} build={build:?} raw={scan:?} query={query:?} capacity={bytes} invalidate={invalidate:?} edit={edit:?} tail64={batch:?}",
+            fast.len()
         );
     }
 }
