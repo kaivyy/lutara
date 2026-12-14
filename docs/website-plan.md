@@ -23,7 +23,7 @@
 | Route | Content | Source |
 | --- | --- | --- |
 | `/` | Brand hero (`LUTARA — Native performance. Limitless design.`), real Lutara captures, honest development-preview framing | `README.md`, `docs/assets/showcase/` |
-| `/install/` | Verified Git and `crates.io` installation (`0.1.0-dev.2` once published), minimum tested Rust toolchain (`1.100.1`), feature flags | `README.md`, `docs/platforms-and-features.md` |
+| `/install/` | Verified Git and `crates.io` installation (`0.1.0-dev.2` live on `crates.io`), minimum tested Rust toolchain (`1.100.1`), feature flags | `README.md`, `docs/platforms-and-features.md` |
 | `/getting-started/` | Minimal runnable example, app-owned state loop, custom components, vector icons, custom chrome | `docs/getting-started.md`, `examples/` |
 | `/components/` | Core controls, layout (`Column`, `Row`, `Stack`, `CustomLayout`), `Custom`, `VectorIcon`, `DataGrid`, `HexView`, `lutara-editor` | `docs/architecture.md`, `src/lib.rs` |
 | `/showcase/` | Curated WebP/AVIF captures from verified Intel UHD 630 Vulkan runs | `docs/assets/showcase/`, `docs/assets/README.md` |

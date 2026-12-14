@@ -1,11 +1,17 @@
 # Changelog
 
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
-The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` is the prepared development preview release candidate pending explicit public visibility and crates.io approval).
+The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` is the first public development preview published on GitHub and crates.io).
 
-## [0.1.0-dev.2] - Unreleased (Development Preview Preparation)
+## [0.1.0-dev.2] - 2026-12-14 (Public Development Preview)
 
 ### Added
+
+- **Phase 7A.2 + 7A.3 Secure Public Developer Preview Release (`v0.1.0-dev.2`):**
+  - Remediated personal email metadata from the initial commit (`898b5038` -> `1a6a0345`, stale web `gpgsig` stripped cleanly) across all `12` historical commits with `12/12` bit-identical source trees and remapped `v0.1.0-dev.1` (`7ffdf543` -> `da960c21`), backed by an external private rollback bundle and verified by pinned `gitleaks v8.30.1` (`0` leaks across all 7 `.crate` packages; `1` verified SHA-256 false positive on `lock_api` in `research/provenance/license-provenance.tsv:64`) plus redacted Python scanning (`0` secrets, `0` machine-path or metadata leaks).
+  - Fast-forwarded `main` and `dev` to `ab3ddd0d26c71bf94c7fed74995c6b344ab44f95`, opened `kaivyy/lutara` to public visibility with free repository security hardening (secret scanning, push protection, Dependabot vulnerability alerts, Private Vulnerability Reporting, `main` branch protection), and verified unauthenticated public access plus `12/12` showcase WebP image URLs (`HTTP 200`).
+  - Published all `7` workspace crates at `0.1.0-dev.2` to `crates.io` (`lutara-core`, `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-editor`, `lutara-platform`, `lutara`; `442,723 B` / `432.3 KiB` total compressed payload, owner `kaivyy`, `yanked: false`), verified `4/4` fresh public registry consumer profiles outside the workspace with exact `Cargo.lock` checksum matches (`2`/`110`/`146`/`150` unlocked external crates), created annotated tag `v0.1.0-dev.2` (`814ab385`) and GitHub prerelease, and verified `7/7` crates built live on `docs.rs`.
+  - Documented the approved independent website architecture for Phase 7A.4 (`kaivyy/lutara-web` at `https://lutara.kaivylabs.com`, Astro + TypeScript + Tailwind + Starlight + MDX + Lucide + Pagefind + pnpm + WebP/AVIF + optional GSAP, zero Node.js tooling in Lutara) in [docs/website-plan.md](docs/website-plan.md).
 
 - **Phase 7A.1 Secure Public Developer Preview Preparation:**
   - Prepared consistent workspace publication metadata across all `7` acyclic crates (`version = "0.1.0-dev.2"`, minimum tested toolchain `rust-version = "1.100.1"`, `homepage = "https://github.com/kaivyy/lutara"` until the independent `kaivyy/lutara-web` site launches at `https://lutara.kaivylabs.com`, per-crate `documentation`, `keywords`, `categories`, `README.md`, identical `LICENSE-MIT` and `LICENSE-APACHE` files, and clean `.crate` exclusions totaling `~432 KiB` compressed across all `7` crates with `lutara` at `~64 KiB`).

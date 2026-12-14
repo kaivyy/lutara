@@ -10,6 +10,8 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 `0.1.0-dev.2 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
+[crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.2) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.2)
+
 </div>
 
 > **Development Preview Notice (`0.1.0-dev.2`):** Lutara is an active pre-release development preview, not an alpha, beta, stable, or production-ready release. Public APIs can still change between dev previews. Current runtime qualification covers headless logic, CPU headless rendering, Intel UHD Graphics 630 and Lavapipe offscreen Vulkan, and virtual X11 (Xvfb) desktop runs on Linux x86_64. Physical Linux desktop presentation, Windows DX12, and macOS Metal remain open gates.
@@ -112,7 +114,7 @@ Every architectural choice in Lutara is bounded and measured rather than assumed
 - **Event-driven idle discipline:** Native windows sleep under `ControlFlow::Wait`, recording `0` self-scheduled redraws, submissions, or presentations while idle under Xvfb (`custom_chrome`: `1` initial frame in `2.5 s`; `cpu_window_counter` and `radiance`: `0/0/0` across `60.06 s`).
 - **Explicit resource bounds:** Glyph masks are capped at `512` entries / `256 KiB`; vector icon rasters at `64` entries / `128 KiB`; GPU backdrop pools at `16 MiB`; CPU blur scratch at `4 MiB`; embedded 3D viewports at `4` slots / `40 MiB` logical budget.
 - **Pull-based virtualization:** `List` and `Table` mount only visible viewport rows over `1,000,000` logical rows; `DataGrid` queries only visible and frozen cells over `100,000 x 128` grids; `HexView` reads one bounded slice per viewport over `1 GiB` sources.
-- **Compact crate archives:** All 7 workspace crates pack into `431.5 KiB` compressed total (`lutara` itself is `64.0 KiB` compressed) with examples, showcase images, and research fixtures excluded from package tarballs.
+- **Compact crate archives:** All 7 published workspace crates total `432.3 KiB` compressed (`lutara` itself is `64.9 KiB` compressed) with examples, showcase images, and research fixtures excluded from package tarballs.
 
 ---
 
@@ -126,40 +128,44 @@ Every architectural choice in Lutara is bounded and measured rather than assumed
 
 ### Installation
 
-> **Note:** `lutara` `0.1.0-dev.2` is currently in pre-publication review and is **not yet published to crates.io**. Use a Git dependency until the crates.io dev prerelease is explicitly published.
+`lutara` `0.1.0-dev.2` (development preview) and all 6 internal workspace crates are published on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) with API documentation on [docs.rs](https://docs.rs/lutara/0.1.0-dev.2).
 
-**1. Track the `dev` branch (Git):**
+**1. From crates.io (recommended):**
 
-```toml
-[dependencies]
-lutara = { git = "https://github.com/kaivyy/lutara.git", branch = "dev" }
+```sh
+cargo add lutara@0.1.0-dev.2
 ```
 
-**2. Pin to a specific commit or tag (recommended for reproducibility):**
+Or add it directly to `Cargo.toml`:
 
 ```toml
 [dependencies]
-# Replace <commit-sha> with a verified commit from the repository history,
-# or use tag = "v0.1.0-dev.1" for the earlier foundation checkpoint.
-lutara = { git = "https://github.com/kaivyy/lutara.git", rev = "<commit-sha>" }
+lutara = "0.1.0-dev.2"
 ```
 
-For Linux desktop windows, opt into the profile you want:
+For Linux desktop windows or optional editor and visualization modules, enable the matching feature flags:
 
 ```toml
 [dependencies]
-# Native Linux CPU window (no GPU stack):
-lutara = { git = "https://github.com/kaivyy/lutara.git", branch = "dev", features = ["desktop-cpu"] }
+# Native Linux CPU window (zero GPU crates):
+lutara = { version = "0.1.0-dev.2", features = ["desktop-cpu"] }
 
 # Or native Linux Vulkan GPU window:
-# lutara = { git = "https://github.com/kaivyy/lutara.git", branch = "dev", features = ["desktop-gpu"] }
+# lutara = { version = "0.1.0-dev.2", features = ["desktop-gpu"] }
+
+# Or editor primitives, 2D visualization, and embedded 3D viewports:
+# lutara = { version = "0.1.0-dev.2", features = ["editor", "visualization", "viewport-3d"] }
 ```
 
-**3. From crates.io (only after publication is announced):**
+**2. From Git (pinned release tag or active `dev` branch):**
 
 ```toml
-# Not yet published; will become available once Phase 7A.3 completes:
-# lutara = "0.1.0-dev.2"
+[dependencies]
+# Exact published development preview tag:
+lutara = { git = "https://github.com/kaivyy/lutara.git", tag = "v0.1.0-dev.2" }
+
+# Or track the active development branch:
+# lutara = { git = "https://github.com/kaivyy/lutara.git", branch = "dev" }
 ```
 
 ---
@@ -352,8 +358,8 @@ Guides and technical records:
 ## Public Roadmap
 
 1. **Completed on scoped Linux profiles:** Phases 0 through 3J (research, foundation, core controls, Taffy layout, virtualization, overlays, text/BiDi, Linux services), Phases 4A through 4C.2 (ordered compositor, optical glass, local accents, materials, motion), Phases 4E-A through 4E-D + Final Refinement (`DataGrid`, `HexView`, 2D `Canvas`/charts, docking/multi-window, `lutara-editor`, `viewport-3d`), and Phase 4D.0 (unrestricted customization and custom window chrome).
-2. **Current milestone (Phase 7A.1):** Secure public developer preview preparation, Cargo packaging readiness, CI hardening, external consumer verification, and private `dev` push.
-3. **Next separately gated release steps:** Phase 7A.2 (approved public GitHub repository visibility), Phase 7A.3 (approved `0.1.0-dev.2` crates.io prerelease), and Phase 7A.4 (independent static documentation and showcase website planned at `https://lutara.kaivylabs.com`, not yet deployed; see [docs/website-plan.md](docs/website-plan.md)).
+2. **Completed public development preview (Phases 7A.1 through 7A.3):** Public `kaivyy/lutara` repository with security hardening, all 7 workspace crates live on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) and [docs.rs](https://docs.rs/lutara/0.1.0-dev.2) at `0.1.0-dev.2`, fresh external registry consumer checks passing across 4 profiles, and GitHub prerelease `v0.1.0-dev.2`.
+3. **Next separately gated milestone (Phase 7A.4):** Independent static documentation and showcase website planned at `https://lutara.kaivylabs.com` in separate repository `kaivyy/lutara-web` (not yet deployed; see [docs/website-plan.md](docs/website-plan.md)).
 4. **Following engineering milestones:** Phase 4D (incremental Gallery and Interactive Lab), Phase 5 (performance, memory, build-time, and energy optimization), Phase 7B (continuous releases, CLI, docs, and ecosystem), Future Web (WASM/WebGPU playground), Phase 6 (independent `kiviTuner` consumer adoption), and Future (mobile, foreign language bindings, and optional integrations).
 
 See [ROADMAP.md](ROADMAP.md) for full phase gates and acceptance criteria.
@@ -362,7 +368,7 @@ See [ROADMAP.md](ROADMAP.md) for full phase gates and acceptance criteria.
 
 ## Contributing
 
-Contributions are welcome once the repository opens for public collaboration. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before submitting changes. Key requirements include maintaining `#![forbid(unsafe_code)]`, keeping third-party backend types out of public UI APIs, respecting dependency approval gates, and verifying formatting and feature isolation locally.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before submitting changes. Key requirements include maintaining `#![forbid(unsafe_code)]`, keeping third-party backend types out of public UI APIs, respecting dependency approval gates, and verifying formatting and feature isolation locally.
 
 ---
 
