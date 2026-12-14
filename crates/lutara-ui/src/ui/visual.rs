@@ -47,6 +47,23 @@ impl Card {
         self.style = style;
         self
     }
+    /// Apply shared [`crate::SurfaceStyle`] overrides to this card.
+    pub fn surface(mut self, surface: crate::SurfaceStyle) -> Self {
+        if let Some(fill) = surface.fill {
+            self.style.fill = Some(fill);
+        }
+        if let Some(border) = surface.border {
+            self.style.border = Some(border);
+        }
+        if let Some(radius) = surface.radius {
+            self.style.radius = Some(radius);
+        }
+        if let Some(elev) = surface.elevation {
+            self.style.elevation = Some(elev);
+            self.elevation = elev;
+        }
+        self
+    }
     pub fn gradient(mut self, fill: crate::Gradient) -> Self {
         self.fill = Some(Fill::Gradient(fill));
         self

@@ -479,6 +479,64 @@ impl BadgeVariant {
     }
 }
 
+/// Reusable visual surface overrides shared across cards, buttons, inputs,
+/// navigation items, data grids, and hex views without per-widget FX bloat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurfaceStyle {
+    pub fill: Option<Color>,
+    pub border: Option<Color>,
+    pub focus: Option<Color>,
+    pub hover_fill: Option<Color>,
+    pub pressed_fill: Option<Color>,
+    pub radius: Option<u8>,
+    pub elevation: Option<u8>,
+}
+
+impl SurfaceStyle {
+    pub const fn new() -> Self {
+        Self {
+            fill: None,
+            border: None,
+            focus: None,
+            hover_fill: None,
+            pressed_fill: None,
+            radius: None,
+            elevation: None,
+        }
+    }
+
+    pub const fn fill(mut self, color: Color) -> Self {
+        self.fill = Some(color);
+        self
+    }
+
+    pub const fn border(mut self, color: Color) -> Self {
+        self.border = Some(color);
+        self
+    }
+
+    pub const fn focus(mut self, color: Color) -> Self {
+        self.focus = Some(color);
+        self
+    }
+
+    pub const fn state_fills(mut self, hover: Color, pressed: Color) -> Self {
+        self.hover_fill = Some(hover);
+        self.pressed_fill = Some(pressed);
+        self
+    }
+
+    pub const fn radius(mut self, radius: u8) -> Self {
+        self.radius = Some(radius);
+        self
+    }
+
+    pub const fn elevation(mut self, pixels: u8) -> Self {
+        self.elevation = Some(if pixels > 32 { 32 } else { pixels });
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Interaction {
     pub focused: bool,

@@ -101,24 +101,35 @@ pub(super) struct Accents {
     overflow: u8,
     invalid: u8,
 }
+impl Accents {
+    pub(super) fn push(&mut self, a: Accent) {
+        if !valid_accent(&a) {
+            self.invalid = self.invalid.saturating_add(1);
+        } else if self.layers.len() < 4 {
+            self.layers.push(a);
+        } else {
+            self.overflow = self.overflow.saturating_add(1);
+        }
+    }
+    pub(super) fn set_spring(&mut self, spring: Spring) {
+        self.spring = Some(spring);
+    }
+}
+
 impl Card {
     /// Layer up to four local accents after the fill and before children.
     /// Only the first 64 visible accents per scene are painted.
     pub fn accent(mut self, layer: impl Into<Accent>) -> Self {
-        let slot = self.accents.get_or_insert_with(Default::default);
-        let a = layer.into();
-        if !valid_accent(&a) {
-            slot.invalid = slot.invalid.saturating_add(1);
-        } else if slot.layers.len() < 4 {
-            slot.layers.push(a);
-        } else {
-            slot.overflow = slot.overflow.saturating_add(1);
-        }
+        self.accents
+            .get_or_insert_with(Default::default)
+            .push(layer.into());
         self
     }
     /// Opt in to a soft intensity lift on hover and press.
     pub fn spring(mut self, spring: Spring) -> Self {
-        self.accents.get_or_insert_with(Default::default).spring = Some(spring);
+        self.accents
+            .get_or_insert_with(Default::default)
+            .set_spring(spring);
         self
     }
 }
@@ -164,9 +175,77 @@ impl Accents {
     }
 }
 
-fn decorated(node: &Node) -> Option<&Accents> {
+pub(super) fn decorated(node: &Node) -> Option<&Accents> {
     match &node.leaf.appearance {
         Appearance::Visual(Visual::Card { accents, .. }) => accents.as_deref(),
+        Appearance::Button(super::components::ButtonAppearance::Themed { accents, .. }, _) => {
+            accents.as_deref()
+        }
+        Appearance::TextInput(field) => field.accents.as_deref(),
+        Appearance::DataGrid(grid) => grid.accents.as_deref(),
+        Appearance::HexView(hex) => hex.accents.as_deref(),
+        _ => None,
+    }
+}
+
+fn decorated_mut(node: &mut Node) -> Option<&mut Accents> {
+    match &mut node.leaf.appearance {
+        Appearance::Visual(Visual::Card { accents, .. }) => accents.as_deref_mut(),
+        Appearance::Button(super::components::ButtonAppearance::Themed { accents, .. }, _) => {
+            accents.as_deref_mut()
+        }
+        Appearance::TextInput(field) => field.accents.as_deref_mut(),
+        Appearance::DataGrid(grid) => grid.accents.as_deref_mut(),
+        Appearance::HexView(hex) => hex.accents.as_deref_mut(),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "text")]
+fn accent_geometry(node: &Node) -> Option<(crate::Rect, crate::Rect, u8)> {
+    let theme = node.leaf.theme;
+    match &node.leaf.appearance {
+        Appearance::Visual(Visual::Card {
+            style: local,
+            ancestor: Some(outer),
+            ..
+        }) => Some((
+            node.bounds,
+            *outer,
+            local.radius.unwrap_or(theme.card_radius),
+        )),
+        Appearance::Button(super::components::ButtonAppearance::Themed { style: local, .. }, _) => {
+            let clip = node.visible?;
+            Some((
+                node.bounds,
+                clip,
+                local.radius.unwrap_or(theme.button_radius),
+            ))
+        }
+        Appearance::TextInput(field) => {
+            let clip = node.visible?;
+            let frame = super::text_input::Field::frame(node.bounds, node.leaf.text_style);
+            let radius = field.surface.radius.unwrap_or(theme.button_radius.min(10));
+            Some((frame, clip, radius))
+        }
+        Appearance::DataGrid(grid) => {
+            let clip = node.visible?;
+            let radius = grid
+                .style
+                .surface
+                .radius
+                .unwrap_or(theme.card_radius.min(10));
+            Some((node.bounds, clip, radius))
+        }
+        Appearance::HexView(hex) => {
+            let clip = node.visible?;
+            let radius = hex
+                .style
+                .surface
+                .radius
+                .unwrap_or(theme.card_radius.min(10));
+            Some((node.bounds, clip, radius))
+        }
         _ => None,
     }
 }
@@ -198,10 +277,16 @@ impl Ui {
             }
         };
         for (i, node) in self.layout.nodes.iter_mut().enumerate() {
-            let Appearance::Visual(Visual::Card {
-                accents: Some(a), ..
-            }) = &mut node.leaf.appearance
-            else {
+            let bounds = match &node.leaf.appearance {
+                Appearance::TextInput(_) => {
+                    super::text_input::Field::frame(node.bounds, node.leaf.text_style)
+                }
+                _ => node.bounds,
+            };
+            let visible = node.visible;
+            let disabled = node.leaf.disabled;
+            let id = node.leaf.id;
+            let Some(a) = decorated_mut(node) else {
                 continue;
             };
             if a.invalid > 0 {
@@ -220,12 +305,12 @@ impl Ui {
                     capacity: 4,
                 });
             }
-            let Some(visible_rect) = node.visible else {
+            let Some(visible_rect) = visible else {
                 a.admitted = 0;
                 a.visible = 0;
                 continue;
             };
-            if node.leaf.disabled {
+            if disabled {
                 a.admitted = 0;
                 a.visible = 0;
                 continue;
@@ -235,7 +320,7 @@ impl Ui {
             let mut admitted_count = 0usize;
             let mut omitted_for_budget = 0u32;
             for (idx, x) in a.layers.iter().enumerate() {
-                if !accent_reaches(x, node.bounds, visible_rect) {
+                if !accent_reaches(x, bounds, visible_rect) {
                     continue;
                 }
                 if left > 0 {
@@ -259,7 +344,7 @@ impl Ui {
                 continue;
             }
             if let Some(old) = previous
-                .and_then(|l| l.nodes.iter().find(|n| n.leaf.id == node.leaf.id))
+                .and_then(|l| l.nodes.iter().find(|n| n.leaf.id == id))
                 .and_then(decorated)
                 && old.layers == a.layers
                 && old.spring == a.spring
@@ -284,10 +369,9 @@ impl Ui {
             let Some(node) = self.layout.nodes.get_mut(i) else {
                 continue;
             };
-            let Appearance::Visual(Visual::Card {
-                accents: Some(a), ..
-            }) = &mut node.leaf.appearance
-            else {
+            let bounds = node.bounds;
+            let visible = node.visible;
+            let Some(a) = decorated_mut(node) else {
                 continue;
             };
             let follows = a.visible_layers().any(follows_pointer);
@@ -303,14 +387,14 @@ impl Ui {
                 *p = Pose::default()
             }
             let point = self.cursor.filter(|&(x, y)| {
-                node.visible.is_some_and(|v| v.contains(x, y))
+                visible.is_some_and(|v| v.contains(x, y))
                     && !self.open.iter().any(|o| {
                         i < o.first
                             && (o.panel.contains(x, y) || o.owner.role == super::Role::Dialog)
                     })
             });
             if follows {
-                let [l, t, r, b] = node.bounds.edges();
+                let [l, t, r, b] = bounds.edges();
                 let local = point.map(|(x, y)| {
                     [
                         (x as i64 - l as i64) as f32 / (r as i64 - l as i64) as f32,
@@ -347,9 +431,7 @@ impl Ui {
         self.motion.lit = false;
         for &i in &self.motion.cards {
             if let Some(node) = self.layout.nodes.get_mut(i)
-                && let Appearance::Visual(Visual::Card {
-                    accents: Some(a), ..
-                }) = &mut node.leaf.appearance
+                && let Some(a) = decorated_mut(node)
                 && a.active()
             {
                 a.advance(dt);
@@ -362,29 +444,18 @@ impl Ui {
     pub(super) fn paint_accents(&self, scene: &mut crate::Scene, index: usize) {
         use crate::core::{Effect, Paint, emit_accent, scene_paint_mut, scene_push_motion};
         let node = &self.layout.nodes[index];
-        let Appearance::Visual(Visual::Card {
-            accents: Some(a),
-            style: local,
-            ancestor: Some(outer),
-            ..
-        }) = &node.leaf.appearance
-        else {
+        let Some(a) = decorated(node) else {
+            return;
+        };
+        let Some((bounds, outer, radius)) = accent_geometry(node) else {
             return;
         };
         let theme = node.leaf.theme;
-        let radius = local.radius.unwrap_or(theme.card_radius);
         for (i, layer) in a.layers[..a.admitted].iter().enumerate() {
             if a.visible & (1 << i) == 0 {
                 continue;
             }
-            if emit_accent(
-                scene,
-                node.bounds,
-                *outer,
-                radius,
-                layer,
-                theme.colors.primary,
-            ) {
+            if emit_accent(scene, bounds, outer, radius, layer, theme.colors.primary) {
                 let paint = scene_paint_mut(scene);
                 let cmd = paint.len() - 1;
                 if let Paint::Effect {

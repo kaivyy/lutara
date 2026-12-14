@@ -614,10 +614,7 @@ impl Ui {
                     effect: crate::core::Effect::Accent(field),
                     ..
                 } => {
-                    let Appearance::Visual(Visual::Card {
-                        accents: Some(a), ..
-                    }) = &node.leaf.appearance
-                    else {
+                    let Some(a) = super::accents::decorated(node) else {
                         return false;
                     };
                     a.apply(field, dot.expect("accent layer") as usize);

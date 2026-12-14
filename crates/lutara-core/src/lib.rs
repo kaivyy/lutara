@@ -13,7 +13,7 @@ pub use image::RgbaImage;
 pub use scene::{Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, Rect, Scene};
 pub use style::{
     BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, LabelTone, Palette, Spacing,
-    TextStyle, Theme, Typography,
+    SurfaceStyle, TextStyle, Theme, Typography,
 };
 
 #[doc(hidden)]

@@ -86,6 +86,7 @@ pub(super) enum ButtonAppearance {
         size: ButtonSize,
         style: ButtonStyle,
         states: Option<[Color; 2]>,
+        accents: Option<Box<super::accents::Accents>>,
     },
 }
 
@@ -133,6 +134,7 @@ impl Button {
                 variant: ButtonVariant::Primary,
                 size: ButtonSize::Medium,
                 style: ButtonStyle::default(),
+                accents: None,
             },
             disabled: false,
         }
@@ -161,6 +163,7 @@ impl Button {
                     variant,
                     size: ButtonSize::Medium,
                     style: ButtonStyle::default(),
+                    accents: None,
                 };
             }
         }
@@ -187,6 +190,7 @@ impl Button {
                     variant: ButtonVariant::Primary,
                     size,
                     style: ButtonStyle::default(),
+                    accents: None,
                 };
             }
         }
@@ -202,8 +206,67 @@ impl Button {
                     variant: ButtonVariant::Primary,
                     size: ButtonSize::Medium,
                     style,
+                    accents: None,
                 };
             }
+        }
+        self
+    }
+
+    /// Apply shared [`crate::SurfaceStyle`] overrides to this button or navigation item.
+    pub fn surface(mut self, surface: crate::SurfaceStyle) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { style, states, .. } = &mut self.appearance {
+            if let Some(fill) = surface.fill {
+                style.fill = Some(fill);
+            }
+            if let Some(border) = surface.border {
+                style.border = Some(border);
+            }
+            if let Some(focus) = surface.focus {
+                style.focus = Some(focus);
+            }
+            if let Some(radius) = surface.radius {
+                style.radius = Some(radius);
+            }
+            if let (Some(h), Some(p)) = (surface.hover_fill, surface.pressed_fill) {
+                *states = Some([h, p]);
+            } else if let Some(h) = surface.hover_fill {
+                let p = states.map_or(h, |s| s[1]);
+                *states = Some([h, p]);
+            } else if let Some(p) = surface.pressed_fill {
+                let h = states.map_or(p, |s| s[0]);
+                *states = Some([h, p]);
+            }
+        }
+        self
+    }
+
+    /// Layer up to four local accents (`Glow`, `Light`, `Material`, `Electric`, etc.)
+    /// on this button, tab, or navigation item. Zero heap allocation when unused.
+    pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { accents, .. } = &mut self.appearance {
+            accents
+                .get_or_insert_with(Default::default)
+                .push(layer.into());
+        }
+        self
+    }
+
+    /// Opt in to a spring intensity lift for attached button accents on hover and press.
+    pub fn spring(mut self, spring: super::Spring) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { accents, .. } = &mut self.appearance {
+            accents
+                .get_or_insert_with(Default::default)
+                .set_spring(spring);
         }
         self
     }
@@ -286,6 +349,8 @@ pub(super) enum Appearance {
         #[cfg_attr(not(feature = "text"), allow(dead_code))]
         accent: Option<Color>,
     },
+    DataGrid(Box<super::grid::DataGridNode>),
+    HexView(Box<super::hex::HexViewNode>),
 }
 
 pub(super) enum Leaf {
@@ -310,6 +375,8 @@ pub(super) enum Leaf {
         disabled: bool,
         accent: Option<Color>,
     },
+    DataGrid(super::DataGrid),
+    HexView(super::HexView),
 }
 
 impl Leaf {
@@ -327,6 +394,8 @@ impl Leaf {
             Self::TextInput(input) => input.label.key,
             Self::Switch(switch) => switch.label.key,
             Self::RadioCaption { label, .. } | Self::RadioOption { label, .. } => label.key,
+            Self::DataGrid(grid) => grid.key,
+            Self::HexView(hex) => hex.key,
         }
     }
 
@@ -432,6 +501,26 @@ impl Leaf {
                 },
                 checkbox.disabled,
             ),
+            Self::DataGrid(mut grid) => {
+                let label = Label::themed(grid.key, std::mem::take(&mut grid.label));
+                let disabled = grid.disabled;
+                (
+                    Role::DataGrid,
+                    label,
+                    Appearance::DataGrid(Box::new(grid.into_node())),
+                    disabled,
+                )
+            }
+            Self::HexView(mut hex) => {
+                let label = Label::themed(hex.key, std::mem::take(&mut hex.label));
+                let disabled = hex.disabled;
+                (
+                    Role::HexView,
+                    label,
+                    Appearance::HexView(Box::new(hex.into_node())),
+                    disabled,
+                )
+            }
         };
         let text_style = label.resolve(theme);
         LeafNode {
@@ -475,6 +564,7 @@ impl LeafNode {
             }
             Appearance::Button(..) => 20,
             Appearance::Label { .. } => 0,
+            Appearance::DataGrid(_) | Appearance::HexView(_) => return 320,
             _ => 48,
         };
         measure(&self.text, self.text_style).saturating_add(extra)
@@ -502,6 +592,8 @@ impl LeafNode {
                 Field::height(self.text_style) + field.kind.extra_lines() * line_height
             }
             Appearance::Slider { .. } => line_height + Slider::TRACK_HEIGHT,
+            Appearance::DataGrid(ref grid) => i32::from(grid.height),
+            Appearance::HexView(ref hex) => i32::from(hex.height),
         };
         (width, height)
     }
@@ -528,6 +620,8 @@ impl LeafNode {
                 | Appearance::Slider { .. }
                 | Appearance::Switch { .. }
                 | Appearance::RadioOption { .. }
+                | Appearance::DataGrid(_)
+                | Appearance::HexView(_)
         )
     }
 

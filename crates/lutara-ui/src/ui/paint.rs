@@ -13,6 +13,14 @@ use crate::core::{
 use crate::{Rect, Scene, TextEngine, Ui};
 
 impl TextEngine {
+    /// Synchronize the UI's local-accent admission budget against `scene.remaining_accents()`
+    /// before appending paint commands. Resolves manual `ui.set_accent_budget(...)`
+    /// coordination when manual scene prefixes precede UI painting.
+    pub fn append_ui_sync(&mut self, scene: &mut Scene, ui: &mut Ui) -> io::Result<()> {
+        ui.set_accent_budget(scene.remaining_accents());
+        self.append_ui(scene, ui)
+    }
+
     /// Append the committed UI's paint commands in layout order.
     pub fn append_ui(&mut self, scene: &mut Scene, ui: &Ui) -> io::Result<()> {
         let mut blur_group: Option<usize> = None;
@@ -263,6 +271,14 @@ impl TextEngine {
                     );
                     continue;
                 }
+                Appearance::DataGrid(grid) => {
+                    self.paint_data_grid(scene, node, index, clip, grid, state, ui)?;
+                    continue;
+                }
+                Appearance::HexView(hex) => {
+                    self.paint_hex_view(scene, node, index, clip, hex, state, ui)?;
+                    continue;
+                }
                 Appearance::Visual(super::visual::Visual::Spinner(_)) => {
                     let b = node.bounds;
                     let cy = super::motion::spinner_bounds(node).top().saturating_add(10);
@@ -378,6 +394,7 @@ impl TextEngine {
                         variant,
                         size,
                         style: local,
+                        accents,
                         ..
                     },
                     active,
@@ -410,6 +427,9 @@ impl TextEngine {
                         scene.rounded_rect(bounds, clip, radius, fill);
                     } else if fill.3 != 0 {
                         scene.rounded_rect(bounds, clip, radius, fill);
+                    }
+                    if accents.is_some() {
+                        ui.paint_accents(scene, index);
                     }
                     let [l, t, r, b] = node.bounds.edges();
                     if node.leaf.id.role == super::Role::Link {
@@ -559,6 +579,7 @@ impl TextEngine {
                     self.paint_text_input(
                         scene,
                         node,
+                        index,
                         clip,
                         field,
                         state,
@@ -580,10 +601,12 @@ impl TextEngine {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn paint_text_input(
         &mut self,
         scene: &mut Scene,
         node: &Node,
+        index: usize,
         clip: Rect,
         field: &Field,
         state: Interaction,
@@ -613,23 +636,50 @@ impl TextEngine {
                 .saturating_add(i32::from(style.size.saturating_sub(caption.size))),
         );
         self.append_text(scene, &node.leaf.text, caption, label_bounds, clip)?;
-        let radius = theme.button_radius.min(10);
-        let focus = field.focus_color.unwrap_or(colors.focus);
+        let radius = field.surface.radius.unwrap_or(theme.button_radius.min(10));
+        let focus = field
+            .focus_color
+            .or(field.surface.focus)
+            .unwrap_or(colors.focus);
+        let base_border = field.surface.border.unwrap_or(colors.border);
         let border = if caret.is_some() {
             focus
         } else if node.leaf.disabled {
             colors.border_subtle
         } else if state.hovered {
-            colors.border.mix(colors.foreground, 72)
+            base_border.mix(colors.foreground, 72)
         } else {
-            colors.border
+            base_border
         };
+        if let Some(elev) = field.surface.elevation.filter(|&e| e > 0) {
+            let shadow_alpha = if colors.background.luminance() > 0.4 {
+                32
+            } else {
+                88
+            };
+            let drop = crate::core::rect_from_edges(
+                frame.left(),
+                frame.top().saturating_add(2),
+                frame.right(),
+                frame.bottom().saturating_add(2),
+            );
+            scene.shadow(
+                drop,
+                clip,
+                radius,
+                elev,
+                crate::Color(0, 0, 0, shadow_alpha),
+            );
+        }
         let inset = if caret.is_some() { 2 } else { 1 };
         scene.rounded_rect(frame, clip, radius, border);
+        let base_fill = field.surface.fill.unwrap_or_else(|| colors.input_surface());
         let fill = if node.leaf.disabled {
             colors.secondary
+        } else if state.hovered {
+            field.surface.hover_fill.unwrap_or(base_fill)
         } else {
-            colors.input_surface()
+            base_fill
         };
         scene.rounded_rect(
             frame.inset(inset),
@@ -637,6 +687,9 @@ impl TextEngine {
             radius.saturating_sub(inset as u8),
             fill,
         );
+        if field.accents.is_some() {
+            ui.paint_accents(scene, index);
+        }
         let content = Field::content(node.bounds, style);
         let mut value = field.display();
         let mut cursor = caret;

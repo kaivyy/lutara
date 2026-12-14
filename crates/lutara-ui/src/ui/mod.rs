@@ -5,10 +5,25 @@ mod choice_paint;
 mod choices;
 mod components;
 mod flow;
+mod grid;
+#[cfg(feature = "text")]
+mod grid_paint;
+mod hex;
+#[cfg(feature = "text")]
+mod hex_paint;
 mod input;
 mod layout;
 mod motion;
 pub use accents::Spring;
+pub use grid::{
+    CellAlign, CellContent, CellCoord, CellRange, CellTone, DataGrid, DataGridSource,
+    GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES, GridColumn,
+    GridEvent, GridRowHeights, GridSemantic, GridStyle, SimpleGridSource, SortDirection,
+};
+pub use hex::{
+    BytesHexSource, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane,
+    HexSelection, HexSemantic, HexSource, HexStyle, HexView,
+};
 mod navigation;
 pub use flow::{Align, Justify, Width};
 pub use motion::{Easing, Spinner};
@@ -105,6 +120,8 @@ pub enum Role {
     RadioOption,
     Switch,
     Slider,
+    DataGrid,
+    HexView,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -283,6 +300,28 @@ impl ElementId {
             role: Role::Checkbox,
         }
     }
+
+    pub const fn data_grid(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::DataGrid,
+        }
+    }
+
+    pub const fn hex_view(scope: &'static str, key: &'static str) -> Self {
+        Self {
+            option: None,
+            item: None,
+            lineage: 0,
+            scope,
+            key,
+            role: Role::HexView,
+        }
+    }
 }
 
 /// The current layout, interaction state and coalesced redraw signal.
@@ -307,6 +346,8 @@ pub struct Ui {
     editor: text_input::Editor,
     drag: slider::Drag,
     slider_proposal: Option<i32>,
+    grids: grid::GridTracker,
+    hexes: hex::HexTracker,
 }
 
 impl Ui {
@@ -527,21 +568,31 @@ impl Ui {
             self.editor.scroll_y = 0;
         }
         self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
+        self.grids.reconcile(&self.layout.nodes);
+        self.hexes.reconcile(&self.layout.nodes);
         self.sync_motion(Some(&previous), before);
         self.invalidate();
     }
 
     pub(crate) fn is_editing_text(&self) -> bool {
-        self.focus.is_some_and(|id| id.editing())
+        self.focus
+            .is_some_and(|id| id.editing() || matches!(id.role, Role::DataGrid | Role::HexView))
     }
 
     pub(crate) fn ime_allowed(&self) -> bool {
         self.focus
             .is_some_and(|id| id.editing() && id.role != Role::PasswordInput)
+            || self.is_editing_grid()
     }
 
     pub(crate) fn handles_escape(&self) -> bool {
-        !self.open.is_empty() || self.is_editing_text() || self.pointer.is_some()
+        !self.open.is_empty()
+            || self.focus.is_some_and(|id| id.editing())
+            || self.is_editing_grid()
+            || self.focus.is_some_and(|id| {
+                id.role == Role::HexView && self.hexes.get(id).is_some_and(|s| s.pending.is_some())
+            })
+            || self.pointer.is_some()
     }
 
     pub(crate) fn is_focused_slider(&self) -> bool {
@@ -611,3 +662,6 @@ mod visual_tests;
 
 #[cfg(test)]
 mod collection_tests;
+
+#[cfg(test)]
+mod grid_hex_tests;

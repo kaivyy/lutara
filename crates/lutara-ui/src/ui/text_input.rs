@@ -53,6 +53,8 @@ impl TextInput {
                 value: one_line(value.into()),
                 placeholder: String::new(),
                 focus_color: None,
+                surface: crate::SurfaceStyle::new(),
+                accents: None,
             },
             disabled: false,
         }
@@ -75,6 +77,33 @@ impl TextInput {
         self.field.focus_color = Some(color);
         self
     }
+
+    /// Apply shared [`crate::SurfaceStyle`] overrides to the input frame.
+    pub fn surface(mut self, surface: crate::SurfaceStyle) -> Self {
+        self.field.surface = surface;
+        if let Some(focus) = surface.focus {
+            self.field.focus_color = Some(focus);
+        }
+        self
+    }
+
+    /// Layer up to four local accents on this input frame. Zero allocation when unused.
+    pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
+        self.field
+            .accents
+            .get_or_insert_with(Default::default)
+            .push(layer.into());
+        self
+    }
+
+    /// Opt in to a spring intensity lift on hover/press for attached input accents.
+    pub fn spring(mut self, spring: super::Spring) -> Self {
+        self.field
+            .accents
+            .get_or_insert_with(Default::default)
+            .set_spring(spring);
+        self
+    }
 }
 
 pub(super) struct Field {
@@ -85,6 +114,9 @@ pub(super) struct Field {
     pub(super) placeholder: String,
     #[cfg_attr(not(feature = "text"), allow(dead_code))]
     pub(super) focus_color: Option<Color>,
+    #[cfg_attr(not(feature = "text"), allow(dead_code))]
+    pub(super) surface: crate::SurfaceStyle,
+    pub(super) accents: Option<Box<super::accents::Accents>>,
 }
 
 impl Field {
@@ -219,6 +251,14 @@ impl Ui {
     /// Returns None when not editing or when a PasswordInput is focused.
     pub fn ime_cursor_area(&self) -> Option<Rect> {
         let id = self.focus?;
+        if id.role == super::Role::DataGrid {
+            let (_, node, grid) = self.grid_node(id)?;
+            let clip = node.visible?;
+            let st = self.grids.get(id)?;
+            let ed = st.edit.as_ref()?;
+            let g = grid.geometry(node.bounds, st.scroll_x, st.scroll_y);
+            return grid.cell_rect(&g, ed.coord)?.intersect(clip);
+        }
         if !id.editing() || id.role == super::Role::PasswordInput {
             return None;
         }

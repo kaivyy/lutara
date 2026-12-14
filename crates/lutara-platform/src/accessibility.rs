@@ -145,6 +145,12 @@ impl AccessKitBridge {
                 node.set_column_index(c);
             }
         }
+        if let Some(grid) = &src.grid {
+            node.set_row_count(grid.total_rows);
+            node.set_column_count(grid.total_cols);
+            node.set_scroll_x(grid.scroll.0 as f64);
+            node.set_scroll_y(grid.scroll.1 as f64);
+        }
         if src.role == Role::Dialog {
             node.set_modal();
         }
@@ -385,6 +391,8 @@ fn map_role(role: Role) -> AkRole {
         Role::Splitter | Role::Separator => AkRole::Splitter,
         Role::Image | Role::Avatar | Role::Icon => AkRole::Image,
         Role::Card | Role::Skeleton => AkRole::Group,
+        Role::DataGrid => AkRole::Grid,
+        Role::HexView => AkRole::Document,
     }
 }
 
@@ -396,7 +404,16 @@ fn map_action(action: Action) -> Option<AkAction> {
         Action::Decrement => Some(AkAction::Decrement),
         Action::PageUp => Some(AkAction::ScrollUp),
         Action::PageDown => Some(AkAction::ScrollDown),
-        Action::SelectAll | Action::Dismiss => None,
+        Action::SelectAll
+        | Action::Dismiss
+        | Action::RevealCell { .. }
+        | Action::SelectCell { .. }
+        | Action::SelectRange { .. }
+        | Action::StartEdit
+        | Action::CommitEdit
+        | Action::CancelEdit
+        | Action::RevealOffset(_)
+        | Action::SelectByteRange { .. } => None,
     }
 }
 

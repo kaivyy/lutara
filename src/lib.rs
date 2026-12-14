@@ -16,17 +16,21 @@ pub use lutara_core::{
     Accent, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Color,
     EffectDiagnostic, EffectLimit, EffectOutcome, Electric, FlutedGlass, Glow, Gradient, LabelTone,
     Light, LiquidGlass, Material, Mesh, MultiGradient, Palette, Ramp, Rect, RgbaImage, Ripple,
-    Scene, Spacing, TextStyle, Theme, Typography,
+    Scene, Spacing, SurfaceStyle, TextStyle, Theme, Typography,
 };
 pub use lutara_ui::{
-    Accordion, Action, Align, Avatar, Badge, Button, Card, Checkbox, CollectionItem,
-    CollectionNavigation, CollectionStep, Column, Easing, EditableText, ElementId, Icon, IconKind,
-    Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
-    MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar,
-    RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState,
-    SemanticNode, SemanticTree, SemanticTreeNode, Separator, Skeleton, Slider, SliderState,
-    Spinner, SplitPane, SplitState, Spring, Switch, Target, TextArea, TextChange, TextInput, Ui,
-    Width,
+    Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
+    CellCoord, CellRange, CellTone, Checkbox, CollectionItem, CollectionNavigation, CollectionStep,
+    Column, DataGrid, DataGridSource, Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES,
+    GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights,
+    GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
+    HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, Image, Input,
+    Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange, MenuItem,
+    NumericInput, Overlay, OverlayLayer, PasswordInput, PreeditState, ProgressBar, RadioChange,
+    RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode,
+    SemanticTree, SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState,
+    SortDirection, Spinner, SplitPane, SplitState, Spring, Switch, Target, TextArea, TextChange,
+    TextInput, Ui, Width,
 };
 
 #[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
@@ -234,3 +238,6 @@ mod accents;
 
 #[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
 mod phase4c1;
+
+#[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
+mod phase4ea;

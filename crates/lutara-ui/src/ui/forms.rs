@@ -49,6 +49,14 @@ impl TextArea {
         self.0.disabled = disabled;
         self
     }
+    pub fn surface(mut self, surface: crate::SurfaceStyle) -> Self {
+        self.0 = self.0.surface(surface);
+        self
+    }
+    pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
+        self.0 = self.0.accent(layer);
+        self
+    }
 }
 impl PasswordInput {
     pub fn new(key: &'static str, label: impl Into<String>, value: impl Into<String>) -> Self {
@@ -58,6 +66,14 @@ impl PasswordInput {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.0.disabled = disabled;
+        self
+    }
+    pub fn surface(mut self, surface: crate::SurfaceStyle) -> Self {
+        self.0 = self.0.surface(surface);
+        self
+    }
+    pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
+        self.0 = self.0.accent(layer);
         self
     }
 }
@@ -83,6 +99,14 @@ impl NumericInput {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.0.disabled = disabled;
+        self
+    }
+    pub fn surface(mut self, surface: crate::SurfaceStyle) -> Self {
+        self.0 = self.0.surface(surface);
+        self
+    }
+    pub fn accent(mut self, layer: impl Into<lutara_core::Accent>) -> Self {
+        self.0 = self.0.accent(layer);
         self
     }
 }

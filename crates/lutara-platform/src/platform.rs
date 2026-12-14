@@ -553,15 +553,22 @@ where
             WindowEvent::Ime(Ime::Disabled) => self.dispatch(Input::Preedit("")),
             WindowEvent::MouseWheel { delta, .. } => {
                 let (x, y) = live.cursor_position();
-                let delta = match delta {
-                    MouseScrollDelta::LineDelta(_, lines) => -f64::from(lines) * 24.,
-                    MouseScrollDelta::PixelDelta(p) => -p.y / live.scale_factor(),
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(cols, lines) => {
+                        (-f64::from(cols) * 24., -f64::from(lines) * 24.)
+                    }
+                    MouseScrollDelta::PixelDelta(p) => {
+                        (-p.x / live.scale_factor(), -p.y / live.scale_factor())
+                    }
                 };
-                self.dispatch(Input::Wheel {
-                    x,
-                    y,
-                    delta: delta.round() as i32,
-                })
+                let dx = dx.round() as i32;
+                let dy = dy.round() as i32;
+                if dx != 0 {
+                    self.dispatch(Input::WheelX { x, y, delta: dx });
+                }
+                if dy != 0 || dx == 0 {
+                    self.dispatch(Input::Wheel { x, y, delta: dy });
+                }
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,

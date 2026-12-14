@@ -67,6 +67,8 @@ cargo fmt --all -- --check
 cargo test --locked -p lutara-core -p lutara-ui -p lutara --no-default-features --lib
 cargo run --locked -p lutara --no-default-features --example text_input
 cargo run --locked -p lutara --no-default-features --example customize
+cargo run --locked -p lutara --no-default-features --example data_grid
+cargo run --locked -p lutara --no-default-features --example hex_editor
 cargo run --locked -p lutara --no-default-features --example collection
 cargo run --locked -p lutara --no-default-features --example semantics
 cargo run --locked -p lutara --no-default-features --example overlays

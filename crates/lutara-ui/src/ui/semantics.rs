@@ -20,6 +20,36 @@ pub enum Action {
     PageUp,
     PageDown,
     Dismiss,
+    /// Reveal and focus a logical cell in a [`Role::DataGrid`].
+    RevealCell {
+        row: usize,
+        col: usize,
+    },
+    /// Select a single logical cell in a [`Role::DataGrid`].
+    SelectCell {
+        row: usize,
+        col: usize,
+    },
+    /// Select a rectangular cell block in a [`Role::DataGrid`].
+    SelectRange {
+        start_row: usize,
+        start_col: usize,
+        end_row: usize,
+        end_col: usize,
+    },
+    /// Enter inline editing on the active cell of a [`Role::DataGrid`].
+    StartEdit,
+    /// Commit the active inline edit session in a [`Role::DataGrid`].
+    CommitEdit,
+    /// Cancel the active inline edit session in a [`Role::DataGrid`].
+    CancelEdit,
+    /// Scroll and move the caret to a 64-bit byte offset in a [`Role::HexView`].
+    RevealOffset(u64),
+    /// Select a logical byte range in a [`Role::HexView`].
+    SelectByteRange {
+        start: u64,
+        end: u64,
+    },
 }
 
 /// Active transient overlay metadata exported in a semantic hierarchy snapshot.
@@ -76,6 +106,8 @@ pub struct SemanticTreeNode {
     pub scroll: Option<ScrollState>,
     pub collection: Option<CollectionItem>,
     pub split: Option<SplitState>,
+    pub grid: Option<GridSemantic>,
+    pub hex: Option<HexSemantic>,
     pub children: Vec<SemanticTreeNode>,
 }
 
@@ -186,6 +218,35 @@ impl SemanticTree {
                         let _ = write!(out, " col={c}");
                     }
                 }
+                if let Some(g) = &n.grid {
+                    let _ = write!(
+                        out,
+                        " grid={}x{} frozen=({},{}) vis_rows={}..{} vis_cols={}..{} ranges={} editing={}",
+                        g.total_rows,
+                        g.total_cols,
+                        g.frozen_rows,
+                        g.frozen_cols,
+                        g.visible_rows.0,
+                        g.visible_rows.1,
+                        g.visible_cols.0,
+                        g.visible_cols.1,
+                        g.selection.len(),
+                        g.editing.is_some()
+                    );
+                }
+                if let Some(h) = &n.hex {
+                    let _ = write!(
+                        out,
+                        " hex={}B bpr={} caret=0x{:X} pane={:?} vis=0x{:X}..0x{:X} ro={}",
+                        h.total_bytes,
+                        h.bytes_per_row,
+                        h.caret_offset,
+                        h.pane,
+                        h.visible_range.0,
+                        h.visible_range.1,
+                        h.read_only
+                    );
+                }
                 if !n.actions.is_empty() {
                     let _ = write!(out, " actions={:?}", n.actions);
                 }
@@ -212,13 +273,64 @@ impl Ui {
 
     /// Resolve a fresh target from semantics after every view or surface replacement.
     pub fn perform(&mut self, target: Target, action: Action) -> Option<ElementId> {
-        if !self
-            .semantics()
-            .any(|n| n.target == target && n.actions.contains(&action))
-        {
+        let supported = self.semantics().any(|n| {
+            n.target == target
+                && n.actions
+                    .iter()
+                    .any(|a| std::mem::discriminant(a) == std::mem::discriminant(&action))
+        });
+        if !supported {
             return None;
         }
         self.dispatch(Input::Focus(target));
+        match action {
+            Action::RevealCell { row, col } | Action::SelectCell { row, col } => {
+                self.grids.clear_events();
+                let ok = self.grid_move_to(target.id, CellCoord::new(row, col), false);
+                return ok.then_some(target.id);
+            }
+            Action::SelectRange {
+                start_row,
+                start_col,
+                end_row,
+                end_col,
+            } => {
+                self.grids.clear_events();
+                let ok = self.grid_select_range(
+                    target.id,
+                    CellRange::new(
+                        CellCoord::new(start_row, start_col),
+                        CellCoord::new(end_row, end_col),
+                    ),
+                );
+                return ok.then_some(target.id);
+            }
+            Action::StartEdit => {
+                self.grids.clear_events();
+                return self.grid_start_edit(target.id).then_some(target.id);
+            }
+            Action::CommitEdit => {
+                self.grids.clear_events();
+                return self.grid_commit_edit(target.id).then_some(target.id);
+            }
+            Action::CancelEdit => {
+                self.grids.clear_events();
+                return self.grid_cancel_edit(target.id).then_some(target.id);
+            }
+            Action::RevealOffset(offset) => {
+                self.hexes.clear_events();
+                return self
+                    .hex_move_to(target.id, offset, 0, false)
+                    .then_some(target.id);
+            }
+            Action::SelectByteRange { start, end } => {
+                self.hexes.clear_events();
+                return self
+                    .hex_select_range(target.id, start, end)
+                    .then_some(target.id);
+            }
+            _ => {}
+        }
         let key = match action {
             Action::Focus => return None,
             Action::Activate => Key::Space,
@@ -228,6 +340,7 @@ impl Ui {
             Action::PageUp => Key::PageUp,
             Action::PageDown => Key::PageDown,
             Action::Dismiss => Key::Escape,
+            _ => return None,
         };
         let result = self.dispatch(Input::Key(key, KeyState::Down));
         if action == Action::Activate {
@@ -273,6 +386,7 @@ pub struct SemanticNode<'a> {
     pub scroll: Option<ScrollState>,
     pub collection: Option<CollectionItem>,
     pub split: Option<SplitState>,
+    pub hex: Option<HexSemantic>,
 }
 
 impl Ui {
@@ -336,6 +450,66 @@ impl Ui {
                 };
                 let actions: &'static [Action] = if blocked || !node.available() {
                     &[]
+                } else if id.role == Role::DataGrid {
+                    if in_top_overlay {
+                        &[
+                            Action::Focus,
+                            Action::SelectAll,
+                            Action::PageUp,
+                            Action::PageDown,
+                            Action::StartEdit,
+                            Action::CommitEdit,
+                            Action::CancelEdit,
+                            Action::RevealCell { row: 0, col: 0 },
+                            Action::SelectCell { row: 0, col: 0 },
+                            Action::SelectRange {
+                                start_row: 0,
+                                start_col: 0,
+                                end_row: 0,
+                                end_col: 0,
+                            },
+                            Action::Dismiss,
+                        ]
+                    } else {
+                        &[
+                            Action::Focus,
+                            Action::SelectAll,
+                            Action::PageUp,
+                            Action::PageDown,
+                            Action::StartEdit,
+                            Action::CommitEdit,
+                            Action::CancelEdit,
+                            Action::RevealCell { row: 0, col: 0 },
+                            Action::SelectCell { row: 0, col: 0 },
+                            Action::SelectRange {
+                                start_row: 0,
+                                start_col: 0,
+                                end_row: 0,
+                                end_col: 0,
+                            },
+                        ]
+                    }
+                } else if id.role == Role::HexView {
+                    if in_top_overlay {
+                        &[
+                            Action::Focus,
+                            Action::SelectAll,
+                            Action::PageUp,
+                            Action::PageDown,
+                            Action::RevealOffset(0),
+                            Action::SelectByteRange { start: 0, end: 0 },
+                            Action::Dismiss,
+                        ]
+                    } else {
+                        &[
+                            Action::Focus,
+                            Action::SelectAll,
+                            Action::PageUp,
+                            Action::PageDown,
+                            Action::RevealOffset(0),
+                            Action::SelectByteRange { start: 0, end: 0 },
+                        ]
+                    }
                 } else if id.role == Role::TextArea {
                     if in_top_overlay {
                         &[
@@ -534,6 +708,11 @@ impl Ui {
                     } else {
                         None
                     },
+                    hex: if let components::Appearance::HexView(h) = &node.leaf.appearance {
+                        Some(self.hex_semantic(node, h))
+                    } else {
+                        None
+                    },
                     progress: match node.leaf.appearance {
                         components::Appearance::Visual(visual::Visual::Progress(percent)) => {
                             Some(percent)
@@ -614,6 +793,17 @@ impl Ui {
                     scroll: n.scroll,
                     collection: n.collection,
                     split: n.split,
+                    grid: layout_pos
+                        .get(&n.id)
+                        .and_then(|&pos| self.layout.nodes.get(pos))
+                        .and_then(|node| {
+                            if let components::Appearance::DataGrid(g) = &node.leaf.appearance {
+                                Some(self.grid_semantic(node, g))
+                            } else {
+                                None
+                            }
+                        }),
+                    hex: n.hex,
                     children: Vec::new(),
                 },
             ));

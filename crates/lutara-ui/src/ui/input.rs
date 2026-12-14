@@ -51,6 +51,11 @@ pub enum Input<'a> {
         y: i32,
         delta: i32,
     },
+    WheelX {
+        x: i32,
+        y: i32,
+        delta: i32,
+    },
     PointerMove {
         x: i32,
         y: i32,
@@ -84,6 +89,7 @@ impl std::fmt::Debug for Input<'_> {
             Self::PointerUp { x, y } => write!(f, "PointerUp({x}, {y})"),
             Self::Context { x, y } => write!(f, "Context({x}, {y})"),
             Self::Wheel { x, y, delta } => write!(f, "Wheel({x}, {y}, {delta})"),
+            Self::WheelX { x, y, delta } => write!(f, "WheelX({x}, {y}, {delta})"),
             Self::Focus(t) => f.debug_tuple("Focus").field(t).finish(),
             Self::Cancel => f.write_str("Cancel"),
             Self::PointerLeave => f.write_str("PointerLeave"),
@@ -159,10 +165,20 @@ impl Ui {
                 self.show(self.focus.unwrap(), None, None);
             }
             Input::Wheel { x, y, delta } => {
+                if self.grid_wheel(x, y, 0, delta) {
+                    return None;
+                }
+                if self.hex_wheel(x, y, delta) {
+                    return None;
+                }
                 if self.text_wheel(x, y, delta) {
                     return None;
                 }
                 return self.wheel(x, y, delta);
+            }
+            Input::WheelX { x, y, delta } => {
+                let _ = self.grid_wheel(x, y, delta, 0);
+                return None;
             }
             Input::Key(
                 key @ (Key::ArrowUp
@@ -192,6 +208,46 @@ impl Ui {
             ) if self.focus.is_some_and(|id| id.role == Role::RadioOption) => {
                 return self.move_radio_focus(matches!(key, Key::ArrowLeft | Key::ArrowUp));
             }
+            Input::Text(text) | Input::Paste(text)
+                if self.focus.is_some_and(|id| id.role == Role::DataGrid) =>
+            {
+                let id = self.focus.unwrap();
+                let _ = self.grid_text(id, text);
+                return None;
+            }
+            Input::Text(text) | Input::Paste(text)
+                if self.focus.is_some_and(|id| id.role == Role::HexView) =>
+            {
+                let id = self.focus.unwrap();
+                let _ = self.hex_text(id, text);
+                return None;
+            }
+            Input::Shift(key) if self.focus.is_some_and(|id| id.role == Role::DataGrid) => {
+                let id = self.focus.unwrap();
+                let _ = self.grid_key(id, key, true);
+                return None;
+            }
+            Input::Shift(key) if self.focus.is_some_and(|id| id.role == Role::HexView) => {
+                let id = self.focus.unwrap();
+                let _ = self.hex_key(id, key, true);
+                return None;
+            }
+            Input::Key(key, state)
+                if self.focus.is_some_and(|id| id.role == Role::DataGrid)
+                    && !matches!(key, Key::Tab | Key::BackTab) =>
+            {
+                let id = self.focus.unwrap();
+                let _ = self.grid_key_state(id, key, state);
+                return None;
+            }
+            Input::Key(key, state)
+                if self.focus.is_some_and(|id| id.role == Role::HexView)
+                    && !matches!(key, Key::Tab | Key::BackTab) =>
+            {
+                let id = self.focus.unwrap();
+                let _ = self.hex_key_state(id, key, state);
+                return None;
+            }
             Input::Text(text) | Input::Paste(text) if editing => {
                 self.preedit("");
                 return self.insert_text(text);
@@ -219,7 +275,19 @@ impl Ui {
                 if let Some(id) = self.pointer.filter(|id| id.editing()) {
                     self.point_caret(id, x, y, true);
                 }
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+                    self.grid_pointer_move(id, x, y, true);
+                } else if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+                    self.hex_pointer_move(id, x, y, true);
+                }
                 self.move_pointer(Some((x, y)));
+                if self.pointer.is_none() {
+                    if let Some(id) = self.hover.filter(|id| id.role == Role::DataGrid) {
+                        self.grid_pointer_move(id, x, y, false);
+                    } else if let Some(id) = self.hover.filter(|id| id.role == Role::HexView) {
+                        self.hex_pointer_move(id, x, y, false);
+                    }
+                }
                 if self.pointer.is_some_and(ElementId::resizable) {
                     return self.resize_pointer(x, y, false);
                 }
@@ -244,6 +312,12 @@ impl Ui {
                 if let Some(id) = self.pointer.filter(|id| id.editing()) {
                     self.point_caret(id, x, y, false);
                 }
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+                    let _ = self.grid_pointer_down(id, x, y, false);
+                }
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+                    let _ = self.hex_pointer_down(id, x, y, false);
+                }
             }
             Input::PointerUp { x, y } => {
                 self.move_pointer(Some((x, y)));
@@ -256,6 +330,16 @@ impl Ui {
                     let change = self.slide(x, false);
                     self.pointer = None;
                     return change;
+                }
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+                    self.grid_pointer_up(id);
+                    self.pointer = None;
+                    return None;
+                }
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+                    self.hex_pointer_up(id);
+                    self.pointer = None;
+                    return None;
                 }
                 return self
                     .pointer
@@ -392,6 +476,12 @@ impl Ui {
                     .filter(|id| Some(*id) == self.focus);
             }
             Input::Cancel => {
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+                    self.grid_pointer_up(id);
+                }
+                if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+                    self.hex_pointer_up(id);
+                }
                 self.preedit("");
                 self.collection.pending = None;
                 self.move_pointer(None);

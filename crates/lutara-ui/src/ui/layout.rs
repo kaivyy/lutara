@@ -340,6 +340,18 @@ macro_rules! visual_children {
             )));
             self
         }
+
+        /// Add a two-axis virtualized native data grid backed by a pull-based [`super::DataGridSource`].
+        pub fn data_grid(mut self, grid: super::DataGrid) -> Self {
+            self.$group.children.push(Child::Leaf(Leaf::DataGrid(grid)));
+            self
+        }
+
+        /// Add a virtualized native hex viewer/editor backed by a pull-based [`super::HexSource`].
+        pub fn hex_view(mut self, hex: super::HexView) -> Self {
+            self.$group.children.push(Child::Leaf(Leaf::HexView(hex)));
+            self
+        }
     };
 }
 
