@@ -14,7 +14,7 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 </div>
 
-> **Development Preview Notice (`0.1.0-dev.2`):** Lutara is an active pre-release development preview, not an alpha, beta, stable, or production-ready release. Public APIs can still change between dev previews. Current runtime qualification covers headless logic, CPU headless rendering, Intel UHD Graphics 630 and Lavapipe offscreen Vulkan, and virtual X11 (Xvfb) desktop runs on Linux x86_64. Physical Linux desktop presentation, Windows DX12, and macOS Metal remain open gates.
+> **Development Preview Notice (`0.1.0-dev.2`):** Lutara is an active pre-release development preview, not an alpha, beta, stable, or production-ready release. Public APIs can still change between dev previews. Current runtime qualification covers headless logic, CPU headless rendering, Intel UHD Graphics 630 and Lavapipe offscreen Vulkan, and virtual X11 (Xvfb) desktop runs on Linux x86_64. Portable Windows and macOS CI verifies compilation of portable logic and CPU profiles only and does **not** qualify native DX12, Metal, or desktop windowing. Owner visual acceptance for Phase 4C.2 and Phase 4E (`4E-A`–`Final 4E Refinement`) remains open, while Phase 4D.0 visual direction was accepted as a development-preview baseline only. Physical Linux desktop presentation, Windows DX12, and macOS Metal remain open gates.
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -64,6 +64,7 @@ Optional `visualization`, `editor`, and `viewport-3d` features add scientific pl
 
 Desktop applications in Rust often force a trade-off between lightweight native binaries and refined visual quality, or between pleasant defaults and deep customization. Lutara is designed to hold all of those constraints at once:
 
+- **Permanent engineering principles:** Super fast, lightweight, luxurious, responsive, dynamic, complete, customizable, native-first, cross-platform-oriented, backend-agnostic, beginner-friendly, agent-friendly, energy-efficient, maintainable, anti-bloat, anti-overengineering, and no-fork visual freedom.
 - Ordinary typed Rust builders compose UIs without a custom DSL, macro runtime, CSS engine, WebView, JavaScript runtime, database, or mandatory async runtime.
 - Applications own their state and accept or reject UI proposals explicitly, which keeps business logic testable without creating a window or GPU device.
 - A demand-driven semantic hierarchy (`Ui::export_hierarchy()` and `Ui::perform()`) lets automated tests and external tools inspect committed geometry, focus, collections, and redacted fields in pure Rust.
@@ -73,7 +74,7 @@ Desktop applications in Rust often force a trade-off between lightweight native 
 
 ## Architecture and Design Philosophy
 
-Lutara uses a 7-crate acyclic workspace behind one public facade (`lutara`), with `#![forbid(unsafe_code)]` enforced across all workspace crates:
+Lutara currently uses a 7-crate acyclic workspace behind one public facade (`lutara`), with `#![forbid(unsafe_code)]` enforced unconditionally across all Lutara-owned workspace crates (this describes the current modular structure rather than a permanent constraint; Phase 5 will evaluate crate boundaries on measured build, link, isolation, and runtime evidence without claiming third-party dependencies contain zero `unsafe` code):
 
 ```text
   Application State & Builders (lutara facade -> lutara-ui)
@@ -308,14 +309,15 @@ Lutara ships reusable building blocks for technical and creative desktop softwar
 | --- | --- | --- | --- |
 | **Linux x86_64 (offscreen / Xvfb)** | Qualified (`129+` logic/public tests, `CPU` headless & `visualization` suites) | Qualified in scope: Intel UHD 630 & Lavapipe offscreen Vulkan (`10/10` offscreen suites per adapter), Xvfb CPU & Lavapipe GPU windows, `custom_chrome`, X11 clipboard | **Qualified (headless / virtual Linux scope)** |
 | **Linux x86_64 (physical desktop)** | Same as above | Code wired for X11/Wayland/DRI3/IME/AT-SPI | **Environment blocked:** physical monitor DRI3, native Wayland, live IBus/Fcitx5 IME, and live Orca sessions await physical host validation |
-| **Windows x86_64 MSVC** | Source-compatible (`default`, `editor`, `cpu-headless`, `visualization` compile without Linux crates) | `desktop-gpu` / `desktop-cpu` compile-guarded to Linux; `ChromeCapabilities` reports `native_snap_layouts = false` | **Approval and hardware gated:** DX12, Windows clipboard/a11y, and MSVC host runs pending |
-| **macOS (Apple Silicon & Intel)** | Source-compatible (`default`, `editor`, `cpu-headless`, `visualization`) | `desktop-gpu` / `desktop-cpu` compile-guarded to Linux; `ChromeCapabilities` reports `platform_traffic_lights = false` | **License and hardware blocked:** upstream `dispatch 0.2.0` MIT notice gap plus Metal profile approval and macOS hardware pending |
+| **Windows x86_64 MSVC** | Portable CI (`6/6` latest `main` run) compiles `default`, `editor`, `cpu-headless`, and `visualization` without Linux crates; **does not qualify native DX12** | `desktop-gpu` / `desktop-cpu` compile-guarded to Linux; `ChromeCapabilities` reports `native_snap_layouts = false` | **Approval and hardware gated:** DX12, Windows clipboard/a11y, and MSVC host runs pending |
+| **macOS (Apple Silicon & Intel)** | Portable CI (`6/6` latest `main` run) compiles `default`, `editor`, `cpu-headless`, and `visualization`; **does not qualify native Metal** | `desktop-gpu` / `desktop-cpu` compile-guarded to Linux; `ChromeCapabilities` reports `platform_traffic_lights = false` | **License and hardware blocked:** upstream `dispatch 0.2.0` MIT notice gap plus Metal profile approval and macOS hardware pending |
 
 ---
 
 ## Known Limitations
 
-- **Physical desktop qualification:** Hardware Vulkan presentation on physical Linux X11 (DRI3) and Wayland monitors, dynamic monitor DPI transitions, live IBus/Fcitx5 IME popups, and live AT-SPI/Orca screen-reader sessions have not yet been executed on physical desktop hardware.
+- **Physical desktop & Wayland CSD qualification:** Hardware Vulkan presentation on physical Linux X11 (DRI3) and Wayland monitors, client-side decoration fallback for `WindowDecorations::Native` on Wayland compositors without server-side decorations (such as GNOME, since `winit` omits `sctk-adwaita`), dynamic monitor DPI transitions, live IBus/Fcitx5 IME popups, and live AT-SPI/Orca screen-reader sessions have not yet been executed on physical desktop hardware.
+- **Visual acceptance & release gates:** Owner visual acceptance for Phase 4C.2 and Phase 4E (`4E-A` through `Final 4E Refinement`) remains pending (Phase 4D.0 visual acceptance is strictly a development-preview baseline). In post-release automation (`15b`), `crates.io` OIDC trusted publishing passed live `dry-run` and `auth-check`, while actual `7/7` per-crate OIDC upload awaits the next authorized release (`0.1.0-dev.3+`) and residual privacy remediation remains open pending owner decision.
 - **Non-Linux desktop backends:** Windows DX12 and macOS Metal native windowing remain gated; macOS additionally remains blocked on upstream `dispatch 0.2.0` license notice closure.
 - **Wayland clipboard:** `native-clipboard` covers Linux X11 only; direct `smithay-clipboard 0.7.3` integration was rejected because it requires `unsafe` FFI incompatible with `#![forbid(unsafe_code)]`.
 - **Image and full SVG decoders:** `VectorIcon::from_svg_path` handles SVG path data in pure Rust, and `Image` accepts caller-decoded RGBA8 buffers. External `png`, `zune-jpeg`, `image-webp`, and full SVG document decoders remain approval-gated (MPL-2.0 `resvg` is rejected for Lutara core).
@@ -357,10 +359,10 @@ Guides and technical records:
 
 ## Public Roadmap
 
-1. **Completed on scoped Linux profiles:** Phases 0 through 3J (research, foundation, core controls, Taffy layout, virtualization, overlays, text/BiDi, Linux services), Phases 4A through 4C.2 (ordered compositor, optical glass, local accents, materials, motion), Phases 4E-A through 4E-D + Final Refinement (`DataGrid`, `HexView`, 2D `Canvas`/charts, docking/multi-window, `lutara-editor`, `viewport-3d`), and Phase 4D.0 (unrestricted customization and custom window chrome).
-2. **Completed public development preview (Phases 7A.1 through 7A.3):** Public `kaivyy/lutara` repository with security hardening, all 7 workspace crates live on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) and [docs.rs](https://docs.rs/lutara/0.1.0-dev.2) at `0.1.0-dev.2`, fresh external registry consumer checks passing across 4 profiles, and GitHub prerelease `v0.1.0-dev.2`.
-3. **Next separately gated milestone (Phase 7A.4):** Independent static documentation and showcase website planned at `https://lutara.kaivylabs.com` in separate repository `kaivyy/lutara-web` (not yet deployed; see [docs/website-plan.md](docs/website-plan.md)).
-4. **Following engineering milestones:** Phase 4D (incremental Gallery and Interactive Lab), Phase 5 (performance, memory, build-time, and energy optimization), Phase 7B (continuous releases, CLI, docs, and ecosystem), Future Web (WASM/WebGPU playground), Phase 6 (independent `kiviTuner` consumer adoption), and Future (mobile, foreign language bindings, and optional integrations).
+1. **Completed internal scope & scoped Linux technical/efficiency qualifications:** Phases 0 through 3J (research, foundation, core controls, Taffy layout, virtualization, overlays, text/BiDi, Linux services) established the foundation; on scoped Linux profiles, Phases 4A–4B.1 (compositor & modular migration), Phases 4C–4C.2, Phases 4E-A through 4E-D + Final Refinement (`DataGrid`, `HexView`, 2D `Canvas`/charts, docking/multi-window, `lutara-editor`, `viewport-3d`), and Phase 4D.0 (unrestricted customization & custom chrome) passed technical/efficiency checks. Visual direction was accepted strictly as a development-preview baseline for Phase 4D.0, while Phase 4C.2/4E visual reviews and physical platform/decoder/license gates remain open.
+2. **Completed public development preview (Phases 7A.1–7A.3) & Post-Release `15b`:** Public `kaivyy/lutara` repository with security hardening, all 7 workspace crates live on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) and [docs.rs](https://docs.rs/lutara/0.1.0-dev.2) at `0.1.0-dev.2`, fresh external registry consumer checks passing across 4 profiles, and GitHub prerelease `v0.1.0-dev.2`. Post-release `15b` integrated `crates.io` OIDC trusted publishing via PR `#1` (`6/6` portable CI passing, OIDC `dry-run` & `auth-check` + token revocation passing; actual `7/7` upload awaits `0.1.0-dev.3+`), refreshed read-only Rune reference continuity (`b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`), and left residual privacy remediation pending owner decision.
+3. **In progress separately (Phase 7A.4):** Independent static documentation and showcase website planned at `https://lutara.kaivylabs.com` in separate repository `kaivyy/lutara-web` (initial hosting provider: Vercel; not yet deployed; public repo/deployment/DNS owner-gated; see [docs/website-plan.md](docs/website-plan.md)).
+4. **Following engineering milestones:** Phase 4D (incremental Gallery and Interactive Lab), Phase 5 (performance, memory, build-time, energy optimization, and evidence-based crate boundary evaluation), Phase 7B (continuous releases `0.1.0-dev.3+`, CLI, docs, closed physical platform/license gates, and ecosystem validation), Future Web (genuine WASM/WebGPU playground), Phase 6 (independent `kiviTuner` consumer adoption), and Future (mobile, foreign language bindings, and optional integrations).
 
 See [ROADMAP.md](ROADMAP.md) for full phase gates and acceptance criteria.
 

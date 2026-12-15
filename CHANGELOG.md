@@ -3,15 +3,28 @@
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
 The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` is the first public development preview published on GitHub and crates.io).
 
+## [Unreleased]
+
+*(Framework version remains published at `0.1.0-dev.2`; changes below cover trusted-publishing workflow wiring and post-release canonical documentation synchronization.)*
+
+### Added
+
+- Wired official `crates.io` OIDC trusted publishing into `.github/workflows/release-crates.yml` via PR `#1` (`57ab8b5f`), verified live via `mode=dry-run` (`run 49458150823`) and `mode=auth-check` + temporary token revocation (`run 49458407105`); actual `7/7` per-crate OIDC upload qualification awaits the next authorized release (`0.1.0-dev.3+`).
+- Recorded post-release `15b` qualification continuity, Rune incremental research continuity (`b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`, `17` areas and `P5-E1..P5-E3`), and concurrent independent website progress (`7A.4` in `kaivyy/lutara-web`, initial hosting provider Vercel).
+
+### Changed
+
+- Synchronized canonical project documentation (`AGENTS.md`, `ROADMAP.md`, `CHECKLIST.md`, `PROJECT_CONTEXT.md`, `CHANGELOG.md`, `README.md`, `docs/platforms-and-features.md`, `docs/foundation-summary.md`, `docs/website-plan.md`) with the permanent 16-principle product contract, unrestricted customization policy, six-dimension qualification honesty, non-permanent Phase 5 crate evaluation policy, and updated Vercel website plan.
+
 ## [0.1.0-dev.2] - 2026-12-14 (Public Development Preview)
 
 ### Added
 
 - **Phase 7A.2 + 7A.3 Secure Public Developer Preview Release (`v0.1.0-dev.2`):**
-  - Remediated personal email metadata from the initial commit (`898b5038` -> `1a6a0345`, stale web `gpgsig` stripped cleanly) across all `12` historical commits with `12/12` bit-identical source trees and remapped `v0.1.0-dev.1` (`7ffdf543` -> `da960c21`), backed by an external private rollback bundle and verified by pinned `gitleaks v8.30.1` (`0` leaks across all 7 `.crate` packages; `1` verified SHA-256 false positive on `lock_api` in `research/provenance/license-provenance.tsv:64`) plus redacted Python scanning (`0` secrets, `0` machine-path or metadata leaks).
+  - Completed controlled repository author metadata remediation across all `12` historical commits with `12/12` bit-identical source trees and cleanly remapped `v0.1.0-dev.1`, verified by pinned `gitleaks v8.30.1` (`0` leaks across all 7 `.crate` packages; `1` verified SHA-256 false positive on `lock_api` in `research/provenance/license-provenance.tsv:64`) plus redacted Python scanning (`0` secrets, `0` machine-path or metadata leaks).
   - Fast-forwarded `main` and `dev` to `ab3ddd0d26c71bf94c7fed74995c6b344ab44f95`, opened `kaivyy/lutara` to public visibility with free repository security hardening (secret scanning, push protection, Dependabot vulnerability alerts, Private Vulnerability Reporting, `main` branch protection), and verified unauthenticated public access plus `12/12` showcase WebP image URLs (`HTTP 200`).
   - Published all `7` workspace crates at `0.1.0-dev.2` to `crates.io` (`lutara-core`, `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-editor`, `lutara-platform`, `lutara`; `442,723 B` / `432.3 KiB` total compressed payload, owner `kaivyy`, `yanked: false`), verified `4/4` fresh public registry consumer profiles outside the workspace with exact `Cargo.lock` checksum matches (`2`/`110`/`146`/`150` unlocked external crates), created annotated tag `v0.1.0-dev.2` (`814ab385`) and GitHub prerelease, and verified `7/7` crates built live on `docs.rs`.
-  - Documented the approved independent website architecture for Phase 7A.4 (`kaivyy/lutara-web` at `https://lutara.kaivylabs.com`, Astro + TypeScript + Tailwind + Starlight + MDX + Lucide + Pagefind + pnpm + WebP/AVIF + optional GSAP, zero Node.js tooling in Lutara) in [docs/website-plan.md](docs/website-plan.md).
+  - Documented the approved independent website architecture for Phase 7A.4 (`kaivyy/lutara-web` at `https://lutara.kaivylabs.com`, Astro + TypeScript + Tailwind + Starlight + MDX + Lucide + Pagefind + pnpm + WebP/AVIF + optional GSAP, initial hosting provider Vercel, zero Node.js tooling in Lutara) in [docs/website-plan.md](docs/website-plan.md).
 
 - **Phase 7A.1 Secure Public Developer Preview Preparation:**
   - Prepared consistent workspace publication metadata across all `7` acyclic crates (`version = "0.1.0-dev.2"`, minimum tested toolchain `rust-version = "1.100.1"`, `homepage = "https://github.com/kaivyy/lutara"` until the independent `kaivyy/lutara-web` site launches at `https://lutara.kaivylabs.com`, per-crate `documentation`, `keywords`, `categories`, `README.md`, identical `LICENSE-MIT` and `LICENSE-APACHE` files, and clean `.crate` exclusions totaling `~432 KiB` compressed across all `7` crates with `lutara` at `~64 KiB`).
@@ -20,10 +33,6 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
   - Added least-privilege pinned-SHA GitHub Actions CI workflows (`.github/workflows/ci.yml`, manual `gpu-qualification.yml`, manual-approval `release-crates.yml`) and `tools/check-ci-isolation.py` enforcing `327` locked external pins, `11/11` feature graphs, and `#![forbid(unsafe_code)]`.
   - Verified `4` standalone external consumer applications outside the Lutara workspace (`minimal_logic` `2` external crates, `desktop_cpu` `103`, `desktop_gpu` `140`, `advanced_optional` `144`).
 
-### Fixed
-
-- Fixed broken rustdoc intra-doc link in `crates/lutara-core/src/chrome.rs` and annotated `clippy::approx_constant` in `crates/lutara-core/src/accent.rs` without changing float behavior so `cargo doc` (`-D warnings`) and scoped `cargo clippy` pass cleanly.
-
 - **Phase 4D.0 Unrestricted Customization (preparatory submilestone before Phase 4D; Linux technical, efficiency & no-fork extensibility qualified; visual direction accepted as development-preview baseline; physical desktop, non-Linux chrome & decoder gates open):**
   - Added headless & custom-painted `Custom` / `CustomPaint` widget (`Role::Custom`, focus, keyboard/pointer dispatch, semantic `value`/`checked`/`selected`, `sensitive` redaction, per-widget `CursorIcon`) alongside `Stack` (Z-layered composition) and `CustomLayout` (`LayoutSolver` dropped immediately after layout with zero retained closures).
   - Added pure-Rust zero-dependency `VectorIcon` (`VectorOp`, `FillRule`, `LineCap`, `VectorPaint`, deterministic 64-bit `content_hash`, SVG path-data parser `VectorIcon::from_svg_path` capped at `256` ops), `IconStyle`, `IconSource::{Builtin, Vector, Image}`, `trait IconProvider`, `IconRegistry`, and bounded SDF/winding rasterization (`64` entries / `128 KiB` cap).
@@ -31,17 +40,11 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
   - Added capability-based window chrome & cursor contracts: `CursorIcon` (14 variants), `ResizeEdge` (8 directions), `ControlsSide::{Left, Right}`, `WindowAction` (8 actions), `WindowChrome`, `WindowDecorations::{Native, Borderless, Custom(WindowChrome)}`, `ChromeCapabilities::for_target_os()`, `Ui::{cursor, request_window_action, take_window_action}`, `platform_chrome_capabilities()`, `run_window_with_chrome`, `run_cpu_window_with_chrome`, runnable [examples/custom_chrome.rs](examples/custom_chrome.rs), and public API-only no-fork integration suite [tests/unrestricted_customization.rs](tests/unrestricted_customization.rs).
   - Qualified `10` independent `1280x800` visual identities across CPU headless, Intel UHD 630 Vulkan, and Lavapipe Vulkan (`10/10 <= 3` RGB Intel vs Lavapipe; `8/8` non-refractive CPU vs Intel `<= 3`; `0 B` repeat GPU uploads; `1` frame / `0` idle redraws on live Xvfb `custom_chrome`; `0` new external crates; `Cargo.lock` untouched; `0` warnings).
 
-### Fixed
-
-- Fixed pre-existing CPU rounded-corner `interior_skip` guard in `crates/lutara-render-cpu/src/lib.rs` (`(dx <= 0.0 || dy <= 0.0)`), closing corner parity divergence on `Material::gold().border(2.0)` from `164` down to `2` RGB levels with zero performance regression.
-
 ### Refined
 
 - Narrower optical edges and control highlights, quieter material presets, revised control spring and stock interaction contrast. Existing customization remains available.
 - Wire coverage uses indexed positions and analytic edge distances. Physical viewport admission accounts for every slot. Multi-window refresh reconciles the current application snapshot.
 - Corrected fixture values, inspector metadata checks, external surface revisions and uniform reuse. The initial range timing used unequal outputs and is superseded by the [matched experiment](docs/foundation-summary.md#final-phase-4e-refinement).
-
-### Added
 
 - **Phase 4E-B+C Closure, Visual Craft Enhancement & Phase 4E-D Professional Editor Toolkit (Linux technical & efficiency qualified; user visual acceptance pending):**
   - Added the 7th optional acyclic workspace crate `crates/lutara-editor` behind `editor` (`0` additional external crates; `editor` profile remains at `2` external packages; `0.93 s` warm incremental check isolation) containing `TimelineState` + cubic Bézier `eval_curve`, `NodeGraphState` (typed ports, cycle checks, groups, marquee, minimap), `PropertyInspector`, `SceneHierarchy`, `CommandRegistry` + `HistoryTransaction`, `GizmoState` + `Input::Pen`, `ThumbnailCache`, and `LinkedSession`, demonstrated in [examples/editor_toolkit.rs](examples/editor_toolkit.rs) (`0.65 MiB` stripped).
@@ -50,7 +53,7 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
   - Closed Phase 4E-C workspace, multi-window GPU, interop, and 3D viewport: added 5-zone `DockZone`, `FloatingPanel`, `WorkspaceLayout` active panel focus and cross-window panel transfer, shared-device Linux Vulkan multi-window `run_gpu_windows` ([examples/gpu_windows.rs](examples/gpu_windows.rs), verified live under Xvfb/Lavapipe), multi-viewport 3D (`<= 4` within `40 MiB` logical budget) with `LineList` wireframe overlay, `selected_triangle` highlight, projected 2D axis gizmo, and 64-tri chunked AABB picking (`130,050` tris, historical debug observation `170` to `221 us`), plus `ExternalSurface` zero-copy Vulkan texture interop, CPU RGBA fallback, and `SurfaceCapabilities`/`ColorSpace` contracts. Completed read-only decoder provenance audit keeping `png`, `zune-jpeg`, and `image-webp` approval-gated and rejecting MPL-2.0 `resvg` for core.
   - Qualified `18` native `1280x800` captures across CPU, Intel UHD 630, and Lavapipe (`17/18 <= 3` RGB Intel vs Lavapipe; `14/14` 2D CPU vs Intel `<= 3`; `0` new external crates; `327` external `Cargo.lock` pins preserved; `115` logic / `8` editor / `13` core+3D / `167` CPU+viz / `11` std GPU + `9/9` offscreen + `3/3` `lutara-render-gpu` per adapter / `3/3` accessibility / live Xvfb clipboard, `60 s` CPU idle & `20 s` shared-GPU multi-window).
 
-- **Phase 4E-B + 4E-C (initial partial baseline, checkpoint `73c514e`).** Added optional `visualization` paths, scientific plots, gesture and selection primitives, timelines, node connections and revision-checked image fitting. Added application-owned split and tab snapshots, inspector controls, Linux CPU multi-window support and an opt-in `viewport-3d` Vulkan surface with depth and picking. No new external packages. See [examples](docs/getting-started.md#drawing-and-professional-workspaces).
+- **Phase 4E-B + 4E-C (initial partial baseline, checkpoint `53c3fd2d`).** Added optional `visualization` paths, scientific plots, gesture and selection primitives, timelines, node connections and revision-checked image fitting. Added application-owned split and tab snapshots, inspector controls, Linux CPU multi-window support and an opt-in `viewport-3d` Vulkan surface with depth and picking. No new external packages. See [examples](docs/getting-started.md#drawing-and-professional-workspaces).
 
 - **Phase 4E-A advanced data grid, hex editor, and universal surface customization:**
   - Added reusable `SurfaceStyle` (`29 B`) and extended `.surface()`, `.accent()`, and `.spring()` with cold `Option<Box<Accents>>` (zero heap cost when unused) across `Button` (`Tab`, `NavigationItem`, `Collapsible`, `Link`, `DismissButton`), `TextInput` (`TextArea`, `NumericInput`, `PasswordInput`), `Card`, `DataGrid`, and `HexView`, plus `TextEngine::append_ui_sync(&mut self, scene: &mut Scene, ui: &mut Ui)` to automatically reconcile `Scene` accent budgets without manual `ui.set_accent_budget(...)` calls.
@@ -88,6 +91,8 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ### Fixed
 
+- Fixed broken rustdoc intra-doc link in `crates/lutara-core/src/chrome.rs` and annotated `clippy::approx_constant` in `crates/lutara-core/src/accent.rs` without changing float behavior so `cargo doc` (`-D warnings`) and scoped `cargo clippy` pass cleanly.
+- Fixed pre-existing CPU rounded-corner `interior_skip` guard in `crates/lutara-render-cpu/src/lib.rs` (`(dx <= 0.0 || dy <= 0.0)`), closing corner parity divergence on `Material::gold().border(2.0)` from `164` down to `2` RGB levels with zero performance regression.
 - Fixed overly broad `.gitignore` pattern (`core.*` -> `core.[0-9]*`) so Rust `core.rs` files stay tracked cleanly.
 - Fixed Phase 4C electric comb-halo artifact using slope-corrected perpendicular distance, 3-pass halo smoothing, and tightened Lorentzian falloff, and removed 45-degree interior SDF miter creases in `Glow`/`Light::rim` via C1 `soft_interior_d`.
 - Stabilized `FlutedGlass` rib seams across Intel UHD 630 and Lavapipe (`<= 3` RGB max delta) and centered `Width::Content` button clipping on unmeasured fallback views.
@@ -110,15 +115,6 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 ## [0.1.0-dev.1] - 2026-12-13 (GitHub Foundation Checkpoint)
 
 ### Added
-
-- **Phase 4E-B+C Closure, Visual Craft Enhancement & Phase 4E-D Professional Editor Toolkit (Linux technical & efficiency qualified; user visual acceptance pending):**
-  - Added the 7th optional acyclic workspace crate `crates/lutara-editor` behind `editor` (`0` additional external crates; `editor` profile remains at `2` external packages; `0.93 s` warm incremental check isolation) containing `TimelineState` + cubic Bézier `eval_curve`, `NodeGraphState` (typed ports, cycle checks, groups, marquee, minimap), `PropertyInspector`, `SceneHierarchy`, `CommandRegistry` + `HistoryTransaction`, `GizmoState` + `Input::Pen`, `ThumbnailCache`, and `LinkedSession`, demonstrated in [examples/editor_toolkit.rs](examples/editor_toolkit.rs) (`0.65 MiB` stripped).
-  - Upgraded the design system and universal material craft: added `lutara::prelude`, 4 theme presets with selected contrast checks (`Theme::studio()`, `studio_light()`, `obsidian()`, `slate()`) + `comfortable()`, 26 geometric `IconKind` symbols, auto-width `Badge::new`, `Button::{align, icon, material}` with subtle top sheen, 1px splitter hairlines with grip pill, recessed `TextInput` (`prefix`/`suffix`/`error`/`read_only`), named `Spring` presets, and bounded `CustomMaterial` WGSL fragment shaders (`ShaderSpec`, `ShaderUniforms`, dynamic 512 B offsets, validation error scope, CPU fallback).
-  - Closed Phase 4E-B visualization and semantic inspection: added `RangeSummaryProvider` (original timing superseded by the equal-output check in the foundation summary), `Chart::{region, annotate_x, threshold_y, tooltip, bars_rounded, histogram_bins}`, 8-point `Handles` + rotate/pivot, `Ui::attach_drawing` + `Action::{SelectSubject, ActivateSubject}` + `AccessKitBridge` `AkRole::GraphicsObject` routing, and fractional HiDPI `1.25x`/`1.5x` tests.
-  - Closed Phase 4E-C workspace, multi-window GPU, interop, and 3D viewport: added 5-zone `DockZone`, `FloatingPanel`, `WorkspaceLayout` active panel focus and cross-window panel transfer, shared-device Linux Vulkan multi-window `run_gpu_windows` ([examples/gpu_windows.rs](examples/gpu_windows.rs), verified live under Xvfb/Lavapipe), multi-viewport 3D (`<= 4` within `40 MiB` logical budget) with `LineList` wireframe overlay, `selected_triangle` highlight, projected 2D axis gizmo, and 64-tri chunked AABB picking (`130,050` tris, historical debug observation `170` to `221 us`), plus `ExternalSurface` zero-copy Vulkan texture interop, CPU RGBA fallback, and `SurfaceCapabilities`/`ColorSpace` contracts. Completed read-only decoder provenance audit keeping `png`, `zune-jpeg`, and `image-webp` approval-gated and rejecting MPL-2.0 `resvg` for core.
-  - Qualified `18` native `1280x800` captures across CPU, Intel UHD 630, and Lavapipe (`17/18 <= 3` RGB Intel vs Lavapipe; `14/14` 2D CPU vs Intel `<= 3`; `0` new external crates; `327` external `Cargo.lock` pins preserved; `115` logic / `8` editor / `13` core+3D / `167` CPU+viz / `11` std GPU + `9/9` offscreen + `3/3` `lutara-render-gpu` per adapter / `3/3` accessibility / live Xvfb clipboard, `60 s` CPU idle & `20 s` shared-GPU multi-window).
-
-- **Phase 4E-B + 4E-C (initial partial baseline, checkpoint `73c514e`).** Added optional `visualization` paths, scientific plots, gesture and selection primitives, timelines, node connections and revision-checked image fitting. Added application-owned split and tab snapshots, inspector controls, Linux CPU multi-window support and an opt-in `viewport-3d` Vulkan surface with depth and picking. No new external packages. See [examples](docs/getting-started.md#drawing-and-professional-workspaces).
 
 - **Single-crate `#![forbid(unsafe_code)]` core:**
   - Typed Rust builders (`Column`, `Row`, `Button`, `Label`, `Checkbox`, `RadioGroup`, `Switch`, `Slider`, `Card`, `Badge`, `Separator`, `Avatar`, `Icon`, `Image`, `ProgressBar`, `Skeleton`, `LoadingIndicator`, `TextInput`, `TextArea`, `NumericInput`, `PasswordInput`, `List`, `Table`, `ScrollArea`, `SplitPane`, `Overlay`, `Sidebar`, `Toolbar`, `MenuBar`, `Breadcrumb`, `StatusBar`, `Collapsible`, `Accordion`, `Toast`, `Spinner`).

@@ -12,20 +12,29 @@
 ## Mission
 
 Build an independently implemented, reusable, general-purpose native Rust GUI
-framework and rendering engine. Example windows, galleries, dashboards, and
-visualizations serve demonstration, testing, validation, and benchmarking.
-End-user applications, browser engines, game engines, graphics API
-replacements, and ECU-specific frameworks are outside Lutara's scope.
+framework and rendering engine for everyday desktop applications as well as
+IDEs, engineering and scientific tools, and creative editors (timelines, node
+graphs, 3D viewports, and audio/media workstations). Example windows, galleries,
+dashboards, and visualizations serve demonstration, testing, validation, and
+benchmarking. End-user applications, browser engines, game engines, graphics
+API replacements, and application-specific domain engines (DSP, media
+encoding, physics, ECU logic) remain outside Lutara's core scope.
 
-Beautiful by default. Simple by design. Native by nature.
+**LUTARA — Native performance. Limitless design.**
+*(Foundation motto: Beautiful by default. Simple by design. Native by nature.)*
 
-Customization must stay approachable. Keep the ordinary path lightweight,
-the advanced path explicit and the cost of each choice measurable.
+Customization must stay approachable and unrestricted without forking. Keep
+the ordinary path lightweight, the advanced path explicit, and the cost of
+each choice measurable.
 
 ## Permanent product principles
 
-Apply these acceptance criteria in each phase where the milestone can supply
-evidence. Record which claims still need qualification.
+Apply the permanent product contract (`Super fast`, `Super lightweight`,
+`Super luxurious`, `Super responsive`, `Super dynamic`, `Super complete`,
+`Super customizable`, `Native-first`, `Cross-platform-oriented`,
+`Backend-agnostic`, `Beginner-friendly`, `Agent-friendly`,
+`Energy-efficient`, `Maintainable`, `Anti-bloat`, and `Anti-overengineering`)
+and record which claims still need qualification:
 
 1. **Easy to use, including for beginners.** Verify the ordinary path with a
    small runnable example and clear, predictable defaults.
@@ -46,6 +55,47 @@ evidence. Record which claims still need qualification.
 6. **Exceptionally resource and energy efficient.** Track applicable CPU,
    GPU, RAM, VRAM, storage, compilation and energy costs with reproducible
    evidence. Measure physical energy separately from headless correctness.
+7. **Unrestricted customization and no-fork visual freedom.** Excellent
+   defaults must never impose a mandatory visual identity. Developers must be
+   able to customize or replace components, icons, fonts, geometry, layouts,
+   materials, shaders, animations, scrollbars, cursors, and window chrome
+   within documented platform capabilities without forking Lutara.
+
+## Six independent qualification dimensions
+
+Separate every status report across six independent gates and never mark an
+implemented capability as fully qualified across all dimensions:
+
+1. **Implementation:** Source APIs, features, and examples exist and compile.
+2. **Technical qualification:** Deterministic unit/integration tests, offscreen
+   parity, idle checks, and feature isolation pass on scoped profiles.
+3. **Owner visual acceptance:** Explicit visual review of rendered outputs (accepting
+   Phase 4D.0 strictly as a development-preview visual baseline, while keeping
+   Phase 4C.2 and Phase 4E visual reviews open).
+4. **Physical platform qualification:** Real Linux X11 DRI3/Wayland (including CSD
+   and Orca/IME), native Windows DX12, and native macOS Metal hardware verification
+   (portable Windows/macOS compile CI does **not** qualify native DX12 or Metal).
+5. **Performance and energy validation:** Representative physical hardware timings,
+   VRAM residency, memory pressure, and physical energy/watt measurements.
+6. **License approval and production readiness:** Unresolved third-party notice
+   gates (such as macOS `dispatch 0.2.0`), security/privacy closure, and stability
+   requirements above the current `0.1.0-dev.2` development preview.
+
+## Independent project boundaries
+
+- **Lutara:** General-purpose native Rust UI framework (`kaivyy/lutara`).
+- **Official Website:** Independent static Astro/Starlight documentation site
+  (`kaivyy/lutara-web`, planned URL `https://lutara.kaivylabs.com`, selected initial
+  hosting provider **Vercel**, zero Node.js/website tooling in the Rust workspace).
+- **Native Gallery (Phase 4D):** Optional public-API consumer kept in
+  `examples/`, never part of mandatory framework runtime.
+- **`kiviTuner`:** Independent downstream consumer application; hardware and ECU
+  logic stay outside Lutara. Neither Gallery nor `kiviTuner` blocks
+  development-preview framework distribution.
+- **Future Web:** Genuine WASM/WebGPU Lutara rendering when built, never HTML/CSS
+  imitations of native widgets.
+- **Domain engines:** DSP, media encoding, physics, ECU logic, and other
+  application engines stay outside Lutara core.
 
 ## Primary goals
 
@@ -94,8 +144,10 @@ lifetimes explicit. Apply SOLID pragmatically with KISS, YAGNI, and DRY. Share
 proven behavior without hiding it behind speculative abstractions. Keep Rust
 code testable, with predictable names and documented public behavior.
 
-Maintain the verified 7-crate workspace with strict acyclic boundaries: keep
-shared core types, custom shader/interop contracts, and the backend-neutral 2D
+The current 7-crate workspace (`lutara`, `lutara-core`, `lutara-ui`,
+`lutara-editor`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-platform`)
+describes the **current** acyclic architecture, not a permanent constraint:
+keep shared core types, custom shader/interop contracts, and the backend-neutral 2D
 scene in `crates/lutara-core/`, components, layout, input, semantics, plots,
 docking, and optional text in `crates/lutara-ui/`, optional professional editor
 toolkit models (timeline, node graph, inspector, hierarchy, commands, gizmos,
@@ -103,8 +155,14 @@ thumbnails, linked sessions) in `crates/lutara-editor/` (zero extra external
 dependencies), CPU rasterization in `crates/lutara-render-cpu/`, Linux
 Vulkan/WGSL rendering in `crates/lutara-render-gpu/`, optional Linux
 window/clipboard/accessibility services in `crates/lutara-platform/`, and the
-public facade (`lutara` + `lutara::prelude`) in `src/lib.rs`. Keep third-party
-backend types (`taffy`, `cosmic-text`, `tiny-skia`, `winit`, `wgpu`, `softbuffer`,
+public facade (`lutara` + `lutara::prelude`) in `src/lib.rs`. Phase 5 must
+evaluate whether existing crate boundaries remain optimal using measured
+evidence across cold and incremental compilation time, linking and
+monomorphization cost, dependency and feature isolation, runtime performance, RAM
+and binary size, public API ergonomics, maintainability, and platform
+responsibilities — without imposing a predetermined target crate count,
+imitating Rune's crate count without evidence, or restructuring crates without a
+reviewed proposal. Keep third-party backend types (`taffy`, `cosmic-text`, `tiny-skia`, `winit`, `wgpu`, `softbuffer`,
 `arboard`, `accesskit`) inside their owning crates and out of ordinary public UI
 APIs. Share resolved geometry and identity for drawing, dispatch, and
 semantic inspection. Keep editor, choice and Slider behavior renderer-free.
@@ -216,7 +274,7 @@ cost and developer experience as separate gates. User visual acceptance
 remains pending.
 
 The user explicitly postponed Phase 4D (Gallery & Interactive Lab) until after
-Phase 4E (`4C.2 -> 4E-A -> 4E-B + 4E-C -> 4E-D -> refinement -> 4D -> 5 -> 6 -> 7 -> Future`) without
+Phase 4E (`4C.2 -> 4E-A -> 4E-B + 4E-C -> 4E-D -> refinement -> 4D.0 -> 7A.1–7A.3 (+ 15b) -> 7A.4 -> 4D -> 5 -> 7B -> Future Web -> 6 -> Future`) without
 removing Phase 4D. **Phase 4E-A** qualified universal `SurfaceStyle` and
 multi-surface accents across `Button`, `NavigationItem`, `TextInput`, `Card`,
 `DataGrid`, and `HexView` with automatic `TextEngine::append_ui_sync` budget
@@ -230,36 +288,58 @@ editing, and bounded clipboard), demand-driven `GridSemantic`/`HexSemantic` and
 and `8` native-resolution `1280x800` captures (`0` new external crates, `327`
 `Cargo.lock` pins preserved, `0` warnings across `11` feature profiles and `12`
 crate checks, `101` logic / `16` examples / `131` CPU / `121 + 7` Intel UHD 630
-& Lavapipe / `8` platform tests / `60.06 s` `0/0/0` quiet runs). User visual
-acceptance for 4C.2 and 4E-A remains pending. The 4E-B/C work and 4E-D editor checkpoint precede final 4E refinement.
-Keep measured and synthetic data visibly distinct. Require equivalent samples,
+& Lavapipe / `8` platform tests / `60.06 s` `0/0/0` quiet runs). **Phase 4E-B**
+closed `RangeSummaryProvider`, enriched `Chart` annotations, 8-point transform
+`Handles`, `Ui::attach_drawing` + `GraphicsObject` semantics, and `1.25x`/`1.5x`
+HiDPI checks; **Phase 4E-C** closed 5-zone `DockZone` / `FloatingPanel`, shared-device
+Vulkan `run_gpu_windows`, bounded `viewport-3d` (`<= 4` slots / `40 MiB` cap) +
+64-tri AABB picking, `ExternalSurface`, and rejected MPL-2.0 `resvg` while keeping
+`png`/`zune-jpeg`/`image-webp` gated; **Phase 4E-D** (`9e7798f3`) added optional
+`crates/lutara-editor`, design-system studio presets, and bounded `CustomMaterial`
+WGSL with CPU fallback across `18` `1280x800` captures; and **Final Phase 4E
+Refinement** (`61877a02`) reconciled visual polish, equal-output summary/picking
+measurements, and `18` scene regressions across Linux profiles. User visual
+acceptance for `4C.2` and `4E-A` through `Final 4E Refinement`, along with
+physical desktop/decoder/licensing gates, remains open. Keep measured and synthetic data visibly distinct. Require equivalent samples,
 indices and timing boundaries for comparisons. Include every viewport slot,
 physical dimensions, rounded buffers and the peak packing vector in the 40 MiB
 limit. Preserve [visual and hardware gates](CHECKLIST.md) independently.
 Keep paths bounded, refresh application-paced and docking state app-owned.
 Use one supervised locked offline Cargo job. Keep local refinement evidence in
 `research/reports/phase-4e-refinement-evidence/`. **Phase 4D.0** (preparatory
-submilestone before Phase 4D, anchored on local Final 4E Refinement checkpoint
-`1c971cdb`) established unrestricted public-API customization (`Custom`,
-`CustomPaint`, `Stack`, `CustomLayout`, pure-Rust zero-dep `VectorIcon` /
-`from_svg_path` / `IconProvider`, multi-font `TextStyle` / `TextEngine::load_font`,
-per-state `ButtonStyle`, `ScrollbarStyle`, `CursorIcon`, capability-based
-`WindowDecorations` / `WindowChrome` / `WindowAction` / `ChromeCapabilities`,
-independent `LiquidGlass` `specular`/`edge_absorption`/`rim_width`) with `0` new
-external crates, `#![forbid(unsafe_code)]`, bounded `64`-entry / `128 KiB` vector
-icon raster cache, zero retained layout closures, and `10` independent `1280x800`
-visual identities (`research/reports/phase-4d0-unrestricted-customization.md` and
+submilestone before Phase 4D, anchored on Final 4E Refinement checkpoint
+`61877a02` and recorded at `4b261750`) established unrestricted public-API
+customization (`Custom`, `CustomPaint`, `Stack`, `CustomLayout`, pure-Rust zero-dep
+`VectorIcon` / `from_svg_path` / `IconProvider`, multi-font `TextStyle` /
+`TextEngine::load_font`, per-state `ButtonStyle`, `ScrollbarStyle`,
+`CursorIcon`, capability-based `WindowDecorations` / `WindowChrome` /
+`WindowAction` / `ChromeCapabilities`, independent `LiquidGlass`
+`specular`/`edge_absorption`/`rim_width`) with `0` new external crates,
+`#![forbid(unsafe_code)]`, bounded `64`-entry / `128 KiB` vector icon raster
+cache, zero retained layout closures, and `10` independent `1280x800` visual
+identities (`research/reports/phase-4d0-unrestricted-customization.md` and
 `research/reports/phase-4d0-evidence/`). Preserve capability-honest OS reporting
-(`ChromeCapabilities`) and keep non-Linux native chrome and GPU, physical
-desktop verification, and external image/SVG decoders separately gated. **Phase
-7A.1** prepares the `0.1.0-dev.2` public developer preview baseline (anchored on
-Phase 4D.0 checkpoint `bde475fe`, `327` external `Cargo.lock` pins
-byte-identical, `431.5 KiB` compressed workspace `.crate` archives, pinned-SHA
-least-privilege CI, `tools/check-ci-isolation.py`, external consumer
-verification, and static website plan `docs/website-plan.md`). Public visibility
-(Phase 7A.2), crates.io publication (Phase 7A.3), website deployment (Phase
-7A.4), and Phase 4D Gallery & Interactive Lab each require separate explicit
-owner approval.
+(`ChromeCapabilities`) and keep Phase 4D.0 visual acceptance scoped strictly as
+a development-preview baseline while non-Linux native chrome and GPU, physical
+desktop verification, and external image/SVG decoders remain separately gated.
+**Phases 7A.1 (`fe22c3b3`), 7A.2, and 7A.3 (`ab3ddd0d`, tag `v0.1.0-dev.2`)**
+completed the public `0.1.0-dev.2` developer preview release (`kaivyy/lutara`
+public repository with free security hardening, `7/7` crates live on `crates.io`
+and `docs.rs`, `4/4` public registry consumers). **Post-release `15b`**
+completed PR `#1` (`57ab8b5f` OIDC trusted publishing workflow), `6/6` portable
+CI PASS (`run 49457672567`; portable Windows/macOS compilation does **not**
+qualify native DX12/Metal), live OIDC `mode=dry-run` PASS (`run 49458150823`),
+live OIDC `mode=auth-check` + temporary token revocation PASS (`run 49458407105`),
+read-only Rune incremental reference refresh to `b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`
+(`e1d68b5b -> b32a1b13`, preserving 17 research areas and Phase 5 experiments
+`P5-E1..P5-E3` without blind adoption; internal reports stay private outside
+Git), and post-release privacy/storage audits; actual `7/7` per-crate OIDC upload
+awaits the next authorized release (`0.1.0-dev.3+`) and residual privacy
+remediation remains open pending owner decision. **Phase 7A.4** (independent
+static website `kaivyy/lutara-web`, planned domain `https://lutara.kaivylabs.com`,
+initial host Vercel) is running concurrently outside the Lutara workspace;
+public repo/deployment/DNS, Phase 4D Gallery & Lab, and Phase 5 each require
+separate explicit owner approval.
 
 ## Anti-bloat rules
 
@@ -279,8 +359,10 @@ owner approval.
   vertical slices with minimal public APIs. Add crates and layers only for
   concrete requirements that existing modules cannot meet simply.
 - Avoid unnecessary traits, generics, macros, dynamic dispatch, indirection, and
-  speculative extensibility. Keep unsafe Rust minimal, isolated, documented,
-  and justified with explicit safety invariants.
+  speculative extensibility. Enforce `#![forbid(unsafe_code)]` unconditionally
+  across all Lutara-owned workspace crates. Do not claim that third-party
+  dependencies contain zero `unsafe` code; external crates remain governed by
+  explicit owner approval, source review, and license provenance gates.
 - Prefer mature lightweight libraries when justified. Reimplement complex
   algorithms only for a concrete benefit. Evaluate every dependency's
   maintenance, build, runtime, and licensing costs.
@@ -369,7 +451,9 @@ Do not fabricate benchmarks.
 
 Resource constraints:
 
-- Default to at most 2 parallel Cargo build jobs.
+- Use the approved resource supervisor default of `1` parallel Cargo build job
+  (`-j 1`) during supervised qualification and builds within the `50 GiB` scoped
+  development storage ceiling.
 - Build one reference framework at a time.
 - Keep each framework's manifests, lockfiles and build directories independent.
   Use a fresh build directory for each clean run and reuse its warm directory
