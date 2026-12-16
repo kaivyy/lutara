@@ -38,10 +38,9 @@ pub use lutara_core::{
     EffectDiagnostic, EffectLimit, EffectOutcome, Electric, ExternalSurface, FillRule, FlutedGlass,
     Glow, Gradient, IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus, LabelTone,
     Light, LineCap, LiquidGlass, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material, Mesh, MultiGradient,
-    Palette, Ramp,
-    Rect, ResizeEdge, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms,
-    Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle,
-    Theme, Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome,
+    Palette, Ramp, Rect, ResizeEdge, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec,
+    ShaderUniforms, Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign,
+    TextStyle, Theme, Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome,
     WindowDecorations,
 };
 #[cfg(any(

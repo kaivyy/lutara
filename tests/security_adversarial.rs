@@ -14,7 +14,12 @@ fn extreme_and_non_finite_geometry_does_not_panic() {
 
     let mut scene = Scene::default();
     scene.rect(huge, huge, Color::rgb(20, 30, 40));
-    scene.rounded_rect(tiny, Rect::new(0, 0, 100, 100), u8::MAX, Color::rgb(1, 2, 3));
+    scene.rounded_rect(
+        tiny,
+        Rect::new(0, 0, 100, 100),
+        u8::MAX,
+        Color::rgb(1, 2, 3),
+    );
     scene.gradient(
         Rect::new(-1000, -1000, 2000, 2000),
         Rect::new(0, 0, 64, 64),
@@ -222,7 +227,10 @@ fn password_and_sensitive_custom_secrets_are_redacted() {
 
     let tree = ui.export_hierarchy();
     let tree_text = tree.to_text();
-    assert!(!tree_text.contains(secret_pw), "hierarchy text leaked password");
+    assert!(
+        !tree_text.contains(secret_pw),
+        "hierarchy text leaked password"
+    );
     assert!(
         !tree_text.contains(secret_custom),
         "hierarchy text leaked sensitive custom value"
