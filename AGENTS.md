@@ -342,7 +342,7 @@ read-only Rune incremental reference refresh to `b32a1b13b0af2e6d0c27d1c3670ecd2
 `P5-E1..P5-E3` alongside `P5-P0..P5-I` (`P5-A` Measurement through `P5-I` Final Qualification) and `P5-R` (`P5-R1..P5-R9`, `R1.1..R1.11`) without
 blind adoption; internal reports stay private outside Git), PR `#2` (`4b30884d`)
 canonical docs sync, and post-release privacy/storage audits; actual `7/7`
-per-crate OIDC upload awaits the next authorized release (`0.1.0-dev.3+`) and
+per-crate OIDC upload awaits `0.1.0-dev.4+` (`0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit) and
 residual privacy remediation remains open pending owner decision. Separately
 from `0.1.0-dev.2`, unreleased branch `platform/windows-native` passed `W1–W4`
 Windows physical entry, `rustc 1.100.1-x86_64-pc-windows-msvc`, `BSL-1.0`

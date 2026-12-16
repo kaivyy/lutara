@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -13,6 +14,8 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CRATES_IO_MAX_TARBALL_BYTES = 10 * 1024 * 1024
+CRATES_IO_KEYWORD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 EXPECTED_CRATES = [
     "lutara-core",
     "lutara-ui",
@@ -144,7 +147,26 @@ def main() -> int:
             if not tarball.is_file():
                 sys.exit(f"Missing expected package tarball: {tarball}")
             size = tarball.stat().st_size
+            if size > CRATES_IO_MAX_TARBALL_BYTES:
+                sys.exit(
+                    f"{tarball.name} compressed size {size} B exceeds crates.io limit "
+                    f"({CRATES_IO_MAX_TARBALL_BYTES} B)"
+                )
             total_bytes += size
+            manifest_dir = ROOT if name == "lutara" else ROOT / "crates" / name
+            crate_pkg = tomllib.loads((manifest_dir / "Cargo.toml").read_text(encoding="utf-8"))["package"]
+            kw = crate_pkg.get("keywords", [])
+            if len(kw) > 5:
+                sys.exit(f"{name}: keywords count {len(kw)} exceeds crates.io maximum of 5: {kw}")
+            for item in kw:
+                if not (1 <= len(item) <= 20) or not CRATES_IO_KEYWORD_RE.fullmatch(item):
+                    sys.exit(f"{name}: invalid crates.io keyword {item!r}")
+            cats = crate_pkg.get("categories", [])
+            if len(cats) > 5:
+                sys.exit(f"{name}: categories count {len(cats)} exceeds crates.io maximum of 5: {cats}")
+            desc = (crate_pkg.get("description") or "").strip()
+            if not (1 <= len(desc) <= 1000):
+                sys.exit(f"{name}: description length {len(desc)} outside 1..=1000 crates.io limit")
             prefix = f"{name}-{version}/"
             with tarfile.open(tarball, "r:gz") as tf:
                 members = [m for m in tf.getmembers() if m.isfile()]
@@ -189,6 +211,7 @@ def main() -> int:
             "homepage": homepage,
             "repository": repository,
             "manifest_warnings": warnings,
+            "manifest_limits_checked": True,
             "expected_excluded_target_notices": len(ignored_exclusion_notices),
             "total_compressed_bytes": total_bytes,
             "crates": crates_info,
