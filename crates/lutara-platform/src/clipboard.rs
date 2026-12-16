@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     #[ignore = "explicit live X11/Win32 clipboard qualification; mutates session clipboard"]
-    fn x11_clipboard_round_trip_and_ui_integration() {
+    fn platform_clipboard_round_trip_and_ui_integration() {
         use lutara_ui::{
             Column, Input, Key, KeyState, PasswordInput, Rect, TextArea, TextInput, Ui,
         };
@@ -169,7 +169,7 @@ mod tests {
         #[cfg(target_os = "linux")]
         let threads_active = thread_count().expect("active thread count");
 
-        // 2. Ownership and replacement across two independent X11 clients.
+        // 2. Ownership and replacement across two independent clipboard clients.
         cb1.set_text("owned-by-client-1").expect("set client 1");
         let mut cb2 = LazyClipboard::new();
         assert_eq!(cb2.get_text().expect("client 2 read"), "owned-by-client-1");
@@ -205,8 +205,10 @@ mod tests {
         assert_eq!(note, "");
         ui.set_view(build(&note, "Locked", "top-secret-pw"));
 
-        let from_x11 = cb1.get_text().expect("read X11 clipboard for paste");
-        let paste_id = ui.dispatch(Input::Paste(&from_x11)).expect("paste change");
+        let from_clipboard = cb1.get_text().expect("read platform clipboard for paste");
+        let paste_id = ui
+            .dispatch(Input::Paste(&from_clipboard))
+            .expect("paste change");
         note = ui.take_text_change(paste_id).unwrap().value;
         assert_eq!(note, "Alpha\nمرحبا");
         ui.set_view(build(&note, "Locked", "top-secret-pw"));
@@ -233,7 +235,7 @@ mod tests {
         {
             let threads_after = thread_count().expect("after-drop thread count");
             eprintln!(
-                "clipboard x11 pass threads_before={threads_before} threads_active={threads_active} threads_after={threads_after}"
+                "clipboard platform pass threads_before={threads_before} threads_active={threads_active} threads_after={threads_after}"
             );
             assert!(threads_after <= threads_before);
         }

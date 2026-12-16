@@ -52,22 +52,22 @@ mod soft;
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::platform_chrome_capabilities;
-#[cfg(all(
-    any(feature = "desktop-cpu", feature = "desktop-gpu"),
-    any(target_os = "linux", target_os = "windows")
-))]
-pub use platform::windows::WindowRequest;
+pub use platform::multi_window::WindowRequest;
 #[cfg(all(
     feature = "desktop-cpu",
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::windows::{CpuWindow, run_cpu_windows};
+pub use platform::multi_window::{CpuWindow, run_cpu_windows};
 #[cfg(all(
     feature = "desktop-gpu",
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::windows::{GpuWindow, run_gpu_windows};
+pub use platform::multi_window::{GpuWindow, run_gpu_windows};
+#[cfg(all(
+    any(feature = "desktop-cpu", feature = "desktop-gpu"),
+    any(target_os = "linux", target_os = "windows")
+))]
+pub use platform::platform_chrome_capabilities;
 #[cfg(all(
     feature = "desktop-cpu",
     any(target_os = "linux", target_os = "windows")

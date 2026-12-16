@@ -1070,5 +1070,5 @@ mod tests {
 }
 
 #[cfg(any(feature = "desktop-cpu", feature = "desktop-gpu"))]
-#[path = "windows.rs"]
-pub mod windows;
+#[path = "multi_window.rs"]
+pub mod multi_window;
