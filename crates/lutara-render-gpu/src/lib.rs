@@ -1,55 +1,66 @@
-//! Vulkan presentation and shared ordered quad rendering.
+//! GPU presentation (Linux Vulkan & Windows DX12) and shared ordered quad rendering.
 #![forbid(unsafe_code)]
 
-#[cfg(not(target_os = "linux"))]
-compile_error!("lutara-render-gpu is approved for Linux Vulkan only.");
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+compile_error!(
+    "lutara-render-gpu is currently supported on Linux (Vulkan) and Windows (DX12) only."
+);
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::future::Future;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::pin::pin;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::sync::Arc;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::task::{Context, Poll, Wake, Waker};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::thread;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::time::{Duration, Instant};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use lutara_core::internal::{
     Effect, Paint, gradient_kind, gradient_stops, image_pixels, scene_motion, scene_paint,
 };
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use lutara_core::{Color, Gradient, Rect, Scene};
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use wgpu as w;
-#[cfg(all(target_os = "linux", feature = "window"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
 use winit::window::Window;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod accent;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod custom;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod glass;
-#[cfg(feature = "viewport-3d")]
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    feature = "viewport-3d"
+))]
 mod viewport;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const QUAD_BYTES: usize = 60;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const MAX_UPLOAD: usize = 4 * 1024 * 1024;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const ATTRIBUTES: [w::VertexAttribute; 5] = w::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint32x3, 4 => Float32x3];
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const BACKEND_NAME: &str = if cfg!(target_os = "windows") {
+    "DX12"
+} else {
+    "Vulkan"
+};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[doc(hidden)]
 pub mod offscreen;
 
-/// Shared Linux Vulkan device/queue context allowing up to 16 native windows
-/// to present independent `wgpu::Surface` instances without duplicating device creation.
-#[cfg(all(target_os = "linux", feature = "window"))]
+/// Shared GPU device/queue context allowing up to 16 native windows to present
+/// independent `wgpu::Surface` instances without duplicating device creation.
+#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
 #[derive(Clone)]
 pub struct SharedGpuContext {
     instance: w::Instance,
@@ -58,7 +69,7 @@ pub struct SharedGpuContext {
     queue: w::Queue,
 }
 
-#[cfg(all(target_os = "linux", feature = "window"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
 impl SharedGpuContext {
     pub fn new(
         compatible_window: Arc<Window>,
@@ -68,14 +79,19 @@ impl SharedGpuContext {
         let instance = gpu_instance();
         let surface = instance
             .create_surface(compatible_window)
-            .map_err(|e| format!("create Vulkan surface: {e}"))?;
+            .map_err(|e| format!("create {BACKEND_NAME} surface: {e}"))?;
         let adapter = select_adapter(&instance, Some(&surface))
             .map_err(|err| surface_adapter_diagnostic(&instance, &err))?;
+        let label = if cfg!(target_os = "windows") {
+            "Lutara Shared DX12"
+        } else {
+            "Lutara Shared Vulkan"
+        };
         let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
-            label: Some("Lutara Shared Vulkan"),
+            label: Some(label),
             ..Default::default()
         }))?
-        .map_err(|e| format!("request shared Vulkan device: {e}"))?;
+        .map_err(|e| format!("request shared {BACKEND_NAME} device: {e}"))?;
         device.set_device_lost_callback(move |reason, detail| {
             if let Some(message) = device_loss_diagnostic(reason, &detail) {
                 report_loss(message);
@@ -92,13 +108,11 @@ impl SharedGpuContext {
     }
 
     pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
-        lutara_core::SurfaceCapabilities::linux_vulkan_srgb(
-            self.device.limits().max_texture_dimension_2d,
-        )
+        lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "window"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
 pub struct Renderer {
     surface: w::Surface<'static>,
     instance: w::Instance,
@@ -108,7 +122,7 @@ pub struct Renderer {
     scene: SceneRenderer,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 struct SceneRenderer {
     #[cfg(feature = "viewport-3d")]
     ports: Vec<viewport::Renderer>,
@@ -128,7 +142,7 @@ struct SceneRenderer {
     trace: bool,
 }
 
-#[cfg(all(target_os = "linux", feature = "window"))]
+#[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
 impl Renderer {
     pub fn new(
         window: Arc<Window>,
@@ -138,7 +152,7 @@ impl Renderer {
         let instance = gpu_instance();
         let surface = instance
             .create_surface(window)
-            .map_err(|e| format!("create Vulkan surface: {e}"))?;
+            .map_err(|e| format!("create {BACKEND_NAME} surface: {e}"))?;
         let adapter = select_adapter(&instance, Some(&surface))
             .map_err(|err| surface_adapter_diagnostic(&instance, &err))?;
         let caps = surface.get_capabilities(&adapter);
@@ -203,7 +217,7 @@ impl Renderer {
         let surface = ctx
             .instance
             .create_surface(window)
-            .map_err(|e| format!("create shared Vulkan surface: {e}"))?;
+            .map_err(|e| format!("create shared {BACKEND_NAME} surface: {e}"))?;
         Self::from_shared_surface(ctx, surface, trace)
     }
 
@@ -321,7 +335,7 @@ impl Renderer {
                 self.surface = self
                     .instance
                     .create_surface(Arc::clone(window))
-                    .map_err(|e| format!("recreate Vulkan surface: {e}"))?;
+                    .map_err(|e| format!("recreate {BACKEND_NAME} surface: {e}"))?;
             }
             self.configured = false;
             self.configure(size.width, size.height);
@@ -338,7 +352,7 @@ impl Renderer {
             }
             other => {
                 return Err(format!(
-                    "could not acquire Vulkan surface after recovery: {other:?}"
+                    "could not acquire {BACKEND_NAME} surface after recovery: {other:?}"
                 ));
             }
         };
@@ -373,7 +387,7 @@ impl Renderer {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl SceneRenderer {
     fn new(
         adapter: &w::Adapter,
@@ -381,11 +395,16 @@ impl SceneRenderer {
         report_loss: impl Fn(String) + Send + 'static,
         trace: bool,
     ) -> Result<Self, String> {
+        let label = if cfg!(target_os = "windows") {
+            "Lutara DX12"
+        } else {
+            "Lutara Vulkan"
+        };
         let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
-            label: Some("Lutara Vulkan"),
+            label: Some(label),
             ..Default::default()
         }))?
-        .map_err(|e| format!("request Vulkan device: {e}"))?;
+        .map_err(|e| format!("request {BACKEND_NAME} device: {e}"))?;
         device.set_device_lost_callback(move |reason, detail| {
             if let Some(message) = device_loss_diagnostic(reason, &detail) {
                 report_loss(message);
@@ -439,9 +458,7 @@ impl SceneRenderer {
     }
 
     fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
-        lutara_core::SurfaceCapabilities::linux_vulkan_srgb(
-            self.device.limits().max_texture_dimension_2d,
-        )
+        lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
     }
 
     fn register_external_rgba(
@@ -899,7 +916,7 @@ impl SceneRenderer {
         Ok(())
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn quad_pipeline(
     device: &w::Device,
     target: w::TextureFormat,
@@ -940,7 +957,7 @@ fn quad_pipeline(
         cache: None,
     })
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn bind(device: &w::Device, pipeline: &w::RenderPipeline, storage: &w::Buffer) -> w::BindGroup {
     device.create_bind_group(&w::BindGroupDescriptor {
         label: Some("Lutara coverage"),
@@ -951,7 +968,7 @@ fn bind(device: &w::Device, pipeline: &w::RenderPipeline, storage: &w::Buffer) -
         }],
     })
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn begin_pass<'a>(
     encoder: &'a mut w::CommandEncoder,
     view: &w::TextureView,
@@ -971,7 +988,7 @@ fn begin_pass<'a>(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn target_backend() -> w::Backends {
     #[cfg(target_os = "windows")]
     {
@@ -987,14 +1004,19 @@ fn target_backend() -> w::Backends {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn gpu_instance() -> w::Instance {
     let mut descriptor = w::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = target_backend();
+    #[cfg(target_os = "windows")]
+    {
+        // System d3dcompiler_47.dll (FXC) is standard on Windows; optional DXC DLLs are not required.
+        descriptor.backend_options.dx12.shader_compiler = w::Dx12Compiler::Fxc;
+    }
     w::Instance::new(descriptor)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(not(any(feature = "window", test)), allow(dead_code))]
 fn sanitized_scale(scale: f64) -> f32 {
     if scale.is_finite() && scale > 0.0 {
@@ -1004,14 +1026,14 @@ fn sanitized_scale(scale: f64) -> f32 {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(not(feature = "window"), allow(dead_code))]
 fn surface_adapter_diagnostic(instance: &w::Instance, surface_err: &str) -> String {
     match select_adapter(instance, None) {
         Ok(offscreen) => {
             let info = offscreen.get_info();
             format!(
-                "{surface_err}; offscreen adapter {:?} ({:?}, {:?}) cannot present to this surface (e.g. X11/Xvfb lacking DRI3)",
+                "{surface_err}; offscreen adapter {:?} ({:?}, {:?}) cannot present to this surface",
                 info.name, info.device_type, info.backend
             )
         }
@@ -1019,26 +1041,69 @@ fn surface_adapter_diagnostic(instance: &w::Instance, surface_err: &str) -> Stri
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(target_os = "windows")]
+pub(crate) fn is_warp_adapter(info: &w::AdapterInfo) -> bool {
+    info.device_type == w::DeviceType::Cpu || (info.vendor == 0x1414 && info.device == 0x008c)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn deduplicated_dx12_adapters(instance: &w::Instance) -> Vec<w::AdapterInfo> {
+    let mut seen = Vec::<w::AdapterInfo>::new();
+    let Ok(adapters) = wait_for(instance.enumerate_adapters(w::Backends::DX12)) else {
+        return seen;
+    };
+    for adapter in adapters {
+        let info = adapter.get_info();
+        if !seen
+            .iter()
+            .any(|s| s.vendor == info.vendor && s.device == info.device && s.name == info.name)
+        {
+            seen.push(info);
+        }
+    }
+    seen
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn select_adapter(
     instance: &w::Instance,
     surface: Option<&w::Surface<'_>>,
 ) -> Result<w::Adapter, String> {
-    wait_for(instance.request_adapter(&w::RequestAdapterOptions {
+    let adapter = wait_for(instance.request_adapter(&w::RequestAdapterOptions {
         compatible_surface: surface,
         power_preference: w::PowerPreference::LowPower,
         ..Default::default()
     }))?
-    .map_err(|e| format!("no compatible Vulkan adapter: {e}"))
+    .map_err(|e| format!("no compatible {BACKEND_NAME} adapter: {e}"))?;
+    #[cfg(target_os = "windows")]
+    {
+        let info = adapter.get_info();
+        if is_warp_adapter(&info) {
+            let avail: Vec<String> = deduplicated_dx12_adapters(instance)
+                .into_iter()
+                .map(|a| {
+                    format!(
+                        "{:?} ({:#06x}:{:#06x}, {:?})",
+                        a.name, a.vendor, a.device, a.device_type
+                    )
+                })
+                .collect();
+            return Err(format!(
+                "refusing Microsoft Basic Render Driver / WARP software DX12 adapter {:?}; detected_dx12={avail:?}",
+                info.name
+            ));
+        }
+    }
+    Ok(adapter)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(not(any(feature = "window", test)), allow(dead_code))]
 pub(crate) fn drawable_size(width: u32, height: u32) -> bool {
     width != 0 && height != 0
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(not(any(feature = "window", test)), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 enum SurfaceRepair {
@@ -1046,7 +1111,7 @@ enum SurfaceRepair {
     Reconfigure,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(not(any(feature = "window", test)), allow(dead_code))]
 fn surface_repair(frame: &w::CurrentSurfaceTexture) -> Option<SurfaceRepair> {
     match frame {
@@ -1056,13 +1121,14 @@ fn surface_repair(frame: &w::CurrentSurfaceTexture) -> Option<SurfaceRepair> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[cfg_attr(not(any(feature = "window", test)), allow(dead_code))]
 fn device_loss_diagnostic(reason: w::DeviceLostReason, detail: &str) -> Option<String> {
-    (reason != w::DeviceLostReason::Destroyed).then(|| format!("Vulkan device lost: {detail}"))
+    (reason != w::DeviceLostReason::Destroyed)
+        .then(|| format!("{BACKEND_NAME} device lost: {detail}"))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn upload(
     device: &w::Device,
     queue: &w::Queue,
@@ -1089,7 +1155,7 @@ fn upload(
     grow
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Default)]
 struct Batch {
     #[cfg(feature = "viewport-3d")]
@@ -1103,7 +1169,7 @@ struct Batch {
     externals: Vec<custom::ExternalDrawSlot>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Batch {
     fn pack(
         &mut self,
@@ -1420,7 +1486,7 @@ impl Batch {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn source_rect(visible: Rect, bounds: Rect) -> [f32; 4] {
     let [vl, vt, vr, vb] = visible.edges();
     let [bl, bt, _, _] = bounds.edges();
@@ -1432,7 +1498,7 @@ fn source_rect(visible: Rect, bounds: Rect) -> [f32; 4] {
     ]
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 /// Wait for bounded adapter and pipeline initialization.
 fn wait_for<F: Future>(future: F) -> Result<F::Output, String> {
     struct Notify(thread::Thread);
@@ -1451,7 +1517,7 @@ fn wait_for<F: Future>(future: F) -> Result<F::Output, String> {
             Poll::Pending => {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
-                    return Err("timed out initializing Vulkan renderer".into());
+                    return Err(format!("timed out initializing {BACKEND_NAME} renderer"));
                 }
                 thread::park_timeout(remaining);
             }
@@ -1459,7 +1525,7 @@ fn wait_for<F: Future>(future: F) -> Result<F::Output, String> {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
 mod tests {
     use super::*;
 
@@ -1510,7 +1576,11 @@ mod tests {
         assert_eq!(surface_repair(&w::CurrentSurfaceTexture::Timeout), None);
         assert_eq!(
             device_loss_diagnostic(w::DeviceLostReason::Unknown, "simulated failure").as_deref(),
-            Some("Vulkan device lost: simulated failure")
+            Some(if cfg!(target_os = "windows") {
+                "DX12 device lost: simulated failure"
+            } else {
+                "Vulkan device lost: simulated failure"
+            })
         );
         assert_eq!(
             device_loss_diagnostic(w::DeviceLostReason::Destroyed, "shutdown"),
@@ -1521,6 +1591,13 @@ mod tests {
         assert_eq!(sanitized_scale(-1.5), 1.0);
         assert_eq!(sanitized_scale(f64::NAN), 1.0);
         assert_eq!(sanitized_scale(f64::INFINITY), 1.0);
-        assert_eq!(target_backend(), w::Backends::VULKAN);
+        assert_eq!(
+            target_backend(),
+            if cfg!(target_os = "windows") {
+                w::Backends::DX12
+            } else {
+                w::Backends::VULKAN
+            }
+        );
     }
 }

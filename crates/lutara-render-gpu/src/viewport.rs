@@ -34,9 +34,13 @@ struct Wire {
     let base = indices[i] * 7u;
     let h = vec4f(vertices[base], vertices[base+1u], vertices[base+2u], 1.);
     let clip = vec4f(dot(frame.x,h),dot(frame.y,h),dot(frame.z,h),dot(frame.w,h));
-    var bary = vec3f(0.);
-    bary[i % 3u] = 1.;
-    return Wire(clip,bary);
+    let corner = i % 3u;
+    let bary = vec3f(
+        select(0.0, 1.0, corner == 0u),
+        select(0.0, 1.0, corner == 1u),
+        select(0.0, 1.0, corner == 2u),
+    );
+    return Wire(clip, bary);
 }
 @fragment fn wire_fs(v: Wire) -> @location(0) vec4f {
     // Screen-space distance to the nearest edge. Fade subpixel triangles.

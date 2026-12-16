@@ -1,5 +1,7 @@
-//! Hidden Vulkan offscreen readback harness so root qualification tests stay `wgpu`-free.
-use std::fs::{self, File};
+//! Hidden GPU offscreen readback harness (Linux Vulkan & Windows DX12) so root qualification tests stay `wgpu`-free.
+#[cfg(target_os = "linux")]
+use std::fs;
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::mpsc;
@@ -7,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use lutara_core::Scene;
 
-use super::{SceneRenderer, gpu_instance, select_adapter, w};
+use super::{BACKEND_NAME, SceneRenderer, gpu_instance, select_adapter, w};
 
 const FORMAT: w::TextureFormat = w::TextureFormat::Rgba8Unorm;
 pub const QUAD_BYTES: usize = super::QUAD_BYTES;
@@ -23,24 +25,57 @@ pub struct OffscreenRenderer(SceneRenderer);
 impl OffscreenRenderer {
     pub fn qualification() -> Result<Self, Box<dyn std::error::Error>> {
         let instance = gpu_instance();
+        #[cfg(target_os = "windows")]
+        {
+            let dedup = super::deduplicated_dx12_adapters(&instance);
+            let names: Vec<String> = dedup
+                .iter()
+                .map(|a| {
+                    format!(
+                        "{}({:#06x}:{:#06x},{:?})",
+                        a.name, a.vendor, a.device, a.device_type
+                    )
+                })
+                .collect();
+            eprintln!("dx12_adapters_dedup={}", names.join("; "));
+        }
         let adapter = select_adapter(&instance, None)?;
         let info = adapter.get_info();
         eprintln!(
-            "adapter identity vendor={:#06x} device={:#06x} type={:?}",
-            info.vendor, info.device, info.device_type
+            "adapter identity backend={:?} name={:?} vendor={:#06x} device={:#06x} driver={:?} type={:?}",
+            info.backend, info.name, info.vendor, info.device, info.driver, info.device_type
         );
-        assert_eq!(info.backend, w::Backend::Vulkan);
-        match std::env::var("LUTARA_EXPECT_VULKAN_ADAPTER").as_deref() {
-            Ok("intel-8086:3e91") => {
-                assert_eq!((info.vendor, info.device), (0x8086, 0x3e91));
-                assert_eq!(info.device_type, w::DeviceType::IntegratedGpu);
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(info.backend, w::Backend::Vulkan);
+            match std::env::var("LUTARA_EXPECT_VULKAN_ADAPTER").as_deref() {
+                Ok("intel-8086:3e91") => {
+                    assert_eq!((info.vendor, info.device), (0x8086, 0x3e91));
+                    assert_eq!(info.device_type, w::DeviceType::IntegratedGpu);
+                }
+                Ok("lavapipe") => {
+                    assert_eq!(info.device_type, w::DeviceType::Cpu);
+                    assert!(info.name.starts_with("llvmpipe"), "{info:?}");
+                }
+                Err(std::env::VarError::NotPresent) => {}
+                other => panic!("unknown qualification adapter selection: {other:?}"),
             }
-            Ok("lavapipe") => {
-                assert_eq!(info.device_type, w::DeviceType::Cpu);
-                assert!(info.name.starts_with("llvmpipe"), "{info:?}");
+        }
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(info.backend, w::Backend::Dx12);
+            assert!(
+                !super::is_warp_adapter(&info),
+                "WARP/software DX12 adapter rejected: {info:?}"
+            );
+            match std::env::var("LUTARA_EXPECT_DX12_ADAPTER").as_deref() {
+                Ok("intel-8086:3e91") => {
+                    assert_eq!((info.vendor, info.device), (0x8086, 0x3e91));
+                    assert_eq!(info.device_type, w::DeviceType::IntegratedGpu);
+                }
+                Err(std::env::VarError::NotPresent) => {}
+                other => panic!("unknown DX12 qualification adapter selection: {other:?}"),
             }
-            Err(std::env::VarError::NotPresent) => {}
-            other => panic!("unknown qualification adapter selection: {other:?}"),
         }
         Ok(Self(SceneRenderer::new(
             &adapter,
@@ -286,7 +321,7 @@ impl OffscreenCapture {
         let submission = scene_renderer
             .queue
             .submit([encoder.finish()])
-            .ok_or("offscreen Vulkan submission failed")?;
+            .ok_or_else(|| format!("offscreen {BACKEND_NAME} submission failed"))?;
         let submit_time = started.elapsed();
         let (send, recv) = mpsc::channel();
         let slice = self.buffer.slice(..);
@@ -335,23 +370,38 @@ impl OffscreenCapture {
 }
 
 pub fn process_cpu_ticks() -> Result<u64, Box<dyn std::error::Error>> {
-    let stat = fs::read_to_string("/proc/self/stat")?;
-    let (_, fields) = stat.rsplit_once(')').ok_or("missing process command")?;
-    let mut ticks = fields.split_whitespace().skip(11);
-    let user: u64 = ticks.next().ok_or("missing user ticks")?.parse()?;
-    let system: u64 = ticks.next().ok_or("missing system ticks")?.parse()?;
-    Ok(user + system)
+    #[cfg(target_os = "linux")]
+    {
+        let stat = fs::read_to_string("/proc/self/stat")?;
+        let (_, fields) = stat.rsplit_once(')').ok_or("missing process command")?;
+        let mut ticks = fields.split_whitespace().skip(11);
+        let user: u64 = ticks.next().ok_or("missing user ticks")?.parse()?;
+        let system: u64 = ticks.next().ok_or("missing system ticks")?.parse()?;
+        Ok(user + system)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(0)
+    }
 }
 
 pub fn report_process_usage(cpu_ticks: u64) -> Result<(), Box<dyn std::error::Error>> {
-    eprintln!(
-        "test_process cpu_ticks_delta={}",
-        process_cpu_ticks()? - cpu_ticks
-    );
-    for line in fs::read_to_string("/proc/self/status")?.lines() {
-        if line.starts_with("VmRSS:") || line.starts_with("VmHWM:") {
-            eprintln!("test_process {line}");
+    #[cfg(target_os = "linux")]
+    {
+        eprintln!(
+            "test_process cpu_ticks_delta={}",
+            process_cpu_ticks()? - cpu_ticks
+        );
+        for line in fs::read_to_string("/proc/self/status")?.lines() {
+            if line.starts_with("VmRSS:") || line.starts_with("VmHWM:") {
+                eprintln!("test_process {line}");
+            }
         }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = cpu_ticks;
+        eprintln!("test_process procfs=unavailable_non_linux");
     }
     Ok(())
 }

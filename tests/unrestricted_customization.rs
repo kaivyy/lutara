@@ -310,6 +310,23 @@ fn vector_icon_provider_window_chrome_and_scrollbar_contracts() {
         assert!(caps.borderless && caps.custom_drag_move && caps.custom_drag_resize);
         assert!(!caps.native_snap_layouts && !caps.platform_traffic_lights);
     }
+    #[cfg(target_os = "windows")]
+    {
+        assert!(!caps.qualified_on_current_os);
+        assert!(caps.borderless && caps.custom_drag_move && caps.custom_drag_resize);
+        assert!(caps.native_decorations && caps.system_window_menu && caps.custom_cursor);
+        assert!(!caps.native_snap_layouts && !caps.platform_traffic_lights);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        assert!(!caps.qualified_on_current_os);
+        assert!(caps.borderless && caps.platform_traffic_lights);
+        assert!(!caps.native_snap_layouts);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        assert!(!caps.qualified_on_current_os && !caps.borderless);
+    }
 }
 
 #[cfg(feature = "cpu-headless")]

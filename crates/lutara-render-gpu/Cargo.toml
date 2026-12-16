@@ -9,8 +9,8 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/lutara-render-gpu"
 readme = "README.md"
-description = "Vulkan GPU quad, optical glass, local accent, and optional 3D viewport renderer for Lutara"
-keywords = ["gui", "rendering", "vulkan", "wgpu", "lutara"]
+description = "GPU quad, optical glass, local accent, and optional 3D viewport renderer for Lutara (Linux Vulkan and Windows DX12)"
+keywords = ["gui", "rendering", "vulkan", "dx12", "wgpu", "lutara"]
 categories = ["graphics", "rendering"]
 
 [features]
@@ -22,5 +22,9 @@ window = ["dep:winit"]
 lutara-core.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-wgpu.workspace = true
+wgpu = { workspace = true, features = ["vulkan"] }
+winit = { workspace = true, features = ["x11", "wayland", "wayland-dlopen"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { workspace = true, features = ["dx12"] }
 winit = { workspace = true, optional = true }

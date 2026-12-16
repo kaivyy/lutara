@@ -39,6 +39,33 @@ EXPECTED_PROFILES: list[tuple[str, list[str], int]] = [
     ),
 ]
 
+EXPECTED_WINDOWS_PROFILES: list[tuple[str, list[str], int]] = [
+    ("logic", [], 2),
+    ("editor", ["editor"], 2),
+    ("cpu-headless", ["cpu-headless"], 46),
+    ("visualization", ["visualization"], 46),
+    ("desktop-cpu", ["desktop-cpu"], 61),
+    ("desktop-gpu", ["desktop-gpu"], 112),
+    ("viewport-3d", ["viewport-3d"], 112),
+    ("visualization,viewport-3d", ["visualization", "viewport-3d"], 116),
+    ("native-clipboard", ["native-clipboard"], 8),
+    ("accessibility", ["accessibility"], 24),
+    (
+        "all-features",
+        [
+            "editor",
+            "viewport-3d",
+            "visualization",
+            "cpu-headless",
+            "desktop-gpu",
+            "desktop-cpu",
+            "native-clipboard",
+            "accessibility",
+        ],
+        125,
+    ),
+]
+
 
 def cargo_cmd() -> list[str]:
     probe = subprocess.run(
@@ -54,18 +81,18 @@ def digest(path: Path) -> str:
 
 
 def rows(path: Path) -> dict[tuple[str, str], dict[str, str]]:
-    with path.open(newline="") as f:
+    with path.open(newline="", encoding="utf-8") as f:
         return {(r["name"], r["version"]): r for r in csv.DictReader(f, delimiter="\t")}
 
 
 def check_lock_provenance() -> tuple[set[str], int]:
-    lock_data = tomllib.loads((ROOT / "Cargo.lock").read_text())
+    lock_data = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))
     workspace_names = {p["name"] for p in lock_data["package"] if "source" not in p}
     ext_pkgs = {(p["name"], p["version"]): p for p in lock_data["package"] if "source" in p}
 
     approved = {
         (p["name"], p["version"]): p
-        for p in tomllib.loads((PROVENANCE / "phase1-review.Cargo.lock").read_text())["package"]
+        for p in tomllib.loads((PROVENANCE / "phase1-review.Cargo.lock").read_text(encoding="utf-8"))["package"]
         if "source" in p
     }
     notices = rows(PROVENANCE / "license-provenance.tsv")
@@ -81,6 +108,9 @@ def check_lock_provenance() -> tuple[set[str], int]:
     assert digest(PROVENANCE / "accesskit-LICENSE-APACHE") == (
         "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
     ), "AccessKit Apache notice mismatch"
+    assert digest(PROVENANCE / "BSL-1.0-LICENSE") == (
+        "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
+    ), "BSL-1.0 notice mismatch"
     approved[taffy] = {
         "source": "registry+https://github.com/rust-lang/crates.io-index",
         "checksum": taffy_sha,
@@ -107,9 +137,13 @@ def check_lock_provenance() -> tuple[set[str], int]:
     return workspace_names, len(ext_pkgs)
 
 
-def check_profiles(workspace_names: set[str]) -> None:
+def check_profiles(
+    workspace_names: set[str],
+    target: str,
+    profiles: list[tuple[str, list[str], int]],
+) -> None:
     prefix = cargo_cmd()
-    for label, feats, expected_count in EXPECTED_PROFILES:
+    for label, feats, expected_count in profiles:
         cmd = [
             *prefix,
             "tree",
@@ -117,7 +151,7 @@ def check_profiles(workspace_names: set[str]) -> None:
             "lutara",
             "--locked",
             "--target",
-            "x86_64-unknown-linux-gnu",
+            target,
             "--no-default-features",
             "-e",
             "normal,build,dev",
@@ -144,36 +178,46 @@ def check_profiles(workspace_names: set[str]) -> None:
                 ext_pkgs.add(pkg_base)
                 ext_names.add(pkg_name)
         if len(ext_pkgs) != expected_count:
-            sys.exit(f"Profile {label}: expected {expected_count} external crates, got {len(ext_pkgs)}")
+            sys.exit(f"[{target}] Profile {label}: expected {expected_count} external crates, got {len(ext_pkgs)}")
         if "dispatch" in ext_names:
-            sys.exit(f"Profile {label}: macOS dispatch leaked into Linux graph")
+            sys.exit(f"[{target}] Profile {label}: macOS dispatch leaked into graph")
+        if target == "x86_64-unknown-linux-gnu" and (
+            {"accesskit_windows", "clipboard-win", "error-code", "range-alloc"} & ext_names
+        ):
+            sys.exit(f"[{target}] Profile {label}: Windows-only crates leaked into Linux graph")
+        if target == "x86_64-pc-windows-msvc" and (
+            {"accesskit_unix", "zbus", "async-io", "ash", "wayland-client", "x11rb"} & ext_names
+        ):
+            sys.exit(f"[{target}] Profile {label}: Linux-only crates leaked into Windows graph")
         fset = set(feats)
         gpu = bool({"desktop-gpu", "viewport-3d"} & fset)
         cpu = bool({"cpu-headless", "desktop-cpu", "visualization"} & fset)
-        if not gpu and ({"wgpu", "wgpu-core", "naga", "ash"} & ext_names or "lutara-render-gpu" in internal):
-            sys.exit(f"Profile {label}: GPU dependencies leaked")
+        if not gpu and ({"wgpu", "wgpu-core", "naga", "ash", "range-alloc"} & ext_names or "lutara-render-gpu" in internal):
+            sys.exit(f"[{target}] Profile {label}: GPU dependencies leaked")
         if not cpu and ("tiny-skia" in ext_names or "lutara-render-cpu" in internal):
-            sys.exit(f"Profile {label}: CPU raster dependencies leaked")
+            sys.exit(f"[{target}] Profile {label}: CPU raster dependencies leaked")
         if not ({"editor", "visualization"} & fset) and "lutara-editor" in internal:
-            sys.exit(f"Profile {label}: lutara-editor leaked")
-        if "accessibility" not in fset and ({"accesskit", "accesskit_unix", "zbus", "async-io"} & ext_names):
-            sys.exit(f"Profile {label}: accessibility dependencies leaked")
-        if "native-clipboard" not in fset and "arboard" in ext_names:
-            sys.exit(f"Profile {label}: arboard leaked")
+            sys.exit(f"[{target}] Profile {label}: lutara-editor leaked")
+        if "accessibility" not in fset and (
+            {"accesskit", "accesskit_unix", "accesskit_windows", "zbus", "async-io"} & ext_names
+        ):
+            sys.exit(f"[{target}] Profile {label}: accessibility dependencies leaked")
+        if "native-clipboard" not in fset and ({"arboard", "clipboard-win", "error-code"} & ext_names):
+            sys.exit(f"[{target}] Profile {label}: clipboard dependencies leaked")
         if "desktop-cpu" not in fset and "softbuffer" in ext_names:
-            sys.exit(f"Profile {label}: softbuffer leaked")
-        print(f"profile={label:26s} external={len(ext_pkgs):3d} internal={len(internal)} OK")
+            sys.exit(f"[{target}] Profile {label}: softbuffer leaked")
+        print(f"target={target:24s} profile={label:26s} external={len(ext_pkgs):3d} internal={len(internal)} OK")
 
 
 def check_forbid_unsafe() -> None:
     roots = [ROOT / "src/lib.rs", *sorted((ROOT / "crates").glob("lutara-*/src/lib.rs"))]
     for path in roots:
-        if "#![forbid(unsafe_code)]" not in path.read_text():
+        if "#![forbid(unsafe_code)]" not in path.read_text(encoding="utf-8"):
             sys.exit(f"Missing #![forbid(unsafe_code)] in {path.relative_to(ROOT)}")
     unsafe_pat = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|trait\b)")
     for base in (ROOT / "src", ROOT / "crates", ROOT / "examples", ROOT / "tests"):
         for rs in sorted(base.rglob("*.rs")):
-            text = rs.read_text()
+            text = rs.read_text(encoding="utf-8")
             for lineno, line in enumerate(text.splitlines(), 1):
                 code = line.split("//", 1)[0]
                 if unsafe_pat.search(code):
@@ -184,7 +228,8 @@ def check_forbid_unsafe() -> None:
 def main() -> None:
     ws, ext_count = check_lock_provenance()
     print(f"lock_provenance={ext_count} external pins (+ {len(ws)} internal crates) verified OK")
-    check_profiles(ws)
+    check_profiles(ws, "x86_64-unknown-linux-gnu", EXPECTED_PROFILES)
+    check_profiles(ws, "x86_64-pc-windows-msvc", EXPECTED_WINDOWS_PROFILES)
     check_forbid_unsafe()
 
 

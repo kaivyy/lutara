@@ -1,18 +1,25 @@
-//! Optional lazy Linux X11 text clipboard bridge backed by stock `arboard`.
+//! Optional lazy platform text clipboard bridge (Linux X11 & Windows Win32) backed by stock `arboard`.
 //! Kept at the platform boundary so UI core and default profiles stay clipboard-free.
 
 /// Lazily initialized platform text clipboard.
 ///
 /// Allocates nothing and spawns no background worker until first [`get_text`] or [`set_text`].
-/// Dropping the owner releases the underlying X11 clipboard connection and exits its worker thread.
+/// Dropping the owner releases the underlying clipboard backend handle.
 #[cfg_attr(
     not(any(feature = "desktop-gpu", feature = "desktop-cpu", test)),
     allow(dead_code)
 )]
 pub(crate) struct LazyClipboard {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     inner: Option<arboard::Clipboard>,
 }
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const CLIPBOARD_BACKEND: &str = if cfg!(target_os = "windows") {
+    "win32 clipboard"
+} else {
+    "x11 clipboard"
+};
 
 #[cfg_attr(
     not(any(feature = "desktop-gpu", feature = "desktop-cpu", test)),
@@ -21,55 +28,56 @@ pub(crate) struct LazyClipboard {
 impl LazyClipboard {
     pub(crate) const fn new() -> Self {
         Self {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             inner: None,
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn ensure(&mut self) -> Result<&mut arboard::Clipboard, String> {
         if self.inner.is_none() {
-            // arboard without `wayland-data-control` requires a reachable X11 DISPLAY.
-            let clipboard = arboard::Clipboard::new().map_err(|e| format!("x11 clipboard: {e}"))?;
+            // Linux arboard without `wayland-data-control` requires X11 DISPLAY; Windows uses Win32.
+            let clipboard =
+                arboard::Clipboard::new().map_err(|e| format!("{CLIPBOARD_BACKEND}: {e}"))?;
             self.inner = Some(clipboard);
         }
         Ok(self.inner.as_mut().expect("initialized clipboard"))
     }
 
     pub(crate) fn set_text(&mut self, text: &str) -> Result<(), String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             self.ensure()?
                 .set_text(text)
-                .map_err(|e| format!("x11 clipboard write: {e}"))
+                .map_err(|e| format!("{CLIPBOARD_BACKEND} write: {e}"))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             let _ = text;
-            Err("native clipboard is currently supported on Linux X11 only".into())
+            Err("native clipboard is currently supported on Linux X11 and Windows only".into())
         }
     }
 
     pub(crate) fn get_text(&mut self) -> Result<String, String> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             self.ensure()?
                 .get_text()
-                .map_err(|e| format!("x11 clipboard read: {e}"))
+                .map_err(|e| format!("{CLIPBOARD_BACKEND} read: {e}"))
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
-            Err("native clipboard is currently supported on Linux X11 only".into())
+            Err("native clipboard is currently supported on Linux X11 and Windows only".into())
         }
     }
 
     #[cfg(test)]
     pub(crate) fn is_initialized(&self) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             self.inner.is_some()
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             false
         }
@@ -105,6 +113,7 @@ mod tests {
         drop(cb);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn unsupported_or_missing_display_fails_cleanly() {
         if std::env::var_os("DISPLAY").is_some() {
@@ -117,8 +126,18 @@ mod tests {
         assert!(!cb.is_initialized());
     }
 
+    #[cfg(target_os = "windows")]
     #[test]
-    #[ignore = "explicit live X11/Xvfb clipboard qualification; run under xvfb-run"]
+    fn win32_clipboard_backend_initializes_lazily_without_writing() {
+        let mut cb = LazyClipboard::new();
+        assert!(!cb.is_initialized());
+        cb.ensure().expect("initialize win32 clipboard shim");
+        assert!(cb.is_initialized());
+        drop(cb);
+    }
+
+    #[test]
+    #[ignore = "explicit live X11/Win32 clipboard qualification; mutates session clipboard"]
     fn x11_clipboard_round_trip_and_ui_integration() {
         use lutara_ui::{
             Column, Input, Key, KeyState, PasswordInput, Rect, TextArea, TextInput, Ui,
@@ -127,7 +146,10 @@ mod tests {
 
         let press = |ui: &mut Ui, key: Key| ui.dispatch(Input::Key(key, KeyState::Down));
 
+        #[cfg(target_os = "linux")]
         let threads_before = thread_count().expect("linux thread count");
+        #[cfg(not(target_os = "linux"))]
+        let _ = thread_count();
         let mut cb1 = LazyClipboard::new();
         assert!(!cb1.is_initialized());
 
@@ -144,6 +166,7 @@ mod tests {
             let got = cb1.get_text().expect("get_text");
             assert_eq!(got, sample, "round-trip mismatch for {sample:?}");
         }
+        #[cfg(target_os = "linux")]
         let threads_active = thread_count().expect("active thread count");
 
         // 2. Ownership and replacement across two independent X11 clients.
@@ -206,10 +229,13 @@ mod tests {
         // 5. Clean worker thread exit on drop.
         drop(cb1);
         std::thread::sleep(Duration::from_millis(100));
-        let threads_after = thread_count().expect("after-drop thread count");
-        eprintln!(
-            "clipboard x11 pass threads_before={threads_before} threads_active={threads_active} threads_after={threads_after}"
-        );
-        assert!(threads_after <= threads_before);
+        #[cfg(target_os = "linux")]
+        {
+            let threads_after = thread_count().expect("after-drop thread count");
+            eprintln!(
+                "clipboard x11 pass threads_before={threads_before} threads_active={threads_active} threads_after={threads_after}"
+            );
+            assert!(threads_after <= threads_before);
+        }
     }
 }

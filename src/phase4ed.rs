@@ -4237,7 +4237,10 @@ fn phase4ed_cpu_qualification_and_captures() {
     );
 }
 
-#[cfg(all(feature = "viewport-3d", target_os = "linux"))]
+#[cfg(all(
+    feature = "viewport-3d",
+    any(target_os = "linux", target_os = "windows")
+))]
 #[test]
 #[ignore = "requires Vulkan adapter (Intel UHD 630 or Lavapipe)"]
 fn phase4ed_gpu_qualification_and_captures() {

@@ -2961,7 +2961,10 @@ fn phase4d0_cpu_ten_identities_and_efficiency() {
     }
 }
 
-#[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
+#[cfg(all(
+    feature = "desktop-gpu",
+    any(target_os = "linux", target_os = "windows")
+))]
 #[test]
 #[ignore = "requires an explicit Vulkan adapter via VK_DRIVER_FILES"]
 fn phase4d0_gpu_ten_identities_and_efficiency() {

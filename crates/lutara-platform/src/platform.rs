@@ -1,4 +1,4 @@
-//! Linux desktop event translation and shared window lifecycle for GPU and CPU presenters.
+//! Desktop event translation and shared window lifecycle for GPU and CPU presenters (Linux & Windows).
 use std::io;
 use std::sync::Arc;
 use std::time::Instant;
@@ -129,7 +129,7 @@ impl Presenter for crate::soft::SoftPresenter {
     }
 }
 
-/// Open one Linux desktop GPU window. App updates run after dispatch, and the scene
+/// Open one desktop GPU window. App updates run after dispatch, and the scene
 /// is rebuilt only when the UI is dirty.
 #[cfg(feature = "desktop-gpu")]
 pub fn run_window(
@@ -166,7 +166,7 @@ pub fn run_responsive_window(
     )
 }
 
-/// Open one Linux desktop GPU window with explicit native, borderless, or custom client-side chrome.
+/// Open one desktop GPU window with explicit native, borderless, or custom client-side chrome.
 #[cfg(feature = "desktop-gpu")]
 pub fn run_window_with_chrome(
     title: &str,
@@ -190,8 +190,8 @@ pub fn run_window_with_chrome(
     )
 }
 
-/// Open one Linux desktop CPU window using Lutara's shared [`crate::CpuSurface`] and stock
-/// `softbuffer`. Requires no GPU or Vulkan dependencies.
+/// Open one desktop CPU window using Lutara's shared `lutara_render_cpu::CpuSurface` and stock
+/// `softbuffer`. Requires no GPU dependencies.
 #[cfg(feature = "desktop-cpu")]
 pub fn run_cpu_window(
     title: &str,
@@ -227,7 +227,7 @@ pub fn run_responsive_cpu_window(
     )
 }
 
-/// Open one Linux desktop CPU window with explicit native, borderless, or custom client-side chrome.
+/// Open one desktop CPU window with explicit native, borderless, or custom client-side chrome.
 #[cfg(feature = "desktop-cpu")]
 pub fn run_cpu_window_with_chrome(
     title: &str,
@@ -326,7 +326,7 @@ struct Live<R> {
     #[cfg(feature = "native-clipboard")]
     clipboard: crate::clipboard::LazyClipboard,
     #[cfg(feature = "accessibility")]
-    a11y: crate::accessibility::LinuxAccessibility,
+    a11y: crate::accessibility::PlatformAccessibility,
 }
 
 fn sanitized_scale_factor(scale: f64) -> f64 {
@@ -622,10 +622,16 @@ where
         if self.live.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
+        #[allow(unused_mut)]
+        let mut attrs = Window::default_attributes()
             .with_title(self.title)
             .with_decorations(matches!(self.decorations, WindowDecorations::Native))
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
+        #[cfg(all(target_os = "windows", feature = "accessibility"))]
+        {
+            // accesskit_windows::SubclassingAdapter panics if attached to an already-visible HWND.
+            attrs = attrs.with_visible(false);
+        }
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
             Err(error) => return self.stop(event_loop, format!("create native window: {error}")),
@@ -640,6 +646,24 @@ where
                 LogicalSize::new(ar.saturating_sub(al).max(1), ab.saturating_sub(at).max(1)),
             );
         }
+        #[cfg(feature = "accessibility")]
+        let a11y = {
+            let a11y_proxy = self.proxy.clone();
+            let mut a11y = match crate::accessibility::PlatformAccessibility::new_for_window(
+                &window,
+                self.title,
+                move || {
+                    let _ = a11y_proxy.send_event(Wake::Accessibility);
+                },
+            ) {
+                Ok(a11y) => a11y,
+                Err(error) => return self.stop(event_loop, error),
+            };
+            let (outer, inner) = window_logical_bounds(&window);
+            a11y.set_bounds(outer, inner);
+            a11y.update_focus(window.has_focus());
+            a11y
+        };
         let proxy = self.proxy.clone();
         let renderer = match R::new(
             Arc::clone(&window),
@@ -651,19 +675,8 @@ where
             Ok(renderer) => renderer,
             Err(error) => return self.stop(event_loop, error),
         };
-        #[cfg(feature = "accessibility")]
-        let mut a11y = {
-            let a11y_proxy = self.proxy.clone();
-            crate::accessibility::LinuxAccessibility::new(self.title, move || {
-                let _ = a11y_proxy.send_event(Wake::Accessibility);
-            })
-        };
-        #[cfg(feature = "accessibility")]
-        {
-            let (outer, inner) = window_logical_bounds(&window);
-            a11y.set_bounds(outer, inner);
-            a11y.update_focus(window.has_focus());
-        }
+        #[cfg(all(target_os = "windows", feature = "accessibility"))]
+        window.set_visible(true);
         self.live = Some(Live {
             motion_clock: None,
             renderer,

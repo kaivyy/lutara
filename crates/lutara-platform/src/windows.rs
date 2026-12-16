@@ -30,7 +30,7 @@ pub struct CpuWindow<'a> {
     pub paint: Paint<'a>,
 }
 
-/// Application window descriptor for `run_gpu_windows`, sharing one compatible Vulkan device.
+/// Application window descriptor for `run_gpu_windows`, sharing one compatible GPU device.
 #[cfg(feature = "desktop-gpu")]
 pub struct GpuWindow<'a> {
     pub id: u64,
