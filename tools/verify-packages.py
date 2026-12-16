@@ -38,11 +38,11 @@ SENSITIVE_PATTERNS = ("@gmail.com", "/root/", "C:\\Users\\", "E:\\lutara-qualifi
 
 def cargo_cmd() -> list[str]:
     probe = subprocess.run(
-        ["cargo", "+stable", "--version"],
+        ["cargo", "--version"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    return ["cargo", "+stable"] if probe.returncode == 0 else ["cargo"]
+    return ["cargo"] if probe.returncode == 0 else ["cargo", "+stable"]
 
 
 def sha256_file(path: Path) -> str:
