@@ -89,6 +89,13 @@ impl SharedGpuContext {
         };
         let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
             label: Some(label),
+            memory_hints: w::MemoryHints::Manual {
+                suballocated_device_memory_block_size: (4 * 1024 * 1024)..(8 * 1024 * 1024),
+            },
+            required_limits: w::Limits {
+                max_non_sampler_bindings: 16_384.min(adapter.limits().max_non_sampler_bindings),
+                ..Default::default()
+            },
             ..Default::default()
         }))?
         .map_err(|e| format!("request shared {BACKEND_NAME} device: {e}"))?;
@@ -402,6 +409,13 @@ impl SceneRenderer {
         };
         let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
             label: Some(label),
+            memory_hints: w::MemoryHints::Manual {
+                suballocated_device_memory_block_size: (4 * 1024 * 1024)..(8 * 1024 * 1024),
+            },
+            required_limits: w::Limits {
+                max_non_sampler_bindings: 16_384.min(adapter.limits().max_non_sampler_bindings),
+                ..Default::default()
+            },
             ..Default::default()
         }))?
         .map_err(|e| format!("request {BACKEND_NAME} device: {e}"))?;
