@@ -35,7 +35,11 @@ jobs:
         run: cargo clippy --locked --workspace --no-default-features --lib --tests -- -A clippy::all -D clippy::correctness -D clippy::suspicious
       - name: Scoped Clippy (CPU and visualization)
         run: cargo clippy --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara-render-cpu -p lutara --no-default-features --features cpu-headless,visualization --lib -- -A clippy::all -D clippy::correctness -D clippy::suspicious
-      - name: Verify documentation builds cleanly
+      - name: Verify logic workspace documentation builds cleanly
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps --workspace --no-default-features
+      - name: Verify CPU and visualization documentation builds cleanly
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --locked --no-deps -p lutara-core -p lutara-ui -p lutara-editor -p lutara-render-cpu -p lutara --no-default-features --features cpu-headless,visualization
@@ -49,7 +53,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: logic-isolation
-      - name: Verify lock provenance, 11 feature graphs, and zero unsafe
+      - name: Verify lock provenance, 22 cross-platform feature graphs, and zero unsafe
         run: python3 tools/check-ci-isolation.py
       - name: Run core, UI, editor, and public API-only logic tests
         run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization
@@ -113,3 +117,39 @@ jobs:
         run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization
       - name: Verify portable CPU headless profile compiles
         run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization
+  windows-native-compile-and-unit:
+    name: Windows Native Feature Profiles & Unit Check (Non-Physical Host)
+    # Enabled for integrated Windows native candidate verification (compile + unit checks).
+    # GitHub-hosted windows-latest runners have no physical DX12 GPU display session
+    # (Session 0 only) and do NOT constitute Console Session 1+ or physical DX12 qualification.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-native-${{ runner.os }}
+      - name: Verify lockfile, 22 cross-platform feature graphs, and zero unsafe
+        run: |
+          if command -v python >/dev/null 2>&1; then
+            python tools/check-ci-isolation.py
+          else
+            python3 tools/check-ci-isolation.py
+          fi
+      - name: Check Windows native desktop-cpu, desktop-gpu, visualization, viewport-3d, clipboard & accessibility
+        run: |
+          cargo check --locked -p lutara-platform --all-features
+          cargo check --locked -p lutara-render-gpu --features viewport-3d
+          cargo check --locked -p lutara --no-default-features --features desktop-cpu
+          cargo check --locked -p lutara --no-default-features --features desktop-gpu,visualization,viewport-3d
+          cargo check --locked -p lutara --no-default-features --features accessibility,native-clipboard
+      - name: Run Windows headless unit tests for platform & GPU crates (non-physical session)
+        run: |
+          cargo test --locked -p lutara-platform --all-features --lib
+          cargo test --locked -p lutara-render-gpu --features viewport-3d --lib
+          cargo test --locked -p lutara --no-default-features --features desktop-gpu,viewport-3d --lib

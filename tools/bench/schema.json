@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lutara.kaivylabs.com/schemas/lutara.bench.v1.json",
+  "title": "Lutara Benchmark Record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "recorded_at_utc",
+    "dry_run",
+    "framework",
+    "environment",
+    "workload",
+    "device_policy",
+    "samples",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "lutara.bench.v1"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recorded_at_utc": {
+      "type": "string",
+      "minLength": 10
+    },
+    "dry_run": {
+      "type": "boolean"
+    },
+    "framework": {
+      "type": "object",
+      "required": ["name", "version", "git_commit", "dirty"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "git_commit": { "type": "string" },
+        "dirty": { "type": "boolean" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": [
+        "os",
+        "arch",
+        "target_triple",
+        "backend",
+        "session_type",
+        "presentation_mode",
+        "shader_cache_state",
+        "adapter"
+      ],
+      "properties": {
+        "os": { "type": "string" },
+        "arch": { "type": "string" },
+        "target_triple": { "type": "string" },
+        "cpu_model": { "type": ["string", "null"] },
+        "backend": {
+          "enum": ["logic_only", "cpu_headless", "softbuffer", "vulkan", "dx12", "metal", "other"]
+        },
+        "session_type": {
+          "enum": ["headless", "xvfb", "session0", "console_session_1plus", "desktop_linux", "other"]
+        },
+        "presentation_mode": {
+          "enum": ["logic_only", "cpu_offscreen", "gpu_offscreen", "session0_deferred_surface", "interactive_window"]
+        },
+        "shader_cache_state": {
+          "enum": ["na", "cold", "warm", "mixed", "unknown"]
+        },
+        "adapter": {
+          "type": "object",
+          "required": ["vendor_id", "device_id", "device_type", "name"],
+          "properties": {
+            "vendor_id": { "type": ["string", "null"] },
+            "device_id": { "type": ["string", "null"] },
+            "device_type": { "type": ["string", "null"] },
+            "name": { "type": ["string", "null"] },
+            "driver": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "required": ["id", "variant", "profile", "features", "warmup_runs", "measured_runs"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "variant": { "type": "string" },
+        "profile": { "type": "string" },
+        "features": { "type": "array", "items": { "type": "string" } },
+        "warmup_runs": { "type": "integer", "minimum": 0 },
+        "measured_runs": { "type": "integer", "minimum": 0 },
+        "command_summary": { "type": ["string", "null"] },
+        "notes": { "type": ["string", "null"] }
+      }
+    },
+    "device_policy": {
+      "type": ["object", "null"],
+      "required": [
+        "policy_id",
+        "constructor_path",
+        "block_min_bytes",
+        "block_max_bytes",
+        "max_non_sampler_bindings_cap",
+        "effective_max_non_sampler_bindings"
+      ],
+      "properties": {
+        "policy_id": { "type": "string" },
+        "constructor_path": { "type": "string" },
+        "block_min_bytes": { "type": "integer", "minimum": 1 },
+        "block_max_bytes": { "type": "integer", "minimum": 1 },
+        "max_non_sampler_bindings_cap": { "type": "integer", "minimum": 1 },
+        "effective_max_non_sampler_bindings": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run_index", "duration_ms", "exit_code", "metrics", "allocator_report"],
+        "properties": {
+          "run_index": { "type": "integer", "minimum": 0 },
+          "duration_ms": { "type": "number", "minimum": 0 },
+          "exit_code": { "type": "integer" },
+          "metrics": { "type": "object" },
+          "allocator_report": { "type": ["object", "null"] }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["sample_count", "metrics"],
+      "properties": {
+        "sample_count": { "type": "integer", "minimum": 0 },
+        "metrics": { "type": "object" }
+      }
+    }
+  }
+}

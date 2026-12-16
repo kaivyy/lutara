@@ -1,0 +1,17 @@
+# Canonical LF line endings across Linux and Windows for code, manifests, locks, and scripts.
+*.rs text eol=lf
+*.toml text eol=lf
+*.lock text eol=lf
+*.wgsl text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.png binary
+*.webp binary
+*.ppm binary
+*.ttf binary
+*.ico binary
+research/provenance/*-LICENSE* text eol=lf
+LICENSE-* text eol=lf
+*BSL-1.0-LICENSE text eol=lf

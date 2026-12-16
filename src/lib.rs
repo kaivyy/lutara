@@ -16,22 +16,31 @@ pub mod visual;
 #[cfg(test)]
 extern crate self as lutara;
 
-#[cfg(all(feature = "desktop-gpu", not(target_os = "linux")))]
-compile_error!("The desktop-gpu profile is approved for Linux only.");
-#[cfg(all(feature = "desktop-cpu", not(target_os = "linux")))]
-compile_error!("The desktop-cpu profile is approved for Linux only.");
-#[cfg(all(feature = "accessibility", not(target_os = "linux")))]
-compile_error!("The accessibility profile is approved for Linux only.");
+#[cfg(all(
+    feature = "desktop-gpu",
+    not(any(target_os = "linux", target_os = "windows"))
+))]
+compile_error!("The desktop-gpu profile is approved for Linux and Windows only.");
+#[cfg(all(
+    feature = "desktop-cpu",
+    not(any(target_os = "linux", target_os = "windows"))
+))]
+compile_error!("The desktop-cpu profile is approved for Linux and Windows only.");
+#[cfg(all(
+    feature = "accessibility",
+    not(any(target_os = "linux", target_os = "windows"))
+))]
+compile_error!("The accessibility profile is approved for Linux and Windows only.");
 
 pub use lutara_core::{
     Accent, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
     ChromeCapabilities, Color, ColorSpace, ControlsSide, CursorIcon, CustomMaterial,
     EffectDiagnostic, EffectLimit, EffectOutcome, Electric, ExternalSurface, FillRule, FlutedGlass,
     Glow, Gradient, IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus, LabelTone,
-    Light, LineCap, LiquidGlass, MAX_VECTOR_OPS, Material, Mesh, MultiGradient, Palette, Ramp,
-    Rect, ResizeEdge, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms,
-    Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle,
-    Theme, Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome,
+    Light, LineCap, LiquidGlass, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material, Mesh, MultiGradient,
+    Palette, Ramp, Rect, ResizeEdge, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec,
+    ShaderUniforms, Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign,
+    TextStyle, Theme, Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome,
     WindowDecorations,
 };
 #[cfg(any(
@@ -39,7 +48,7 @@ pub use lutara_core::{
     feature = "cpu-headless",
     all(
         any(feature = "desktop-gpu", feature = "desktop-cpu"),
-        target_os = "linux"
+        any(target_os = "linux", target_os = "windows")
     )
 ))]
 pub use lutara_ui::CustomPaint;
@@ -59,18 +68,24 @@ pub use lutara_ui::{
     TextArea, TextChange, TextInput, Ui, Width,
 };
 
-#[cfg(all(feature = "desktop-cpu", target_os = "linux"))]
+#[cfg(all(
+    feature = "desktop-cpu",
+    any(target_os = "linux", target_os = "windows")
+))]
 pub use lutara_platform::{
     CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_windows,
     run_responsive_cpu_window,
 };
-#[cfg(all(feature = "desktop-gpu", target_os = "linux"))]
+#[cfg(all(
+    feature = "desktop-gpu",
+    any(target_os = "linux", target_os = "windows")
+))]
 pub use lutara_platform::{
     GpuWindow, run_gpu_windows, run_responsive_window, run_window, run_window_with_chrome,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
-    target_os = "linux"
+    any(target_os = "linux", target_os = "windows")
 ))]
 pub use lutara_platform::{WindowRequest, platform_chrome_capabilities};
 
@@ -102,7 +117,7 @@ pub mod prelude {
         feature = "cpu-headless",
         all(
             any(feature = "desktop-gpu", feature = "desktop-cpu"),
-            target_os = "linux"
+            any(target_os = "linux", target_os = "windows")
         )
     ))]
     pub use crate::{CustomPaint, TextEngine};
@@ -112,7 +127,7 @@ pub mod prelude {
     any(feature = "native-clipboard", feature = "accessibility"),
     not(all(
         any(feature = "desktop-gpu", feature = "desktop-cpu"),
-        target_os = "linux"
+        any(target_os = "linux", target_os = "windows")
     ))
 ))]
 use lutara_platform as _;
@@ -123,7 +138,7 @@ pub use lutara_render_cpu::CpuSurface;
     feature = "cpu-headless",
     all(
         any(feature = "desktop-gpu", feature = "desktop-cpu"),
-        target_os = "linux"
+        any(target_os = "linux", target_os = "windows")
     )
 ))]
 pub use lutara_ui::TextEngine;
@@ -138,14 +153,18 @@ mod fx_cases;
         feature = "cpu-headless",
         all(
             any(feature = "desktop-gpu", feature = "desktop-cpu"),
-            target_os = "linux"
+            any(target_os = "linux", target_os = "windows")
         )
     )
 ))]
 #[path = "../examples/shared/arabic.rs"]
 mod arabic_fixture;
 
-#[cfg(all(test, feature = "desktop-gpu", target_os = "linux"))]
+#[cfg(all(
+    test,
+    feature = "desktop-gpu",
+    any(target_os = "linux", target_os = "windows")
+))]
 mod gpu {
     mod offscreen;
 }
@@ -210,7 +229,7 @@ mod tests {
         feature = "cpu-headless",
         all(
             any(feature = "desktop-gpu", feature = "desktop-cpu"),
-            target_os = "linux"
+            any(target_os = "linux", target_os = "windows")
         )
     ))]
     #[test]

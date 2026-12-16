@@ -9,8 +9,8 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/lutara-platform"
 readme = "README.md"
-description = "Linux desktop window lifecycle, custom chrome, softbuffer CPU presenter, clipboard, and accessibility integration for Lutara"
-keywords = ["gui", "windowing", "linux", "accessibility", "lutara"]
+description = "Linux and Windows desktop window lifecycle, custom chrome, softbuffer CPU presenter, clipboard, and accessibility integration for Lutara"
+keywords = ["gui", "windowing", "desktop", "accessibility", "lutara"]
 categories = ["gui", "os", "accessibility"]
 
 [features]
@@ -18,7 +18,7 @@ default = []
 desktop-gpu = ["dep:lutara-core", "dep:lutara-ui", "lutara-ui/text", "dep:lutara-render-gpu", "dep:winit"]
 desktop-cpu = ["dep:lutara-core", "dep:lutara-ui", "lutara-ui/text", "dep:lutara-render-cpu", "dep:winit", "dep:softbuffer"]
 native-clipboard = ["dep:arboard", "dep:lutara-ui"]
-accessibility = ["dep:lutara-ui", "dep:accesskit", "dep:accesskit_unix"]
+accessibility = ["dep:lutara-ui", "dep:accesskit", "dep:accesskit_unix", "dep:accesskit_windows"]
 
 [dependencies]
 lutara-core = { workspace = true, optional = true }
@@ -27,8 +27,16 @@ lutara-render-cpu = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 lutara-render-gpu = { workspace = true, features = ["window"], optional = true }
+winit = { workspace = true, features = ["x11", "wayland", "wayland-dlopen"], optional = true }
+softbuffer = { workspace = true, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"], optional = true }
+arboard = { workspace = true, optional = true }
+accesskit = { workspace = true, optional = true }
+accesskit_unix = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+lutara-render-gpu = { workspace = true, features = ["window"], optional = true }
 winit = { workspace = true, optional = true }
 softbuffer = { workspace = true, optional = true }
 arboard = { workspace = true, optional = true }
 accesskit = { workspace = true, optional = true }
-accesskit_unix = { workspace = true, optional = true }
+accesskit_windows = { workspace = true, optional = true }

@@ -1,5 +1,5 @@
-//! Optional Linux native CPU window presenter backed by stock `softbuffer`.
-//! Reuses Lutara's shared [`CpuSurface`] without pulling any GPU dependencies.
+//! Optional native CPU window presenter (Linux & Windows) backed by stock `softbuffer`.
+//! Reuses Lutara's shared `lutara_render_cpu::CpuSurface` without pulling any GPU dependencies.
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Instant;

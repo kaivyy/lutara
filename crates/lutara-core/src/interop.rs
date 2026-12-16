@@ -69,9 +69,9 @@ impl SurfaceCapabilities {
         }
     }
 
-    /// Capabilities of Lutara's qualified Linux Vulkan 8-bit UNORM compositor.
+    /// Capabilities of Lutara's qualified 8-bit UNORM GPU compositors (Linux Vulkan & Windows DX12).
     /// Wide-gamut Display-P3 and HDR scRGB swapchains remain capability-gated.
-    pub const fn linux_vulkan_srgb(max_texture_dim: u32) -> Self {
+    pub const fn gpu_srgb(max_texture_dim: u32) -> Self {
         Self {
             max_texture_dim,
             supports_external_gpu_texture: true,
@@ -80,6 +80,12 @@ impl SurfaceCapabilities {
             supports_hdr: false,
             native_color_space: ColorSpace::Srgb,
         }
+    }
+
+    /// Capabilities of Lutara's qualified Linux Vulkan 8-bit UNORM compositor.
+    /// Wide-gamut Display-P3 and HDR scRGB swapchains remain capability-gated.
+    pub const fn linux_vulkan_srgb(max_texture_dim: u32) -> Self {
+        Self::gpu_srgb(max_texture_dim)
     }
 
     /// Resolve the effective color space for a requested target, falling back cleanly

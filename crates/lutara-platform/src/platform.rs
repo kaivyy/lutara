@@ -1,4 +1,4 @@
-//! Linux desktop event translation and shared window lifecycle for GPU and CPU presenters.
+//! Desktop event translation and shared window lifecycle for GPU and CPU presenters (Linux & Windows).
 use std::io;
 use std::sync::Arc;
 use std::time::Instant;
@@ -63,73 +63,125 @@ enum Wake {
     Accessibility,
 }
 
-trait Presenter: Sized {
-    fn new(
-        window: Arc<Window>,
-        report_loss: impl Fn(String) + Send + 'static,
-        trace: bool,
-    ) -> Result<Self, String>;
-    fn scene_changed(&mut self);
-    fn motion_changed(&mut self, scene: &Scene);
-    fn surface_suspended(&mut self);
-    fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String>;
+#[derive(Clone, Copy)]
+enum PresenterKind {
+    #[cfg(feature = "desktop-gpu")]
+    Gpu,
+    #[cfg(feature = "desktop-gpu")]
+    SharedGpu,
+    #[cfg(feature = "desktop-cpu")]
+    Cpu,
 }
 
-#[cfg(feature = "desktop-gpu")]
-impl Presenter for lutara_render_gpu::Renderer {
-    fn new(
-        window: Arc<Window>,
-        report_loss: impl Fn(String) + Send + 'static,
-        trace: bool,
-    ) -> Result<Self, String> {
-        lutara_render_gpu::Renderer::new(window, report_loss, trace)
-    }
+enum ActivePresenter {
+    #[cfg(feature = "desktop-gpu")]
+    Gpu(lutara_render_gpu::Renderer),
+    #[cfg(feature = "desktop-gpu")]
+    SharedGpu(multi_window::shared_gpu::SharedGpuPresenter),
+    #[cfg(feature = "desktop-cpu")]
+    Cpu(crate::soft::SoftPresenter),
+}
 
+impl PresenterKind {
+    fn create(
+        self,
+        window: Arc<Window>,
+        report_loss: Box<dyn Fn(String) + Send + 'static>,
+        trace: bool,
+    ) -> Result<ActivePresenter, String> {
+        match self {
+            #[cfg(feature = "desktop-gpu")]
+            Self::Gpu => lutara_render_gpu::Renderer::new(window, report_loss, trace)
+                .map(ActivePresenter::Gpu),
+            #[cfg(feature = "desktop-gpu")]
+            Self::SharedGpu => {
+                multi_window::shared_gpu::SharedGpuPresenter::new(window, report_loss, trace)
+                    .map(ActivePresenter::SharedGpu)
+            }
+            #[cfg(feature = "desktop-cpu")]
+            Self::Cpu => {
+                let _ = report_loss;
+                crate::soft::SoftPresenter::new(window, trace).map(ActivePresenter::Cpu)
+            }
+        }
+    }
+}
+
+impl ActivePresenter {
     fn scene_changed(&mut self) {
-        lutara_render_gpu::Renderer::scene_changed(self);
+        match self {
+            #[cfg(feature = "desktop-gpu")]
+            Self::Gpu(r) => r.scene_changed(),
+            #[cfg(feature = "desktop-gpu")]
+            Self::SharedGpu(r) => r.scene_changed(),
+            #[cfg(feature = "desktop-cpu")]
+            Self::Cpu(r) => r.scene_changed(),
+        }
     }
 
     fn motion_changed(&mut self, scene: &Scene) {
-        lutara_render_gpu::Renderer::motion_changed(self, scene);
+        match self {
+            #[cfg(feature = "desktop-gpu")]
+            Self::Gpu(r) => r.motion_changed(scene),
+            #[cfg(feature = "desktop-gpu")]
+            Self::SharedGpu(r) => r.motion_changed(scene),
+            #[cfg(feature = "desktop-cpu")]
+            Self::Cpu(r) => r.motion_changed(scene),
+        }
     }
 
     fn surface_suspended(&mut self) {
-        lutara_render_gpu::Renderer::surface_suspended(self);
+        match self {
+            #[cfg(feature = "desktop-gpu")]
+            Self::Gpu(r) => r.surface_suspended(),
+            #[cfg(feature = "desktop-gpu")]
+            Self::SharedGpu(r) => r.surface_suspended(),
+            #[cfg(feature = "desktop-cpu")]
+            Self::Cpu(r) => r.surface_suspended(),
+        }
     }
 
     fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
-        lutara_render_gpu::Renderer::draw(self, window, scene)
+        match self {
+            #[cfg(feature = "desktop-gpu")]
+            Self::Gpu(r) => r.draw(window, scene),
+            #[cfg(feature = "desktop-gpu")]
+            Self::SharedGpu(r) => r.draw(window, scene),
+            #[cfg(feature = "desktop-cpu")]
+            Self::Cpu(r) => r.draw(window, scene),
+        }
     }
 }
 
-#[cfg(feature = "desktop-cpu")]
-impl Presenter for crate::soft::SoftPresenter {
-    fn new(
-        window: Arc<Window>,
-        _report_loss: impl Fn(String) + Send + 'static,
-        trace: bool,
-    ) -> Result<Self, String> {
-        crate::soft::SoftPresenter::new(window, trace)
-    }
+enum ActivateCb<'a> {
+    Borrowed(&'a mut dyn FnMut(ElementId, &mut Ui)),
+    Boxed(Box<dyn FnMut(ElementId, &mut Ui) + 'a>),
+}
 
-    fn scene_changed(&mut self) {
-        crate::soft::SoftPresenter::scene_changed(self);
-    }
-
-    fn motion_changed(&mut self, scene: &Scene) {
-        crate::soft::SoftPresenter::motion_changed(self, scene);
-    }
-
-    fn surface_suspended(&mut self) {
-        crate::soft::SoftPresenter::surface_suspended(self);
-    }
-
-    fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
-        crate::soft::SoftPresenter::draw(self, window, scene)
+impl ActivateCb<'_> {
+    fn call(&mut self, id: ElementId, ui: &mut Ui) {
+        match self {
+            Self::Borrowed(f) => f(id, ui),
+            Self::Boxed(f) => f(id, ui),
+        }
     }
 }
 
-/// Open one Linux desktop GPU window. App updates run after dispatch, and the scene
+enum PaintCb<'a> {
+    Borrowed(&'a mut dyn FnMut(&Ui) -> io::Result<Scene>),
+    Boxed(Box<dyn FnMut(&Ui) -> io::Result<Scene> + 'a>),
+}
+
+impl PaintCb<'_> {
+    fn call(&mut self, ui: &Ui) -> io::Result<Scene> {
+        match self {
+            Self::Borrowed(f) => f(ui),
+            Self::Boxed(f) => f(ui),
+        }
+    }
+}
+
+/// Open one desktop GPU window. App updates run after dispatch, and the scene
 /// is rebuilt only when the UI is dirty.
 #[cfg(feature = "desktop-gpu")]
 pub fn run_window(
@@ -149,49 +201,51 @@ pub fn run_responsive_window(
     title: &str,
     size: [u32; 2],
     ui: Ui,
-    activate: impl FnMut(ElementId, &mut Ui),
-    resize: impl FnMut(Rect, &mut Ui),
-    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    mut activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    mut paint: impl FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
-    run_desktop::<lutara_render_gpu::Renderer>(
+    run_desktop_concrete(
+        PresenterKind::Gpu,
         title,
         size,
         WindowDecorations::Native,
         ui,
-        activate,
-        resize,
-        paint,
+        &mut activate,
+        &mut resize,
+        &mut paint,
         trace,
     )
 }
 
-/// Open one Linux desktop GPU window with explicit native, borderless, or custom client-side chrome.
+/// Open one desktop GPU window with explicit native, borderless, or custom client-side chrome.
 #[cfg(feature = "desktop-gpu")]
 pub fn run_window_with_chrome(
     title: &str,
     size: [u32; 2],
     decorations: WindowDecorations,
     ui: Ui,
-    activate: impl FnMut(ElementId, &mut Ui),
-    resize: impl FnMut(Rect, &mut Ui),
-    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    mut activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    mut paint: impl FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
-    run_desktop::<lutara_render_gpu::Renderer>(
+    run_desktop_concrete(
+        PresenterKind::Gpu,
         title,
         size,
         decorations,
         ui,
-        activate,
-        resize,
-        paint,
+        &mut activate,
+        &mut resize,
+        &mut paint,
         trace,
     )
 }
 
-/// Open one Linux desktop CPU window using Lutara's shared [`crate::CpuSurface`] and stock
-/// `softbuffer`. Requires no GPU or Vulkan dependencies.
+/// Open one desktop CPU window using Lutara's shared `lutara_render_cpu::CpuSurface` and stock
+/// `softbuffer`. Requires no GPU dependencies.
 #[cfg(feature = "desktop-cpu")]
 pub fn run_cpu_window(
     title: &str,
@@ -210,72 +264,77 @@ pub fn run_responsive_cpu_window(
     title: &str,
     size: [u32; 2],
     ui: Ui,
-    activate: impl FnMut(ElementId, &mut Ui),
-    resize: impl FnMut(Rect, &mut Ui),
-    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    mut activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    mut paint: impl FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
-    run_desktop::<crate::soft::SoftPresenter>(
+    run_desktop_concrete(
+        PresenterKind::Cpu,
         title,
         size,
         WindowDecorations::Native,
         ui,
-        activate,
-        resize,
-        paint,
+        &mut activate,
+        &mut resize,
+        &mut paint,
         trace,
     )
 }
 
-/// Open one Linux desktop CPU window with explicit native, borderless, or custom client-side chrome.
+/// Open one desktop CPU window with explicit native, borderless, or custom client-side chrome.
 #[cfg(feature = "desktop-cpu")]
 pub fn run_cpu_window_with_chrome(
     title: &str,
     size: [u32; 2],
     decorations: WindowDecorations,
     ui: Ui,
-    activate: impl FnMut(ElementId, &mut Ui),
-    resize: impl FnMut(Rect, &mut Ui),
-    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    mut activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    mut paint: impl FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
-    run_desktop::<crate::soft::SoftPresenter>(
+    run_desktop_concrete(
+        PresenterKind::Cpu,
         title,
         size,
         decorations,
         ui,
-        activate,
-        resize,
-        paint,
+        &mut activate,
+        &mut resize,
+        &mut paint,
         trace,
     )
 }
 
+#[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn run_desktop<R: Presenter>(
+fn run_desktop_concrete(
+    presenter: PresenterKind,
     title: &str,
     size: [u32; 2],
     decorations: WindowDecorations,
     ui: Ui,
-    activate: impl FnMut(ElementId, &mut Ui),
-    mut resize: impl FnMut(Rect, &mut Ui),
-    paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    activate: &mut dyn FnMut(ElementId, &mut Ui),
+    resize: &mut dyn FnMut(Rect, &mut Ui),
+    paint: &mut dyn FnMut(&Ui) -> io::Result<Scene>,
     trace: bool,
 ) -> io::Result<()> {
     let event_loop = EventLoop::<Wake>::with_user_event()
         .build()
         .map_err(io::Error::other)?;
     event_loop.set_control_flow(ControlFlow::Wait);
-    let mut app = Desktop::<_, _, R> {
+    let mut app = Desktop {
+        presenter,
+        resize,
+        pointer: None,
+        bounds: None,
         title,
         size,
         decorations,
         ui,
-        activate,
-        resize: &mut resize,
-        pointer: None,
-        bounds: None,
-        paint,
+        activate: ActivateCb::Borrowed(activate),
+        paint: PaintCb::Borrowed(paint),
         trace,
         proxy: event_loop.create_proxy(),
         live: None,
@@ -290,7 +349,8 @@ fn run_desktop<R: Presenter>(
         .map_or(Ok(()), |error| Err(io::Error::other(error)))
 }
 
-struct Desktop<'a, A, P, R> {
+struct Desktop<'a> {
+    presenter: PresenterKind,
     resize: &'a mut dyn FnMut(Rect, &mut Ui),
     pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
     bounds: Option<Rect>,
@@ -298,11 +358,11 @@ struct Desktop<'a, A, P, R> {
     size: [u32; 2],
     decorations: WindowDecorations,
     ui: Ui,
-    activate: A,
-    paint: P,
+    activate: ActivateCb<'a>,
+    paint: PaintCb<'a>,
     trace: bool,
     proxy: EventLoopProxy<Wake>,
-    live: Option<Live<R>>,
+    live: Option<Live>,
     error: Option<String>,
     requests: u64,
     redraws: u64,
@@ -310,9 +370,9 @@ struct Desktop<'a, A, P, R> {
     presentation_requests: u64,
 }
 
-struct Live<R> {
+struct Live {
     motion_clock: Option<Instant>,
-    renderer: R,
+    renderer: ActivePresenter,
     window: Arc<Window>,
     scene: Option<Scene>,
     cursor: Option<PhysicalPosition<f64>>,
@@ -326,7 +386,7 @@ struct Live<R> {
     #[cfg(feature = "native-clipboard")]
     clipboard: crate::clipboard::LazyClipboard,
     #[cfg(feature = "accessibility")]
-    a11y: crate::accessibility::LinuxAccessibility,
+    a11y: crate::accessibility::PlatformAccessibility,
 }
 
 fn sanitized_scale_factor(scale: f64) -> f64 {
@@ -376,7 +436,7 @@ fn window_logical_bounds(window: &Window) -> (Rect, Rect) {
     (outer, inner)
 }
 
-impl<R> Live<R> {
+impl Live {
     fn drawable(&self) -> bool {
         let size = self.window.inner_size();
         !self.occluded && drawable_size(size.width, size.height)
@@ -410,12 +470,7 @@ impl<R> Live<R> {
     }
 }
 
-impl<A, P, R> Desktop<'_, A, P, R>
-where
-    A: FnMut(ElementId, &mut Ui),
-    P: FnMut(&Ui) -> io::Result<Scene>,
-    R: Presenter,
-{
+impl Desktop<'_> {
     fn sync_ime(&mut self) {
         let ime_now = __platform::ime_allowed(&self.ui);
         let ime_area = self.ui.ime_cursor_area();
@@ -540,7 +595,7 @@ where
             )
         }
         if let Some(id) = self.ui.dispatch(input) {
-            (self.activate)(id, &mut self.ui);
+            self.activate.call(id, &mut self.ui);
             if self.trace {
                 eprintln!("activation {id:?}");
             }
@@ -585,7 +640,7 @@ where
             {
                 live.renderer.motion_changed(scene);
             } else {
-                live.scene = Some((self.paint)(&self.ui).map_err(|e| e.to_string())?);
+                live.scene = Some(self.paint.call(&self.ui).map_err(|e| e.to_string())?);
                 live.renderer.scene_changed();
             }
         }
@@ -612,20 +667,21 @@ where
     }
 }
 
-impl<A, P, R> ApplicationHandler<Wake> for Desktop<'_, A, P, R>
-where
-    A: FnMut(ElementId, &mut Ui),
-    P: FnMut(&Ui) -> io::Result<Scene>,
-    R: Presenter,
-{
+impl ApplicationHandler<Wake> for Desktop<'_> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.live.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
+        #[allow(unused_mut)]
+        let mut attrs = Window::default_attributes()
             .with_title(self.title)
             .with_decorations(matches!(self.decorations, WindowDecorations::Native))
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
+        #[cfg(all(target_os = "windows", feature = "accessibility"))]
+        {
+            // accesskit_windows::SubclassingAdapter panics if attached to an already-visible HWND.
+            attrs = attrs.with_visible(false);
+        }
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
             Err(error) => return self.stop(event_loop, format!("create native window: {error}")),
@@ -640,30 +696,37 @@ where
                 LogicalSize::new(ar.saturating_sub(al).max(1), ab.saturating_sub(at).max(1)),
             );
         }
+        #[cfg(feature = "accessibility")]
+        let a11y = {
+            let a11y_proxy = self.proxy.clone();
+            let mut a11y = match crate::accessibility::PlatformAccessibility::new_for_window(
+                &window,
+                self.title,
+                move || {
+                    let _ = a11y_proxy.send_event(Wake::Accessibility);
+                },
+            ) {
+                Ok(a11y) => a11y,
+                Err(error) => return self.stop(event_loop, error),
+            };
+            let (outer, inner) = window_logical_bounds(&window);
+            a11y.set_bounds(outer, inner);
+            a11y.update_focus(window.has_focus());
+            a11y
+        };
         let proxy = self.proxy.clone();
-        let renderer = match R::new(
+        let renderer = match self.presenter.create(
             Arc::clone(&window),
-            move |detail| {
+            Box::new(move |detail| {
                 let _ = proxy.send_event(Wake::Error(detail));
-            },
+            }),
             self.trace,
         ) {
             Ok(renderer) => renderer,
             Err(error) => return self.stop(event_loop, error),
         };
-        #[cfg(feature = "accessibility")]
-        let mut a11y = {
-            let a11y_proxy = self.proxy.clone();
-            crate::accessibility::LinuxAccessibility::new(self.title, move || {
-                let _ = a11y_proxy.send_event(Wake::Accessibility);
-            })
-        };
-        #[cfg(feature = "accessibility")]
-        {
-            let (outer, inner) = window_logical_bounds(&window);
-            a11y.set_bounds(outer, inner);
-            a11y.update_focus(window.has_focus());
-        }
+        #[cfg(all(target_os = "windows", feature = "accessibility"))]
+        window.set_visible(true);
         self.live = Some(Live {
             motion_clock: None,
             renderer,
@@ -700,7 +763,7 @@ where
                     let ui = &mut self.ui;
                     let trace = self.trace;
                     live.a11y.drain_actions(ui, |id, ui| {
-                        activate(id, ui);
+                        activate.call(id, ui);
                         if trace {
                             eprintln!("accessibility activation {id:?}");
                         }
@@ -1057,5 +1120,5 @@ mod tests {
 }
 
 #[cfg(any(feature = "desktop-cpu", feature = "desktop-gpu"))]
-#[path = "windows.rs"]
-pub mod windows;
+#[path = "multi_window.rs"]
+pub mod multi_window;

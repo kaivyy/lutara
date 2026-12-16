@@ -3,6 +3,7 @@ accesskit	0.25.2	4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051b
 accesskit_atspi_common	0.21.2	49d8189d4f4ea662799d2ecfc5274643d6c00ae0537f3b117e59cb71674ebb0a	MIT OR Apache-2.0
 accesskit_consumer	0.39.3	d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d	MIT OR Apache-2.0
 accesskit_unix	0.24.2	f3306042385f495780540ed0689c8caf3b976b13a6caccda93be9b745417060e	MIT OR Apache-2.0
+accesskit_windows	0.35.3	2cf48dbd04039df6029473f97881c7302010896ff48fa1d967422f312f44a12c	MIT OR Apache-2.0
 android-activity	0.6.1	0f2a1bb052857d5dd49572219344a7332b31b76405648eabac5bc68978251bcd	non-linux-lock-entry
 android-properties	0.2.2	fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04	non-linux-lock-entry
 android_system_properties	0.1.7	204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f	non-linux-lock-entry
@@ -24,7 +25,7 @@ atspi-proxies	0.13.0	2230e48787ed3eb4088996eab66a32ca20c0b67bbd4fd6cdfe79f04f1f0
 blocking	1.7.0	a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa	Apache-2.0 OR MIT
 bumpalo	3.20.4	87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db	non-linux-lock-entry
 bytes	1.12.2	776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c	MIT
-clipboard-win	5.5.0	9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f	non-linux-lock-entry
+clipboard-win	5.5.0	9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f	BSL-1.0
 combine	4.6.10	4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22	non-linux-lock-entry
 crunchy	0.2.4	460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5	non-linux-lock-entry
 ctor	0.10.1	83cf0d42651b16c6dfe68685716d18480d18a9c39c62d76e8cf3eb6ed5d8bcbf	Apache-2.0 OR MIT
@@ -32,7 +33,7 @@ dtor	0.8.1	edf234dd1594d6dd434a8fb8cada51ddbbc593e40e4a01556a0b31c62da2775b	Apac
 endi	1.1.1	66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099	MIT
 enumflags2	0.7.12	1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef	MIT OR Apache-2.0
 enumflags2_derive	0.7.12	67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827	MIT OR Apache-2.0
-error-code	3.4.0	0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7	non-linux-lock-entry
+error-code	3.4.0	0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7	BSL-1.0
 event-listener	5.4.2	5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2	Apache-2.0 OR MIT
 event-listener-strategy	0.5.4	8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93	Apache-2.0 OR MIT
 fastrand	2.5.0	da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223	Apache-2.0 OR MIT
@@ -81,6 +82,7 @@ portable-atomic	1.15.0	05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d
 portable-atomic-util	0.2.8	10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715	Apache-2.0 OR MIT
 proc-macro-crate	3.5.0	e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f	MIT OR Apache-2.0
 r-efi	7.2.0	985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4	non-linux-lock-entry
+range-alloc	0.1.5	ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08	MIT OR Apache-2.0
 redox_syscall	0.4.1	4722d768eff46b75989dd134e5c353f0d6296e5aaa3132e776cbdb56be7731aa	non-linux-lock-entry
 redox_syscall	0.5.18	ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d	MIT
 redox_syscall	0.9.5	580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd	non-linux-lock-entry

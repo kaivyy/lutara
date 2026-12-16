@@ -1,16 +1,24 @@
-//! Strictly opt-in Linux accessibility bridge backed by stock `accesskit` and `accesskit_unix`.
+//! Strictly opt-in platform accessibility bridge backed by stock `accesskit`,
+//! `accesskit_unix` (Linux AT-SPI), and `accesskit_windows` (Windows UI Automation).
 //!
 //! Uses Lutara's existing [`SemanticTree`] and [`Ui::perform`] as the single source of truth.
 //! Never exposes AccessKit types through public Lutara APIs, never fabricates unmounted
-//! collection rows, and skips tree construction completely while AT-SPI is inactive.
+//! collection rows, and skips tree construction completely while AT-SPI / UIA is inactive.
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "linux")]
+use accesskit::DeactivationHandler;
 use accesskit::{
-    Action as AkAction, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node,
-    NodeId, Rect as AkRect, Role as AkRole, Toggled, TreeId, TreeInfo, TreeUpdate,
+    Action as AkAction, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId,
+    Rect as AkRect, Role as AkRole, Toggled, TreeId, TreeInfo, TreeUpdate,
 };
+#[cfg(all(
+    any(feature = "desktop-gpu", feature = "desktop-cpu"),
+    target_os = "windows"
+))]
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use lutara_ui::{
     Action, ElementId, Rect, Role, SemanticTree, SemanticTreeNode, Subject, Target, Ui,
@@ -236,13 +244,20 @@ impl AccessKitBridge {
     }
 }
 
-/// Window-owned Linux AT-SPI adapter with lazy tree publication.
+/// Window-owned platform accessibility adapter (Linux AT-SPI / Windows UIA) with lazy tree publication.
 #[cfg_attr(
-    not(any(feature = "desktop-gpu", feature = "desktop-cpu", test)),
+    not(any(
+        feature = "desktop-gpu",
+        feature = "desktop-cpu",
+        all(test, target_os = "linux")
+    )),
     allow(dead_code)
 )]
-pub(crate) struct LinuxAccessibility {
+pub(crate) struct PlatformAccessibility {
+    #[cfg(target_os = "linux")]
     adapter: accesskit_unix::Adapter,
+    #[cfg(target_os = "windows")]
+    adapter: accesskit_windows::SubclassingAdapter,
     bridge: AccessKitBridge,
     pending_actions: Arc<Mutex<Vec<ActionRequest>>>,
     active: Arc<AtomicBool>,
@@ -250,10 +265,15 @@ pub(crate) struct LinuxAccessibility {
 }
 
 #[cfg_attr(
-    not(any(feature = "desktop-gpu", feature = "desktop-cpu", test)),
+    not(any(
+        feature = "desktop-gpu",
+        feature = "desktop-cpu",
+        all(test, target_os = "linux")
+    )),
     allow(dead_code)
 )]
-impl LinuxAccessibility {
+impl PlatformAccessibility {
+    #[cfg(target_os = "linux")]
     pub(crate) fn new(title: impl Into<String>, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let active = Arc::new(AtomicBool::new(false));
         let pending_actions = Arc::new(Mutex::new(Vec::new()));
@@ -278,25 +298,85 @@ impl LinuxAccessibility {
         }
     }
 
+    #[cfg(any(feature = "desktop-gpu", feature = "desktop-cpu"))]
+    pub(crate) fn new_for_window(
+        window: &winit::window::Window,
+        title: impl Into<String>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = window;
+            Ok(Self::new(title, wake))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let handle = window
+                .window_handle()
+                .map_err(|e| format!("acquire Win32 handle for UIA: {e}"))?;
+            let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+                return Err("expected Win32 window handle for UI Automation".into());
+            };
+            let hwnd = accesskit_windows::HWND(win32.hwnd.get() as *mut std::ffi::c_void);
+            let active = Arc::new(AtomicBool::new(false));
+            let pending_actions = Arc::new(Mutex::new(Vec::new()));
+            let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+            // SubclassingAdapter::new is safe and requires the window to remain invisible until constructed.
+            let adapter = accesskit_windows::SubclassingAdapter::new(
+                hwnd,
+                DeferredActivation {
+                    active: Arc::clone(&active),
+                    wake: Arc::clone(&wake),
+                },
+                QueuedActions {
+                    pending: Arc::clone(&pending_actions),
+                    wake,
+                },
+            );
+            Ok(Self {
+                adapter,
+                bridge: AccessKitBridge::new(title),
+                pending_actions,
+                active,
+                updates_published: 0,
+            })
+        }
+    }
+
     pub(crate) fn set_bounds(&mut self, outer: Rect, inner: Rect) {
+        #[cfg(target_os = "linux")]
         self.adapter
             .set_root_window_bounds(ak_rect(outer), ak_rect(inner));
+        #[cfg(target_os = "windows")]
+        let _ = (outer, inner);
     }
 
     pub(crate) fn update_focus(&mut self, focused: bool) {
+        #[cfg(target_os = "linux")]
         self.adapter.update_window_focus_state(focused);
+        #[cfg(target_os = "windows")]
+        let _ = focused;
     }
 
-    /// Publish an updated accessibility tree only when AT-SPI is active or pending initial tree.
+    /// Publish an updated accessibility tree only when AT-SPI/UIA is active or pending initial tree.
     /// Does zero work and skips `Ui::export_hierarchy()` completely while inactive.
     pub(crate) fn sync_if_active(&mut self, ui: &Ui) -> bool {
         let bridge = &mut self.bridge;
         let mut built = false;
+        #[cfg(target_os = "linux")]
         self.adapter.update_if_active(|| {
             built = true;
             let tree = ui.export_hierarchy();
             bridge.build_update(&tree)
         });
+        #[cfg(target_os = "windows")]
+        if let Some(events) = self.adapter.update_if_active(|| {
+            built = true;
+            let tree = ui.export_hierarchy();
+            bridge.build_update(&tree)
+        }) {
+            events.raise();
+        }
         if built {
             self.updates_published += 1;
         }
@@ -332,6 +412,10 @@ impl LinuxAccessibility {
     }
 }
 
+#[cfg_attr(
+    not(any(feature = "desktop-gpu", feature = "desktop-cpu", test)),
+    allow(dead_code)
+)]
 struct DeferredActivation {
     active: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -341,12 +425,16 @@ impl ActivationHandler for DeferredActivation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         self.active.store(true, Ordering::Release);
         (self.wake)();
-        // Returning None puts accesskit_unix into AdapterState::Pending so the main UI
+        // Returning None puts the AccessKit adapter into pending/placeholder state so the main UI
         // thread builds and supplies the full TreeUpdate via `update_if_active`.
         None
     }
 }
 
+#[cfg_attr(
+    not(any(feature = "desktop-gpu", feature = "desktop-cpu", test)),
+    allow(dead_code)
+)]
 struct QueuedActions {
     pending: Arc<Mutex<Vec<ActionRequest>>>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -364,8 +452,10 @@ impl ActionHandler for QueuedActions {
     }
 }
 
+#[cfg(target_os = "linux")]
 struct ClearActivation(Arc<AtomicBool>);
 
+#[cfg(target_os = "linux")]
 impl DeactivationHandler for ClearActivation {
     fn deactivate_accessibility(&mut self) {
         self.0.store(false, Ordering::Release);
@@ -646,11 +736,12 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn lazy_linux_adapter_skips_updates_when_inactive_and_drops_cleanly() {
         let mut ui = Ui::default();
         ui.set_view(sample_view(false, 40, 0));
-        let mut a11y = LinuxAccessibility::new("Lutara Lazy", || {});
+        let mut a11y = PlatformAccessibility::new("Lutara Lazy", || {});
         a11y.set_bounds(Rect::new(0, 0, 560, 480), Rect::new(0, 0, 560, 480));
         a11y.update_focus(true);
         // In a headless environment without AT-SPI/Orca, adapter stays inactive and skips tree export.
@@ -661,6 +752,42 @@ mod tests {
         }
         a11y.drain_actions(&mut ui, |_, _| {});
         drop(a11y);
+    }
+
+    #[test]
+    fn deferred_activation_and_bounded_action_queue_work_portably() {
+        use std::sync::atomic::AtomicUsize;
+
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let wakes_act = Arc::clone(&wakes);
+        let wakes_q = Arc::clone(&wakes);
+        let active = Arc::new(AtomicBool::new(false));
+        let mut activation = DeferredActivation {
+            active: Arc::clone(&active),
+            wake: Arc::new(move || {
+                wakes_act.fetch_add(1, Ordering::Relaxed);
+            }),
+        };
+        assert!(activation.request_initial_tree().is_none());
+        assert!(active.load(Ordering::Acquire));
+
+        let pending = Arc::new(Mutex::new(Vec::new()));
+        let mut queue = QueuedActions {
+            pending: Arc::clone(&pending),
+            wake: Arc::new(move || {
+                wakes_q.fetch_add(1, Ordering::Relaxed);
+            }),
+        };
+        for idx in 0..80 {
+            queue.do_action(ActionRequest {
+                action: AkAction::Click,
+                target_tree: TreeId::ROOT,
+                target_node: NodeId(idx + 2),
+                data: None,
+            });
+        }
+        assert_eq!(pending.lock().unwrap().len(), 64);
+        assert_eq!(wakes.load(Ordering::Relaxed), 81);
     }
 
     #[test]

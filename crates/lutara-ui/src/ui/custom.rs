@@ -147,8 +147,14 @@ impl Custom {
         self
     }
 
-    /// Optional shared surface style tokens forwarded into [`CustomPaint::surface`]
-    /// and used by the default headless fallback painter.
+    #[cfg_attr(
+        feature = "text",
+        doc = "Optional shared surface style tokens forwarded into [`CustomPaint::surface`] and used by the default headless fallback painter."
+    )]
+    #[cfg_attr(
+        not(feature = "text"),
+        doc = "Optional shared surface style tokens forwarded into `CustomPaint::surface` (available when the `text` feature is enabled) and used by the default headless fallback painter."
+    )]
     pub fn surface(mut self, surface: SurfaceStyle) -> Self {
         self.surface = surface;
         self
