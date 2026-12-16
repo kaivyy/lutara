@@ -6,6 +6,7 @@ mod accents;
 mod choice_paint;
 mod choices;
 mod components;
+mod composites;
 mod custom;
 pub use custom::Custom;
 #[cfg(feature = "text")]

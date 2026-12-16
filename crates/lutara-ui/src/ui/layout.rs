@@ -581,6 +581,26 @@ impl Row {
         self
     }
 
+    /// Set a draft for a direct numeric child, including date and time fields.
+    /// Returns None for an unknown key, non-numeric field or invalid draft.
+    /// The committed value remains authoritative until a numeric_change proposal.
+    pub fn numeric_draft(mut self, key: &str, draft: String) -> Option<Self> {
+        if !super::forms::valid_draft(&draft) {
+            return None;
+        }
+        for child in &mut self.0.children {
+            if let Child::Leaf(leaf) = child
+                && leaf.key() == key
+                && let Leaf::TextInput(field) = leaf
+                && matches!(field.field.kind, super::forms::Kind::Number { .. })
+            {
+                field.field.value = draft;
+                return Some(self);
+            }
+        }
+        None
+    }
+
     /// Add a labelled field to the group.
     pub fn text_input(mut self, field: TextInput) -> Self {
         self.0.children.push(Child::Leaf(Leaf::TextInput(field)));

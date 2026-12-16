@@ -111,7 +111,7 @@ jobs:
           REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-          python3 tools/workspace.py "$REQUESTED_VERSION"
+          python3 tools/workspace.py "$REQUESTED_VERSION" --manifest-only
       - name: Exchange GitHub OIDC JWT for short-lived crates.io token
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6

@@ -118,33 +118,37 @@ impl CommandRegistry {
     pub fn search(&self, query: &str, max_results: usize) -> Vec<&CommandSpec> {
         let q = query.trim().to_lowercase();
         let cap = max_results.clamp(1, 12);
-        let mut scored: Vec<(i32, &CommandSpec)> = self
-            .commands
-            .iter()
-            .filter_map(|cmd| {
-                if q.is_empty() {
-                    return Some((if cmd.enabled { 10 } else { 0 }, cmd));
-                }
-                let hay = format!("{} {}", cmd.category, cmd.label).to_lowercase();
-                let score = if cmd.label.to_lowercase().starts_with(&q) {
-                    100
-                } else if hay.contains(&q) {
-                    60
-                } else {
-                    // Subsequence fuzzy match
-                    let mut qi = q.chars().peekable();
-                    for ch in hay.chars() {
-                        if qi.peek() == Some(&ch) {
-                            qi.next();
-                        }
+        let mut scored: Vec<(i32, &CommandSpec)> = Vec::with_capacity(cap);
+        for entry in self.commands.iter().filter_map(|cmd| {
+            if q.is_empty() {
+                return Some((if cmd.enabled { 10 } else { 0 }, cmd));
+            }
+            let hay = format!("{} {}", cmd.category, cmd.label).to_lowercase();
+            let score = if cmd.label.to_lowercase().starts_with(&q) {
+                100
+            } else if hay.contains(&q) {
+                60
+            } else {
+                // Subsequence fuzzy match
+                let mut qi = q.chars().peekable();
+                for ch in hay.chars() {
+                    if qi.peek() == Some(&ch) {
+                        qi.next();
                     }
-                    if qi.peek().is_none() { 25 } else { return None }
-                };
-                Some((score + if cmd.enabled { 10 } else { -20 }, cmd))
-            })
-            .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
-        scored.into_iter().take(cap).map(|(_, c)| c).collect()
+                }
+                if qi.peek().is_none() { 25 } else { return None }
+            };
+            Some((score + if cmd.enabled { 10 } else { -20 }, cmd))
+        }) {
+            let pos = scored.partition_point(|e| e.0 >= entry.0);
+            if pos < cap {
+                if scored.len() == cap {
+                    scored.pop();
+                }
+                scored.insert(pos, entry);
+            }
+        }
+        scored.into_iter().map(|(_, c)| c).collect()
     }
 }
 

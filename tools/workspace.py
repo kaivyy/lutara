@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,26 +27,38 @@ def publish_order(metadata):
     return list(TopologicalSorter(graph).static_order())
 
 
-def release_plan(version):
+def approved_manifests(version):
+    """Auth-only jobs have no Rust toolchain. Never invoke Cargo on that path."""
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+", version):
         raise ValueError("Expected development version")
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1"], cwd=ROOT))
-    order = publish_order(metadata)
-    approved = (ROOT / "tools/release-packages.txt").read_text().splitlines()
-    if sorted(order) != sorted(approved) or "lutara" not in order:
-        raise ValueError("Review package ownership and Trusted Publishing before changing the release list")
-    for pkg in metadata["packages"]:
-        name = pkg["name"]
-        if name not in order:
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+    if workspace["package"]["version"] != version:
+        raise ValueError("Requested version differs from workspace")
+    allowed = (ROOT / "tools/release-packages.txt").read_text().splitlines()
+    packages = []
+    for directory in workspace["members"]:
+        pkg = tomllib.loads((ROOT / directory / "Cargo.toml").read_text())["package"]
+        if pkg.get("publish") is False:
             continue
-        directory = ROOT if name == "lutara" else ROOT / "crates" / name
-        if Path(pkg["manifest_path"]) != directory / "Cargo.toml" or pkg["version"] != version:
-            raise ValueError(f"{name}: incorrect directory or version")
-        if len(pkg["keywords"]) > 5 or len(pkg["categories"]) > 5:
+        name = pkg["name"]
+        if directory != ("." if name == "lutara" else f"crates/{name}"):
+            raise ValueError(f"{name}: unexpected package directory")
+        if pkg["version"] not in (version, {"workspace": True}):
+            raise ValueError(f"{name}: unexpected version")
+        if any(len(pkg.get(field, [])) > 5 for field in ("keywords", "categories")):
             raise ValueError(f"{name}: excessive keywords or categories")
-    return order
+        packages.append(name)
+    if sorted(packages) != sorted(allowed) or "lutara" not in packages:
+        raise ValueError("Review package ownership and Trusted Publishing before changing the release list")
+    return packages
 
 
 if __name__ == "__main__":
-    print(*release_plan(sys.argv[1]), sep="\n")
+    packages = approved_manifests(sys.argv[1])
+    if "--manifest-only" not in sys.argv:
+        metadata = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1"], cwd=ROOT))
+        order = publish_order(metadata)
+        if sorted(packages) != sorted(order):
+            raise ValueError("Cargo and manifest package sets disagree")
+        print(*order, sep="\n")

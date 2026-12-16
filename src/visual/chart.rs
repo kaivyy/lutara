@@ -385,23 +385,91 @@ impl Chart {
         }
     }
 
-    /// Compute bounded histogram bin counts over `[lo, hi]` with `bins` (`1..=256`).
+    /// Draw one OHLC candle in data coordinates. Rejects inconsistent quotes,
+    /// nonpositive widths and unrepresentable coordinates before painting.
+    pub fn candle(
+        self,
+        scene: &mut Scene,
+        x: f64,
+        width: f64,
+        [open, high, low, close]: [f64; 4],
+        color: Color,
+    ) -> bool {
+        if !(width > 0. && low <= open && open <= high && low <= close && close <= high) {
+            return false;
+        }
+        let half = width * 0.5;
+        let (Some(top), Some(bottom), Some(left), Some(right)) = (
+            self.map([x, high]),
+            self.map([x, low]),
+            self.map([x - half, open]),
+            self.map([x + half, close]),
+        ) else {
+            return false;
+        };
+        if ![top, bottom, left, right]
+            .iter()
+            .flatten()
+            .all(|v| v.is_finite())
+        {
+            return false;
+        }
+        let [x, y] = top.map(|v| v.round() as i32);
+        let end = bottom[1].round() as i32;
+        let [l, a] = left.map(|v| v.round() as i32);
+        let [r, b] = right.map(|v| v.round() as i32);
+        let (t, d) = (a.min(b), a.max(b));
+        let clip = self.view.rect;
+        if y < t {
+            scene.rect(Rect::new(x, y, 1, t.saturating_sub(y)), clip, color);
+        }
+        scene.rect(
+            Rect::new(
+                l,
+                t,
+                r.saturating_sub(l).saturating_add(1),
+                d.saturating_sub(t).saturating_add(1),
+            ),
+            clip,
+            color,
+        );
+        if end > d {
+            scene.rect(Rect::new(x, d + 1, 1, end.saturating_sub(d)), clip, color);
+        }
+        true
+    }
+
+    /// Up to 256 bins, left inclusive, final bin includes hi. Invalid or
+    /// indistinguishable edges return no bins. Counts saturate at u32::MAX.
     pub fn histogram_bins(values: &[f64], lo: f64, hi: f64, bins: usize) -> Vec<(f64, f64, u32)> {
+        if !lo.is_finite() || !hi.is_finite() || lo >= hi {
+            return vec![];
+        }
         let n = bins.clamp(1, 256);
-        let span = (hi - lo).max(1e-12);
-        let mut counts = vec![0u32; n];
+        let mut result = Vec::with_capacity(n);
+        let mut start = lo;
+        for i in 1..=n {
+            let t = i as f64 / n as f64;
+            let end = if i == n {
+                hi
+            } else if (hi - lo).is_finite() {
+                lo + (hi - lo) * t
+            } else {
+                lo * (1. - t) + hi * t
+            };
+            if end <= start {
+                return vec![];
+            }
+            result.push((start, end, 0u32));
+            start = end;
+        }
         for &v in values {
-            if v.is_finite() && v >= lo && v <= hi {
-                let idx = (((v - lo) / span) * n as f64).floor() as usize;
-                counts[idx.min(n - 1)] += 1;
+            if (lo..=hi).contains(&v) {
+                let idx = result.partition_point(|&(_, end, _)| end <= v).min(n - 1);
+                result[idx].2 = result[idx].2.saturating_add(1);
             }
         }
-        let step = span / n as f64;
-        counts
-            .into_iter()
-            .enumerate()
-            .map(|(i, c)| (lo + i as f64 * step, lo + (i + 1) as f64 * step, c))
-            .collect()
+        result
     }
 }
 #[derive(Clone, Copy)]

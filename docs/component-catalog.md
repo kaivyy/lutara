@@ -1,0 +1,189 @@
+# Component contracts · unreleased Phase 4F
+
+This is the source index. Run `python3 tools/components.py` to emit searchable JSON with
+snake_case IDs, source locations, public signatures and links to tests. Import via
+`lutara`. The names in the first column include search terms, recipes and variants.
+They are **not** a count of independent widgets. Existing means present in dev.4,
+not universal qualification. New and enhanced rows require the development tree.
+Compositions share their children's dispatch, keyboard behavior, styling and roles.
+A dash means no supported entry point. The application owns committed state.
+
+Use [API conventions](api-design-guidelines.md) and [profile limits](platforms-and-features.md).
+With default features inspect the tree without a renderer. For ordinary UI pixels
+choose cpu-headless, desktop-cpu or desktop-gpu. For visualization enable the
+software canvas explicitly. Editor models have no implicit rendering. Use
+`Ui::semantics` for scoped IDs, labels, bounds, focus, disabled flags and proposals.
+Reacquire targets for `Ui::perform` after replacement. Never log secret values.
+Keyboard actions on composites apply to their individual children.
+
+## Forms
+
+| Search term | Facade entry | Decision | Interaction and limits |
+|---|---|---|---|
+| Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost and destructive skins |
+| IconButton | Button::icon | composed | Keep an accessible text label. Icon-only hiding is not implied |
+| ToggleButton | Checkbox::new | composed | Boolean proposal with Space, checkbox semantics |
+| SplitButton | Row::split_button | new | Primary button and labelled menu have separate focus. Supply distinct keys |
+| ButtonGroup | Row::toolbar | composed | Group commands without sharing pressed state |
+| Label | Label::themed | existing | Heading, subheading, body, muted or caption tone |
+| TextInput | TextInput::new | existing | Editable single line, selection and app-approved text changes |
+| TextArea | TextArea::new | existing | Form-sized multiline editing, no large document model |
+| PasswordInput | PasswordInput::new | existing | Redacted semantics, no secure erasure guarantee |
+| NumberInput | NumericInput::new | existing | Integer draft, read numeric_change on commit |
+| SearchInput | Row::search_field | new | Query and clear keys, disabled clear for empty input, caller filters |
+| MaskedInput | - | deferred | Needs cursor mapping across literal separators and IME composition |
+| OTPInput | - | deferred | Sensitive paste and expiration require an explicit policy |
+| Checkbox | Checkbox::new | existing | Space and pointer propose checked state |
+| RadioButton | RadioOption::new | existing | Labelled group option, no separate standalone selection model |
+| RadioGroup | RadioGroup::new | existing | Arrows navigate eligible options, app owns selection |
+| Switch | Switch::new | existing | Space toggles a boolean proposal |
+| Slider | Slider::new | existing | Positive step, Home and End, arrow or pointer changes |
+| RangeSlider | Column::range_slider | new | Lower and upper sliders on separate rails, unit step, disallow crossing |
+| Select | Overlay::select | existing | One committed key, menu_change proposals |
+| MultiSelect | List::checklist | new | Independent viewport checkboxes with stable record IDs, no popup |
+| ComboBox | - | deferred | Editable popup needs coherent IME and active option focus |
+| Autocomplete | - | deferred | Requires stale response and composition policy |
+| DatePicker | Row::date_picker | new | English Gregorian numeric fields, years 1–9999, revalidate whole date |
+| DateRangePicker | Row::date_picker | composed | Two scopes, app validates start and end order |
+| TimePicker | Row::time_picker | new | 24-hour fields, no timezone or locale conversion |
+| ColorPicker | workspace::color_editor | existing | RGBA channels, HSV alternative via hsv_editor |
+| FilePicker | Button::themed | composed | App opens authorized OS adapter, no built-in file access |
+| FormField | TextInput::new | composed | Embedded label, placeholder and error |
+| FormGroup | Column::settings_group | composed | Heading and description with caller-supplied fields |
+| ValidationMessage | TextInput::error | existing | Inline error, native announcement unverified |
+
+## Navigation and feedback
+
+| Search term | Facade entry | Decision | Interaction and limits |
+|---|---|---|---|
+| Tabs | Row::tabs | existing | Selected key and arrow traversal |
+| SegmentedControl | Row::tabs | composed | Use only for page switching, use radio options for values |
+| Sidebar | Column::sidebar | existing | Navigation item proposals |
+| NavigationRail | Column::sidebar | composed | Narrow labelled navigation |
+| NavigationMenu | Overlay::dropdown | composed | Command routing belongs to the application |
+| Breadcrumb | Row::breadcrumb | existing | Ancestor links and passive current page |
+| MenuBar | Row::menu_bar | existing | Accepts dropdowns |
+| DropdownMenu | Overlay::dropdown | existing | Arrow navigation, Enter and Escape |
+| ContextMenu | Overlay::context_menu | existing | Shared menu stack |
+| Submenu | - | deferred | Rich nested popovers do not guarantee cascading menu keyboard rules |
+| Pagination | Row::pagination | new | One-based previous and next, both disabled for no pages |
+| Stepper | Row::stepper | new | Back and continue, zero-based current step and completion percentage |
+| CommandPalette | editor::CommandRegistry::search | enhanced | Stable top 12, pair with workspace::command_palette |
+| Toolbar | Row::toolbar | existing | Wraps command children |
+| TreeView | workspace::tree_view | existing | Caller supplies visible tree rows |
+| Dialog | Overlay::dialog | existing | Modal focus, Escape and menu_change |
+| AlertDialog | Overlay::confirmation | new | Cancel key 0, confirm key 1, dialog semantics only |
+| Modal | Overlay::dialog | composed | Same modal stack |
+| Drawer | - | deferred | Needs edge docking and dismissal geometry |
+| Sheet | - | deferred | Requires anchored modal placement |
+| Popover | Overlay::popover | existing | Lazy child content |
+| Tooltip | Overlay::tooltip | existing | Noninteractive hint |
+| HoverCard | - | deferred | Needs stable hover transfer between anchor and panel |
+| Toast | Row::toast | existing | App dismissal, no background timer |
+| NotificationCenter | List::items | composed | App owns retained notifications and read state |
+| Alert | Card::new | composed | Static message, no live announcement guarantee |
+| Banner | Row::toast | composed | App decides placement and persistence |
+| ProgressBar | ProgressBar::new | existing | Committed percent |
+| CircularProgress | - | deferred | Need accessible determinate arc, spinner is indeterminate |
+| Spinner | Spinner::new | existing | Active-only motion |
+| Skeleton | Skeleton::new | existing | Static placeholder |
+| EmptyState | Column::empty_state | new | Named content and a caller-styled action |
+| LoadingOverlay | Stack::new | composed | Explicitly disable underlying controls when blocking |
+
+## Display and composition
+
+| Search term | Facade entry | Decision | Interaction and limits |
+|---|---|---|---|
+| Card | Card::new | existing | Nested column, opt-in material |
+| Badge | Badge::new | existing | Compact status label |
+| Chip | Checkbox::new | composed | Use checkboxes for selection, no token removal implied |
+| Tag | Badge::new | composed | Label only |
+| Avatar | Avatar::new | existing | Name or supplied pixels |
+| AvatarGroup | Row::new | composed | Provide named avatars |
+| Accordion | Accordion::new | existing | App commits one header key |
+| Collapsible | Column::collapsible | existing | Closed content stays unmounted |
+| Separator | Separator::new | existing | Passive divider |
+| ListView | List::items | existing | Fixed extents and caller-supplied visible rows |
+| VirtualList | List::new | composed | Same viewport engine |
+| DescriptionList | List::properties | composed | Bounded two-column records |
+| StatCard | Column::statistic | new | Caption and formatted value, wrap with Card |
+| Calendar | - | deferred | Separate month-grid navigation and locale work |
+| Timeline | List::items | composed | Chronological event list, distinct from editor |
+| DataTable | List::table | existing | Fixed row height |
+| FilterBar | Row::search_field | composed | Add explicit filters alongside query |
+| SearchableList | List::items | composed | Caller filters before supplying visible items |
+| TransferList | List::checklist | composed | Two keyed lists and application transfer commands |
+| SettingsGroup | Column::settings_group | new | Heading, wrapped detail and ordinary children |
+| PropertyList | List::properties | new | Pull only mounted name/value records |
+| ImageView | Image::new | existing | Validated RGBA, no file decoder |
+| Carousel | Row::pagination | composed | App mounts a page and handles commands, no swipe guarantee |
+| ResponsiveContainer | Row::wrap | existing | Flex sizing and wrapping |
+| AspectRatioContainer | - | deferred | Requires coupled axis measurement |
+| Column | Column::new | existing | Vertical keyed group |
+| Row | Row::new | existing | Horizontal keyed group |
+| Stack | Stack::new | existing | Ordered layers |
+| ScrollArea | ScrollArea::new | existing | Wheel and scrollbar proposals |
+| Icon | Icon::vector | existing | Caller vectors, bounded paths |
+| LoadingIndicator | LoadingIndicator::new | existing | Labelled feedback |
+| Custom | Custom::new | existing | Application-defined behavior and semantics |
+
+## Data and visualization
+
+| Search term | Facade entry | Decision | Interaction and limits |
+|---|---|---|---|
+| DataGrid | DataGrid::new | existing | Pull cells, sparse heights and revision-scoped edit proposals |
+| HexView | HexView::new | existing | Bounded byte windows and application changes |
+| Canvas | Canvas | existing | CPU drawing with bounded masks |
+| Waveform | plot::Stream | existing | Bounded ring and peak-preserving envelope |
+| Heatmap | visual::Heatmap::new | existing | Viewport cells and hit testing |
+| LineChart | visual::Chart::trace | existing | Trace breaks on missing samples |
+| AreaChart | visual::Chart::band | existing | Explicit lower and upper bounds |
+| BarChart | visual::Chart::bar | existing | Data-space rectangles |
+| ScatterPlot | visual::Chart::scatter | existing | Caller supplies points |
+| PieChart | - | deferred | Sector geometry and labelled hit testing |
+| DonutChart | - | deferred | Requires inner radius and sector hit tests |
+| Histogram | visual::Chart::histogram_bins | enhanced | Finite ordered edges, 1–256 bins, saturating counts |
+| CandlestickChart | visual::Chart::candle | new | One OHLC proposal per call, caller selects visible data and color |
+| Sparkline | visual::Chart::trace | composed | Compact trace without axes |
+| Gauge | ProgressBar::new | composed | Linear percentage only |
+| RadarChart | - | deferred | Requires independent radial domain and scale policy |
+| StackedCharts | visual::Chart::bar | composed | Supply adjacent intervals |
+| Legend | Label::themed | composed | App supplies series labels and visibility |
+| Crosshair | visual::View::crosshair | existing | Local clipping |
+| TooltipValue | visual::Chart::tooltip | existing | Caller supplies sample |
+| Zoom | visual::Chart::zoom | existing | Return changed axes |
+| Pan | visual::Chart::pan | existing | App owns viewport |
+| Selection | visual::View::selection | existing | App owns region |
+| Streaming | plot::Stream::append | existing | Caller drives updates |
+| Decimation | plot::envelope | existing | Sample indices retained |
+
+## Workspace and creative tools
+
+| Search term | Facade entry | Decision | Interaction and limits |
+|---|---|---|---|
+| SplitPane | SplitPane::new | existing | Minimum sizes and drag cancellation |
+| ResizablePanel | SplitPane::new | composed | Reuse divider |
+| DockPanel | workspace::Dock | existing | App-owned panel identity |
+| DockWorkspace | workspace::WorkspaceLayout | existing | Typed layout proposal |
+| FloatingPanel | workspace::FloatingPanel | existing | App-owned geometry |
+| TabbedWorkspace | workspace::panel_tabs | existing | Active panel key |
+| StatusBar | Row::status_bar | existing | Status text and controls |
+| TitleBar | WindowChrome | existing | Capability dependent |
+| WindowControls | WindowAction | existing | Dispatch only supported commands |
+| Inspector | editor::InspectorState | existing | Property proposals and read-only policy |
+| PropertyGrid | List::properties | composed | Read-only pairs, use InspectorState for changes |
+| Hierarchy | editor::HierarchyState | existing | App validates reparenting |
+| AssetBrowser | editor::AssetBrowserState::matches | enhanced | Lazy matching, preceding records still scanned |
+| FileBrowser | List::items | composed | Caller supplies authorized entries, no filesystem operations |
+| NodeGraph | editor::NodeGraphState | existing | Typed connections and proposals |
+| TimelineEditor | editor::TimelineState | existing | Application tracks and clips |
+| CurveEditor | visual::Timeline | composed | Timeline visualization, no general curve authoring UI |
+| GradientEditor | editor::gradient_editor | new | Ordered stop editing, app owns selection |
+| CodeEditor | TextArea::new | composed | Small plain documents only, no language server |
+| DiffViewer | editor::diff_view | new | Virtual paired lines, caller aligns rows |
+| RichTextEditor | - | deferred | Requires a document and selection model |
+| CommandHistory | editor::HistoryStack | existing | Caller snapshots and validates |
+| Viewport3D | viewport::Viewport | existing | Optional GPU, four slots and 40 MiB budget |
+| Gizmo | editor::TransformGizmo2D | existing | App transform proposals |
+| TransformControls | visual::Handles | existing | Bounded handles |
+| CustomDrawing | CustomPaint | existing | Requires text-enabled rendering |
