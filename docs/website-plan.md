@@ -1,7 +1,7 @@
 # Lutara Independent Website & Documentation Architecture (`https://lutara.kaivylabs.com`)
 
 - **Milestone:** Phase 7A.4 (independent static documentation project outside the Lutara framework workspace; owner reported initial production deployment completed while public website quality qualification, documentation synchronization, and governance checks remain open).
-- **Official Website URL:** `https://lutara.kaivylabs.com` *(`Cargo.toml` currently retains `homepage = "https://github.com/kaivyy/lutara"` until owner release readiness approves switching package homepage metadata; unreleased `platform/windows-native`, `integration/p5-p0-native-qualification`, and experimental `P5-P0` results must never be advertised as published `0.1.0-dev.2` capabilities; website documentation sync stays proposal-only here until reviewed).*
+- **Official Website URL:** `https://lutara.kaivylabs.com` *(Published `0.1.0-dev.2` tarballs retain `homepage = "https://github.com/kaivyy/lutara"`, while the `dev` branch updates workspace `Cargo.toml` `homepage = "https://lutara.kaivylabs.com"` cleanly with `0` `redundant_homepage` warnings verified via `tools/verify-packages.py`; unreleased `dev` features, Windows DX12 integration, and experimental `P5-P0`/`P5-E2` results must never be advertised as published `0.1.0-dev.2` capabilities and must not invent nonexistent `0.1.0-dev.3` releases).*
 - **Separate Workspace & Repository:** Built in a dedicated sibling directory (`lutara-web`) outside the Lutara framework workspace, targeting separate repository `kaivyy/lutara-web`.
 
 ## Approved Independent Website Stack
