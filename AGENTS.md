@@ -162,10 +162,12 @@ candidate Windows window (concrete non-generic `Desktop`, `multi_window.rs` mult
 accessibility services in `crates/lutara-platform/`, and the public facade
 (`lutara` + `lutara::prelude`) in `src/lib.rs`. Phase 5 (`P5-F`) must
 evaluate whether existing crate boundaries remain optimal using measured
-evidence across cold and incremental compilation time, linking and
-monomorphization cost, dependency and feature isolation, runtime performance, RAM
-and binary size, public API ergonomics, maintainability, and platform
-responsibilities — without imposing a predetermined target crate count,
+evidence across all 18 criteria (cold/incremental compilation with the `~12–15 s`
+UI-edit trigger, linking, monomorphization, graph depth, dependency & feature
+isolation, binary size, runtime performance, RAM/VRAM, public API ergonomics,
+beginner simplicity, maintainability, `#![forbid(unsafe_code)]`, testability,
+discoverability, `crates.io`/semver coupling, and cross-platform boundary
+ownership) — without imposing a predetermined target crate count,
 imitating Rune's crate count without evidence, or restructuring crates without a
 reviewed proposal. Keep third-party backend types (`taffy`, `cosmic-text`, `tiny-skia`, `winit`, `wgpu`, `softbuffer`,
 `arboard`, `accesskit`) inside their owning crates and out of ordinary public UI
@@ -353,7 +355,7 @@ branch `integration/p5-p0-native-qualification`, the integrated candidate
 graphs, Linux (`129` logic, `158/158 <= 3` RGB Intel vs Lavapipe, `37.27 MiB`
 Intel / `228.97 MiB` Lavapipe stress), and Windows Session `0` DX12 (`8+3+11+10`
 tests, `207.31 MiB` integrated stress, `3.82 MiB` CPU / `8.25 MiB` GPU binaries),
-alongside `P5-F` post-`P5-E2` 10-criteria crate reevaluation (`29.98 s` `rel_native_gallery`, `1.89 s` downstream example compile `-82.2%`, `25,250 LOC` `lutara-ui`, retaining 7 crates without speculative splits/merges), `P5-P0` DX12 7-round paired & 50-reopen lifecycle closure (`0` Lutara leaks; bimodal `144 vs 223 MiB` from async driver/FXC timing), `P5-A` measurement schema/runner (`docs/benchmark-schema.md`, `tools/bench/*`), and `C6` canonical packaging/notices (`homepage = "https://lutara.kaivylabs.com"`, `BSL-1.0-LICENSE` & `THIRD_PARTY_NOTICES.md` bundled, `0` warnings, `tools/verify-packages.py`); Console Session `1+` interactive desktop (`sidMatch == false`, `C8 = BLOCKED`), historical fair Rune comparator `G6` (`BLOCKED / NOT RUN`), and `main` merge/release remain open.
+alongside `P5-F` post-`P5-E2` **18-criteria crate reevaluation** (`29.98 s` `rel_native_gallery`, `1.89 s` downstream example compile `-82.2%`, `25,250 LOC` `lutara-ui`, retaining 7 crates while tracking the **`~12–15 s`** incremental UI-edit trigger without speculative splits/merges), `P5-P0` DX12 7-round paired & 50-reopen lifecycle closure (`0` Lutara leaks; bimodal `144 vs 223 MiB` from async driver/FXC timing), hardened `P5-A` measurement schema/runner (`docs/benchmark-schema.md`, `tools/bench/*`, `5/5` unit tests), `C6` canonical packaging/notices (`homepage = "https://lutara.kaivylabs.com"`, `BSL-1.0-LICENSE` & `THIRD_PARTY_NOTICES.md` bundled, `0` warnings, `tools/verify-packages.py`), and Phase 7B continuous security hardening (`deny.toml`, `.gitleaks.toml`, `.github/workflows/security.yml`, `tests/security_adversarial.rs`, `SEC-11` tracking the 4 non-CVE `unmaintained` notices); experimental Windows Console Session `1+` interactive desktop (`sidMatch == false`, `C8 = BLOCKED`), historical fair Rune comparator `G6` (`BLOCKED / NOT RUN`), and `main` merge/release remain open.
 Independent standalone historical reports `00..14`, `16`, `17`, and `phase-1-*`
 (alongside nine `phase-2e..3g` evidence directories) are absent locally (`15`
 intact) and preserved transparently without fabrication. **Phase 7A.4** (`kaivyy/lutara-web`,

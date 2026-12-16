@@ -28,12 +28,31 @@ class BenchTests(unittest.TestCase):
         self.assertIn("<REDACTED_SID>", cleaned)
 
     def test_dry_run_produces_valid_schema(self) -> None:
-        ns = run_bench.build_parser().parse_args(
+        ns_logic = run_bench.build_parser().parse_args(
             [
                 "--workload",
                 "smoke_logic",
                 "--backend",
                 "logic_only",
+                "--dry-run",
+            ]
+        )
+        rec_logic = run_bench.run_benchmark(ns_logic)
+        self.assertTrue(rec_logic["dry_run"])
+        self.assertIsNone(rec_logic["device_policy"])
+        self.assertNotEqual(rec_logic["framework"]["version"], "unknown")
+        self.assertEqual(run_bench.validate_record(rec_logic), [])
+
+        ns = run_bench.build_parser().parse_args(
+            [
+                "--workload",
+                "smoke_gpu",
+                "--backend",
+                "vulkan",
+                "--presentation-mode",
+                "gpu_offscreen",
+                "--shader-cache-state",
+                "warm",
                 "--policy-id",
                 "m3_16k",
                 "--constructor-path",
@@ -46,6 +65,22 @@ class BenchTests(unittest.TestCase):
         self.assertEqual(rec["schema_version"], "lutara.bench.v1")
         self.assertEqual(rec["device_policy"]["policy_id"], "m3_16k")
         self.assertEqual(run_bench.validate_record(rec), [])
+
+    def test_policy_rejected_on_non_gpu_backends(self) -> None:
+        for backend in ("logic_only", "cpu_headless", "softbuffer"):
+            ns = run_bench.build_parser().parse_args(
+                [
+                    "--workload",
+                    "bad_policy",
+                    "--backend",
+                    backend,
+                    "--policy-id",
+                    "m3_16k",
+                    "--dry-run",
+                ]
+            )
+            with self.assertRaises(ValueError):
+                run_bench.run_benchmark(ns)
 
     def test_live_smoke_and_paired_comparison(self) -> None:
         with tempfile.TemporaryDirectory() as td:

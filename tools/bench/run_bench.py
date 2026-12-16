@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import uuid
+import tomllib
 from typing import Any
 
 SCHEMA_VERSION = "lutara.bench.v1"
@@ -119,7 +120,15 @@ def _read_linux_proc_metrics(pid: int) -> dict[str, int]:
 def _detect_git_meta(repo_root: pathlib.Path) -> tuple[str, bool, str]:
     commit = "unknown"
     dirty = False
-    version = "0.1.0-dev.2"
+    version = "unknown"
+    cargo_toml = repo_root / "Cargo.toml"
+    if cargo_toml.exists():
+        data = tomllib.loads(cargo_toml.read_text(encoding="utf-8"))
+        version = (
+            data.get("workspace", {}).get("package", {}).get("version")
+            or data.get("package", {}).get("version")
+            or "unknown"
+        )
     cargo_toml = repo_root / "Cargo.toml"
     if cargo_toml.exists():
         m = re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml.read_text(encoding="utf-8"), re.M)
@@ -223,6 +232,10 @@ def _execute_once(cmd: list[str], cwd: pathlib.Path) -> tuple[float, int, dict[s
 def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     repo_root = pathlib.Path(args.repo_root).resolve()
     commit, dirty, version = _detect_git_meta(repo_root)
+    if (args.policy_json or args.policy_id) and args.backend not in ("vulkan", "dx12", "metal"):
+        raise ValueError(
+            f"--policy-id/--policy-json is only valid on GPU backends (got backend={args.backend!r})"
+        )
     policy_obj: dict[str, Any] | None = None
     if args.policy_json:
         policy_obj = json.loads(pathlib.Path(args.policy_json).read_text(encoding="utf-8"))

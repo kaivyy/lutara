@@ -64,6 +64,8 @@ pub const DEFAULT_MAX_NON_SAMPLER_BINDINGS: u32 = 16_384;
 /// Effective startup GPU suballocation and descriptor-limit policy passed to `request_device`.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+#[non_exhaustive]
 pub struct DevicePolicyInfo {
     pub policy_id: &'static str,
     pub constructor_path: &'static str,
@@ -76,6 +78,8 @@ pub struct DevicePolicyInfo {
 /// Compact summary of `wgpu::Device::generate_allocator_report()`.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+#[non_exhaustive]
 pub struct AllocatorReportSummary {
     pub total_allocated_bytes: u64,
     pub total_reserved_bytes: u64,
@@ -189,10 +193,12 @@ impl SharedGpuContext {
         lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
     }
 
+    #[doc(hidden)]
     pub fn device_policy(&self) -> DevicePolicyInfo {
         self.policy
     }
 
+    #[doc(hidden)]
     pub fn allocator_report_summary(&self) -> Option<AllocatorReportSummary> {
         allocator_report_summary(&self.device)
     }
@@ -369,10 +375,12 @@ impl Renderer {
         self.scene.capabilities()
     }
 
+    #[doc(hidden)]
     pub fn device_policy(&self) -> DevicePolicyInfo {
         self.scene.policy
     }
 
+    #[doc(hidden)]
     pub fn allocator_report_summary(&self) -> Option<AllocatorReportSummary> {
         self.scene.allocator_report_summary()
     }

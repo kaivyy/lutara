@@ -196,10 +196,12 @@ impl OffscreenRenderer {
         self.0.custom.as_ref().map_or(0, |c| c.pipeline_count())
     }
 
+    #[doc(hidden)]
     pub fn device_policy(&self) -> super::DevicePolicyInfo {
         self.0.policy
     }
 
+    #[doc(hidden)]
     pub fn allocator_report_summary(&self) -> Option<super::AllocatorReportSummary> {
         self.0.allocator_report_summary()
     }

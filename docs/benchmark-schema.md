@@ -5,10 +5,11 @@ Machine-readable specification for Lutara `P5-A` measurement artifacts (`tools/b
 ## 1. Design Rules
 
 1. **Five-way honesty and explicit scope:** Never conflate `0.1.0-dev.2` published crates, unreleased integration candidates, experimental `M0`–`M6` runs, interactive Console Session `1+` measurements, and future Phase 5 goals.
-2. **Effective runtime policy provenance:** `device_policy` MUST come from actual runtime constructor metadata (for example `OffscreenRenderer::device_policy()` returning `m3_16k`, `4_194_304..8_388_608`, `effective_max_non_sampler_bindings`), never from assumptions or unrelated environment variables.
-3. **Strict non-equivalence of counters:** Never alias Windows `WorkingSetPrivate`, Windows `WorkingSetPeak`, Windows `GPUProcessMemory.SharedUsage`, Linux `VmRSS`/`VmHWM`, Linux `Pss`, and `wgpu::AllocatorReport` bytes into one generic "RAM" bucket. Each counter lives under its platform-qualified namespace.
-4. **Cold vs warm separation:** Always distinguish `shader_cache_state` (`cold`, `warm`, `unknown`) and `presentation_mode` (`offscreen`, `session0_deferred_surface`, `interactive_window`, `logic_only`).
-5. **Strict redaction:** Never store credentials, hostnames, private IPv4/IPv6 addresses, SIDs, personal usernames, or private emails inside saved benchmark JSON records.
+2. **Dynamic workspace metadata & valid policy scoping:** `run_bench.py` reads `framework.version` dynamically from the target workspace `Cargo.toml` and rejects GPU device policy flags (`--policy-id`, `--policy-json`) on non-GPU backends (`logic_only`, `cpu_headless`, `softbuffer`).
+3. **Effective runtime policy provenance:** `device_policy` on GPU runs MUST come from actual runtime constructor metadata (for example `OffscreenRenderer::device_policy()` returning `m3_16k`, `4_194_304..8_388_608`, `effective_max_non_sampler_bindings`), never from assumptions or unrelated environment variables.
+4. **Strict non-equivalence of counters:** Never alias Windows `WorkingSetPrivate`, Windows `WorkingSetPeak`, Windows `GPUProcessMemory.SharedUsage`, Linux `VmRSS`/`VmHWM`, Linux `Pss`, and `wgpu::AllocatorReport` bytes into one generic "RAM" bucket. Each counter lives under its platform-qualified namespace.
+5. **Cold vs warm separation:** Always distinguish `shader_cache_state` (`cold`, `warm`, `unknown`) and `presentation_mode` (`offscreen`, `session0_deferred_surface`, `interactive_window`, `logic_only`).
+6. **Strict redaction:** Never store credentials, hostnames, private IPv4/IPv6 addresses, SIDs, personal usernames, or private emails inside saved benchmark JSON records.
 
 ## 2. Top-Level Structure (`lutara.bench.v1`)
 
