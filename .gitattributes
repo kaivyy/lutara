@@ -12,3 +12,5 @@
 *.ppm binary
 *.ttf binary
 *.ico binary
+research/provenance/*-LICENSE* text eol=lf
+LICENSE-* text eol=lf
