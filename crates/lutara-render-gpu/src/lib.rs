@@ -55,6 +55,80 @@ const BACKEND_NAME: &str = if cfg!(target_os = "windows") {
 };
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const DEFAULT_DEVICE_BLOCK_MIN_BYTES: u64 = 4 * 1024 * 1024;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const DEFAULT_DEVICE_BLOCK_MAX_BYTES: u64 = 8 * 1024 * 1024;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const DEFAULT_MAX_NON_SAMPLER_BINDINGS: u32 = 16_384;
+
+/// Effective startup GPU suballocation and descriptor-limit policy passed to `request_device`.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DevicePolicyInfo {
+    pub policy_id: &'static str,
+    pub constructor_path: &'static str,
+    pub block_min_bytes: u64,
+    pub block_max_bytes: u64,
+    pub max_non_sampler_bindings_cap: u32,
+    pub effective_max_non_sampler_bindings: u32,
+}
+
+/// Compact summary of `wgpu::Device::generate_allocator_report()`.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllocatorReportSummary {
+    pub total_allocated_bytes: u64,
+    pub total_reserved_bytes: u64,
+    pub blocks: usize,
+    pub allocations: usize,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn build_device_policy(
+    adapter_max_non_sampler_bindings: u32,
+    constructor_path: &'static str,
+) -> DevicePolicyInfo {
+    DevicePolicyInfo {
+        policy_id: "m3_16k",
+        constructor_path,
+        block_min_bytes: DEFAULT_DEVICE_BLOCK_MIN_BYTES,
+        block_max_bytes: DEFAULT_DEVICE_BLOCK_MAX_BYTES,
+        max_non_sampler_bindings_cap: DEFAULT_MAX_NON_SAMPLER_BINDINGS,
+        effective_max_non_sampler_bindings: DEFAULT_MAX_NON_SAMPLER_BINDINGS
+            .min(adapter_max_non_sampler_bindings),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn device_descriptor_for_policy(
+    label: &'static str,
+    policy: &DevicePolicyInfo,
+) -> w::DeviceDescriptor<'static> {
+    w::DeviceDescriptor {
+        label: Some(label),
+        memory_hints: w::MemoryHints::Manual {
+            suballocated_device_memory_block_size: policy.block_min_bytes..policy.block_max_bytes,
+        },
+        required_limits: w::Limits {
+            max_non_sampler_bindings: policy.effective_max_non_sampler_bindings,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn allocator_report_summary(device: &w::Device) -> Option<AllocatorReportSummary> {
+    device
+        .generate_allocator_report()
+        .map(|r| AllocatorReportSummary {
+            total_allocated_bytes: r.total_allocated_bytes,
+            total_reserved_bytes: r.total_reserved_bytes,
+            blocks: r.blocks.len(),
+            allocations: r.allocations.len(),
+        })
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[doc(hidden)]
 pub mod offscreen;
 
@@ -67,6 +141,7 @@ pub struct SharedGpuContext {
     adapter: w::Adapter,
     device: w::Device,
     queue: w::Queue,
+    policy: DevicePolicyInfo,
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
@@ -87,18 +162,13 @@ impl SharedGpuContext {
         } else {
             "Lutara Shared Vulkan"
         };
-        let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
-            label: Some(label),
-            memory_hints: w::MemoryHints::Manual {
-                suballocated_device_memory_block_size: (4 * 1024 * 1024)..(8 * 1024 * 1024),
-            },
-            required_limits: w::Limits {
-                max_non_sampler_bindings: 16_384.min(adapter.limits().max_non_sampler_bindings),
-                ..Default::default()
-            },
-            ..Default::default()
-        }))?
-        .map_err(|e| format!("request shared {BACKEND_NAME} device: {e}"))?;
+        let policy = build_device_policy(
+            adapter.limits().max_non_sampler_bindings,
+            "SharedGpuContext::new",
+        );
+        let descriptor = device_descriptor_for_policy(label, &policy);
+        let (device, queue) = wait_for(adapter.request_device(&descriptor))?
+            .map_err(|e| format!("request shared {BACKEND_NAME} device: {e}"))?;
         device.set_device_lost_callback(move |reason, detail| {
             if let Some(message) = device_loss_diagnostic(reason, &detail) {
                 report_loss(message);
@@ -109,6 +179,7 @@ impl SharedGpuContext {
             adapter,
             device,
             queue,
+            policy,
         };
         let renderer = Renderer::from_shared_surface(&ctx, surface, trace)?;
         Ok((ctx, renderer))
@@ -116,6 +187,14 @@ impl SharedGpuContext {
 
     pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
         lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
+    }
+
+    pub fn device_policy(&self) -> DevicePolicyInfo {
+        self.policy
+    }
+
+    pub fn allocator_report_summary(&self) -> Option<AllocatorReportSummary> {
+        allocator_report_summary(&self.device)
     }
 }
 
@@ -135,6 +214,7 @@ struct SceneRenderer {
     ports: Vec<viewport::Renderer>,
     device: w::Device,
     queue: w::Queue,
+    policy: DevicePolicyInfo,
     pipeline: w::RenderPipeline,
     format: w::TextureFormat,
     fx: Option<Box<glass::Compositor>>,
@@ -271,6 +351,7 @@ impl Renderer {
             &ctx.adapter,
             ctx.device.clone(),
             ctx.queue.clone(),
+            ctx.policy,
             target,
             trace,
         )?;
@@ -286,6 +367,14 @@ impl Renderer {
 
     pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
         self.scene.capabilities()
+    }
+
+    pub fn device_policy(&self) -> DevicePolicyInfo {
+        self.scene.policy
+    }
+
+    pub fn allocator_report_summary(&self) -> Option<AllocatorReportSummary> {
+        self.scene.allocator_report_summary()
     }
 
     pub fn register_external_rgba(
@@ -407,30 +496,26 @@ impl SceneRenderer {
         } else {
             "Lutara Vulkan"
         };
-        let (device, queue) = wait_for(adapter.request_device(&w::DeviceDescriptor {
-            label: Some(label),
-            memory_hints: w::MemoryHints::Manual {
-                suballocated_device_memory_block_size: (4 * 1024 * 1024)..(8 * 1024 * 1024),
-            },
-            required_limits: w::Limits {
-                max_non_sampler_bindings: 16_384.min(adapter.limits().max_non_sampler_bindings),
-                ..Default::default()
-            },
-            ..Default::default()
-        }))?
-        .map_err(|e| format!("request {BACKEND_NAME} device: {e}"))?;
+        let policy = build_device_policy(
+            adapter.limits().max_non_sampler_bindings,
+            "SceneRenderer::new",
+        );
+        let descriptor = device_descriptor_for_policy(label, &policy);
+        let (device, queue) = wait_for(adapter.request_device(&descriptor))?
+            .map_err(|e| format!("request {BACKEND_NAME} device: {e}"))?;
         device.set_device_lost_callback(move |reason, detail| {
             if let Some(message) = device_loss_diagnostic(reason, &detail) {
                 report_loss(message);
             }
         });
-        Self::from_device(adapter, device, queue, target, trace)
+        Self::from_device(adapter, device, queue, policy, target, trace)
     }
 
     fn from_device(
         adapter: &w::Adapter,
         device: w::Device,
         queue: w::Queue,
+        policy: DevicePolicyInfo,
         target: w::TextureFormat,
         trace: bool,
     ) -> Result<Self, String> {
@@ -454,6 +539,7 @@ impl SceneRenderer {
         Ok(Self {
             device,
             queue,
+            policy,
             pipeline,
             format: target,
             #[cfg(feature = "viewport-3d")]
@@ -473,6 +559,10 @@ impl SceneRenderer {
 
     fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
         lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
+    }
+
+    fn allocator_report_summary(&self) -> Option<AllocatorReportSummary> {
+        allocator_report_summary(&self.device)
     }
 
     fn register_external_rgba(
@@ -1611,6 +1701,29 @@ mod tests {
                 w::Backends::DX12
             } else {
                 w::Backends::VULKAN
+            }
+        );
+    }
+
+    #[test]
+    fn device_policy_unifies_block_range_and_binding_clamp() {
+        let clamped = build_device_policy(8_192, "SceneRenderer::new");
+        assert_eq!(clamped.policy_id, "m3_16k");
+        assert_eq!(clamped.constructor_path, "SceneRenderer::new");
+        assert_eq!(clamped.block_min_bytes, 4 * 1024 * 1024);
+        assert_eq!(clamped.block_max_bytes, 8 * 1024 * 1024);
+        assert_eq!(clamped.max_non_sampler_bindings_cap, 16_384);
+        assert_eq!(clamped.effective_max_non_sampler_bindings, 8_192);
+
+        let capped = build_device_policy(1_000_000, "SharedGpuContext::new");
+        assert_eq!(capped.effective_max_non_sampler_bindings, 16_384);
+        let desc = device_descriptor_for_policy("Test Device", &capped);
+        assert_eq!(desc.label, Some("Test Device"));
+        assert_eq!(desc.required_limits.max_non_sampler_bindings, 16_384);
+        assert_eq!(
+            desc.memory_hints,
+            w::MemoryHints::Manual {
+                suballocated_device_memory_block_size: (4 * 1024 * 1024)..(8 * 1024 * 1024),
             }
         );
     }

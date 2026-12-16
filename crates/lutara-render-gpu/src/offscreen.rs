@@ -195,6 +195,14 @@ impl OffscreenRenderer {
     pub fn custom_pipeline_count(&self) -> usize {
         self.0.custom.as_ref().map_or(0, |c| c.pipeline_count())
     }
+
+    pub fn device_policy(&self) -> super::DevicePolicyInfo {
+        self.0.policy
+    }
+
+    pub fn allocator_report_summary(&self) -> Option<super::AllocatorReportSummary> {
+        self.0.allocator_report_summary()
+    }
 }
 
 pub struct OffscreenCapture {
