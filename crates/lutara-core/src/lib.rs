@@ -20,8 +20,8 @@ pub use chrome::{
 };
 pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, MultiGradient, Ramp};
 pub use icon::{
-    FillRule, IconProvider, IconRegistry, IconStyle, LineCap, MAX_VECTOR_OPS, VectorIcon, VectorOp,
-    VectorPaint,
+    FillRule, IconProvider, IconRegistry, IconStyle, LineCap, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS,
+    VectorIcon, VectorOp, VectorPaint,
 };
 pub use image::{Filter, ImageFit, RgbaImage};
 pub use interop::{

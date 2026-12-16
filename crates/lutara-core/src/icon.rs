@@ -14,6 +14,10 @@ use crate::Color;
 /// CPU rasterization work and memory usage.
 pub const MAX_VECTOR_OPS: usize = 256;
 
+/// Maximum byte length accepted by [`VectorIcon::from_svg_path`] to bound
+/// parser scanning time on malformed or adversarial path inputs.
+pub const MAX_SVG_PATH_BYTES: usize = 32 * 1024;
+
 /// Drawing primitive inside a [`VectorIcon`] in view-box coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum VectorOp {
@@ -268,6 +272,9 @@ impl VectorIcon {
     /// Note: This parses vector path geometry only, not full SVG XML documents,
     /// CSS stylesheets, gradients, filters, or embedded images.
     pub fn from_svg_path(view_size: f32, path_data: &str) -> Result<Self, &'static str> {
+        if path_data.len() > MAX_SVG_PATH_BYTES {
+            return Err("vector path exceeds MAX_SVG_PATH_BYTES");
+        }
         let mut icon = Self::new(view_size, view_size);
         let mut parser = PathParser::new(path_data);
         let mut cur = [0.0_f32, 0.0_f32];

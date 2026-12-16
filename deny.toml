@@ -1,0 +1,72 @@
+# Lutara workspace security, advisory, license, ban, and source policy (cargo-deny)
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+exclude-dev = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+# Never ignore active vulnerability, yanked, or unsound advisories.
+# Surface transitive unmaintained crates so only explicitly triaged items pass.
+unmaintained = "all"
+# Only explicitly triaged transitive unmaintained-crate notices are documented below.
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "2026-12-16 triage: transitive via cosmic-text 0.19.0 -> fontdb 0.23.0; unmaintained status notice only (not a CVE); bounded static/local font parsing; track upstream cosmic-text replacement in SEC-11." },
+    { id = "RUSTSEC-2026-0370", reason = "2026-12-16 triage: transitive via opt-in Linux accesskit_unix 0.24.2 -> atspi -> zbus; unmaintained status notice only (not a CVE); excluded from default/CPU/GPU/Windows profiles; track upstream accesskit_unix/zbus update in SEC-11." },
+    { id = "RUSTSEC-2026-0371", reason = "2026-12-16 triage: transitive via opt-in Linux accesskit_unix 0.24.2 -> atspi -> zbus_names; unmaintained status notice only (not a CVE); excluded from default/CPU/GPU/Windows profiles; track upstream update in SEC-11." },
+    { id = "RUSTSEC-2026-0372", reason = "2026-12-16 triage: transitive via opt-in Linux accesskit_unix 0.24.2 -> atspi -> zvariant_derive; unmaintained status notice only (not a CVE); excluded from default/CPU/GPU/Windows profiles; track upstream update in SEC-11." },
+]
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "Unlicense",
+]
+# Owner-approved BSL-1.0 exception strictly scoped to Windows native-clipboard crates.
+exceptions = [
+    { allow = ["BSL-1.0"], crate = "clipboard-win@5.5.0" },
+    { allow = ["BSL-1.0"], crate = "error-code@3.4.0" },
+]
+
+[licenses.private]
+ignore = false
+registries = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+deny = [
+    { crate = "dispatch", reason = "macOS dispatch 0.2.0 lacks upstream MIT notice; remains blocked until resolved." },
+    { crate = "smithay-clipboard", reason = "Rejected unsafe FFI boundary and duplicate sctk dependency graph." },
+    { crate = "resvg", reason = "MPL-2.0 and heavy parser tree rejected for Lutara core." },
+]
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

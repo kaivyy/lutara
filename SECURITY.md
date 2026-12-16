@@ -1,25 +1,41 @@
 # Security Policy
 
-## Supported Scope
+## Supported Versions
 
-Lutara is currently at pre-release development preview `0.1.0-dev.2` (not alpha, beta, stable, or production-ready). Public APIs, internal renderers, and native platform integrations are under active development and have not yet completed full cross-platform desktop hardening.
+Lutara is currently in pre-release development preview (`0.1.0-dev` series).
+Security fixes are targeted at the latest published development preview and active development branches (`main` and `dev`).
 
-Security design invariants currently enforced in core code:
-
-- **Memory safety in framework code:** `#![forbid(unsafe_code)]` is enabled in `src/lib.rs` and every internal workspace crate (`crates/lutara-*/src/lib.rs`) and checked continuously in CI (`tools/check-ci-isolation.py`).
-- **Sensitive field redaction:** `PasswordInput` and `Custom::sensitive(true)` withhold cleartext values from `Ui::semantics()`, `Ui::export_hierarchy()`, IME candidate rectangles (`ime_cursor_area()`), and clipboard copy/cut operations.
-- **Locked supply chain:** `Cargo.lock` pins exact dependency checksums verified against provenance ledgers (`research/provenance/`) in CI and local builds.
+| Version Series | Status |
+| --- | --- |
+| `0.1.0-dev.2` (latest published preview) | Supported (security fixes delivered in subsequent `0.1.0-dev.x` release) |
+| `0.1.0-dev.1` | Unsupported initial development baseline |
 
 ## Reporting a Vulnerability
 
-Do **not** open public GitHub issues for suspected security vulnerabilities, secret exposure, or privilege/sandbox escape risks.
+**Please do not report security vulnerabilities through public GitHub issues, pull requests, or discussions.**
 
-Report suspected security issues privately through GitHub's built-in **Private Vulnerability Reporting** feature on the repository (`kaivyy/lutara`, **Security -> Advisories -> Report a vulnerability**).
+Use GitHub's Private Vulnerability Reporting channel on the repository:
+
+- <https://github.com/kaivyy/lutara/security/advisories/new>
 
 When submitting a report, please include:
 
-- Affected commit SHA, tag (`v0.1.0-dev.1`), or feature profile (`cpu-headless`, `desktop-cpu`, `desktop-gpu`, `native-clipboard`, `accessibility`).
-- Minimal reproduction steps or Rust test case.
-- Observed impact and expected behavior.
+- Affected crate(s), feature profile(s), and target platform.
+- Lutara version or commit revision.
+- Minimal reproduction steps, crashing/adversarial input, or proof of concept.
+- Expected impact (panic/DoS, memory safety, sensitive data exposure, UI spoofing, etc.).
 
-As a pre-release engineering project, reports are triaged on a best-effort basis without formal SLA guarantees or bug-bounty commitments.
+Maintainers aim to acknowledge valid reports promptly, triage severity and applicability across supported profiles, prepare fixes in a controlled branch, and coordinate disclosure and advisory publication when resolved.
+
+## Security Architecture & Continuous Controls
+
+- `#![forbid(unsafe_code)]` across Lutara's own framework crates (`lutara`, `lutara-core`, `lutara-ui`, `lutara-editor`, `lutara-render-cpu`, `lutara-render-gpu`, `lutara-platform`).
+- Demand-driven UI semantics avoid exposing cleartext values for `PasswordInput` or `.sensitive(true)` controls, and clipboard/IME helpers suppress password cleartext disclosure.
+- Continuous checks enforced via [`.github/workflows/security.yml`](.github/workflows/security.yml):
+  - RustSec advisory scanning (`cargo-audit` & `cargo-deny`).
+  - Strict license, ban, and registry/git source policy (`deny.toml`).
+  - Secret scanning (`gitleaks` with `.gitleaks.toml`).
+  - Provenance ledger verification (`tools/security/generate-provenance.py`).
+  - Weekly Dependabot updates (`.github/dependabot.yml`) and GitHub Automated Security Fixes.
+
+For detailed policy, dependency rules, and triage criteria, see [docs/security.md](docs/security.md) and [docs/dependency-policy.md](docs/dependency-policy.md).

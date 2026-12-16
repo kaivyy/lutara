@@ -67,8 +67,10 @@ exclude = [
     "CHECKLIST.md",
     "CONTRIBUTING.md",
     "PROJECT_CONTEXT.md",
+    ".gitleaks.toml",
     "ROADMAP.md",
     "SECURITY.md",
+    "deny.toml",
 ]
 
 [features]

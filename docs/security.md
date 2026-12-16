@@ -1,0 +1,34 @@
+# Security & Hardening Architecture
+
+Lutara treats security, input robustness, and supply-chain discipline as core engineering requirements alongside speed and efficiency.
+
+## 1. Memory Safety & Resource Bounds
+
+- **Zero unsafe Lutara code:** Every Lutara workspace crate enforces `#![forbid(unsafe_code)]`.
+- **Bounded parser and resource limits:**
+  - `VectorIcon::from_svg_path` bounds both raw input bytes (`MAX_SVG_PATH_BYTES`, 32 KiB) and parsed operations (`MAX_VECTOR_OPS`, 256).
+  - `ShaderSpec` / `CustomMaterial` validate non-empty bounded shader source (`32 KiB`), finite uniform floats, and per-scene custom shader caps.
+  - `RgbaImage::new` and `Scene::image` enforce zero/overflow checks, image dimension ceilings (`<= 512px`), and per-scene decoded byte budgets (`2 MiB`).
+  - `DataGrid` and `HexView` clamp viewport rows, 64-bit byte offsets, selection ranges, and clipboard byte limits without materializing unbounded virtual storage.
+- **Sensitive UI state protection:**
+  - `PasswordInput` and `Custom::sensitive(true)` suppress cleartext value exposure in `Ui::semantics()`, `Ui::export_hierarchy()`, `Ui::ime_cursor_area()`, and copy/cut actions (`Ui::take_copy()`).
+- **Regression testing:** [`tests/security_adversarial.rs`](../tests/security_adversarial.rs) validates extreme coordinates, NaN/Inf floats, malformed SVG/shader/image payloads, hostile Unicode/BiDi/control sequences, overlay lifecycle limits, and secret redaction across feature profiles.
+
+## 2. Automated Continuous Checks
+
+[`security.yml`](../.github/workflows/security.yml) runs on every `push` and `pull_request` to `main` and `dev`, on a weekly cron schedule, and on manual `workflow_dispatch` with read-only permissions (`permissions: { contents: read }`):
+
+1. **RustSec Advisory Audit (`cargo-audit 0.23.0`):** Scans locked dependencies against the official RustSec database with `--deny yanked`.
+2. **Policy Enforcement (`cargo-deny 0.22.3`):** Verifies [`deny.toml`](../deny.toml) across `advisories`, `licenses`, `bans`, and `sources` for approved Linux and Windows targets.
+3. **Secret Scanning (`gitleaks v8.30.1`):** Scans Git commit history and tracked workspace files using [`.gitleaks.toml`](../.gitleaks.toml), which contains only a single checksum-specific allowlist entry for the verified `lock_api 0.4.14` hash recorded in `research/provenance/license-provenance.tsv`.
+4. **Provenance & Negative Policy Tests:** Executes `tools/security/generate-provenance.py`, `tools/security/test_security_tools.py`, and `tools/check-ci-isolation.py`.
+
+All third-party workflow Actions in `.github/workflows/` are pinned by immutable full commit SHA, and downloaded release tools are verified by SHA-256 digest before execution.
+
+## 3. Supply Chain & Advisory Triage Rules
+
+- **No silent CVE suppression:** Critical, high, unsound, or exploitable vulnerabilities must be fixed, removed, or formally proven non-applicable before release; they are never silently ignored in `deny.toml`.
+- **Tracked transitive maintenance notices:** When a transitive upstream crate carries an `unmaintained` informational advisory (`not a vulnerability`), Lutara records the dependency graph path, applicability across profiles, residual risk, and upstream tracking item directly in `deny.toml` and release qualification reports.
+- **Trusted publishing:** Crates are published exclusively via GitHub OIDC Trusted Publishing (`release-crates.yml`) inside the protected `crates-io-release` deployment environment without long-lived static crates.io tokens.
+
+See [`SECURITY.md`](../SECURITY.md) for reporting channels and [`docs/dependency-policy.md`](dependency-policy.md) for licensing rules.
