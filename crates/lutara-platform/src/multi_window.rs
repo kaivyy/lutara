@@ -3,7 +3,6 @@ use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
-type Activate<'a> = Box<dyn FnMut(ElementId, &mut Ui) + 'a>;
 type Paint<'a> = Box<dyn FnMut(&Ui) -> io::Result<Scene> + 'a>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +44,7 @@ pub struct GpuWindow<'a> {
 }
 
 #[cfg(feature = "desktop-gpu")]
-mod shared_gpu {
+pub(super) mod shared_gpu {
     use super::*;
     use std::cell::RefCell;
 
@@ -62,10 +61,10 @@ mod shared_gpu {
         }
     }
 
-    pub(super) struct SharedGpuPresenter(lutara_render_gpu::Renderer);
+    pub(crate) struct SharedGpuPresenter(lutara_render_gpu::Renderer);
 
-    impl Presenter for SharedGpuPresenter {
-        fn new(
+    impl SharedGpuPresenter {
+        pub(crate) fn new(
             window: Arc<Window>,
             report_loss: impl Fn(String) + Send + 'static,
             trace: bool,
@@ -90,31 +89,31 @@ mod shared_gpu {
             })
         }
 
-        fn scene_changed(&mut self) {
+        pub(crate) fn scene_changed(&mut self) {
             self.0.scene_changed();
         }
 
-        fn motion_changed(&mut self, scene: &Scene) {
+        pub(crate) fn motion_changed(&mut self, scene: &Scene) {
             self.0.motion_changed(scene);
         }
 
-        fn surface_suspended(&mut self) {
+        pub(crate) fn surface_suspended(&mut self) {
             self.0.surface_suspended();
         }
 
-        fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
+        pub(crate) fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
             self.0.draw(window, scene)
         }
     }
 }
 
-struct Windows<'a, R: Presenter> {
-    children: Vec<(u64, bool, Desktop<'a, Activate<'a>, Paint<'a>, R>)>,
+struct Windows<'a> {
+    children: Vec<(u64, bool, Desktop<'a>)>,
     pending: Rc<Cell<Option<WindowRequest>>>,
     error: Option<String>,
 }
 
-impl<R: Presenter> Windows<'_, R> {
+impl Windows<'_> {
     fn apply(&mut self, el: &ActiveEventLoop, request: WindowRequest) {
         let id = match request {
             WindowRequest::Open(id)
@@ -161,7 +160,7 @@ impl<R: Presenter> Windows<'_, R> {
     }
 }
 
-impl<R: Presenter> ApplicationHandler<Wake> for Windows<'_, R> {
+impl ApplicationHandler<Wake> for Windows<'_> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         for (_, open, d) in &mut self.children {
             if *open {
@@ -240,16 +239,30 @@ impl<R: Presenter> ApplicationHandler<Wake> for Windows<'_, R> {
     }
 }
 
-/// Up to 16 application-defined CPU windows. Closed descriptors retain app state
-/// for reopening. Close the final live window to return from the loop.
-#[cfg(feature = "desktop-cpu")]
-pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<()> {
-    if windows.len() > 16
-        || !windows.iter().any(|w| w.open)
-        || windows
+struct WindowEntry<'a> {
+    id: u64,
+    title: &'a str,
+    size: [u32; 2],
+    ui: Ui,
+    open: bool,
+    resize: &'a mut dyn FnMut(Rect, &mut Ui),
+    activate: Box<dyn FnMut(ElementId, &mut Ui) -> Option<WindowRequest> + 'a>,
+    pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
+    paint: Paint<'a>,
+}
+
+#[inline(never)]
+fn run_windows_concrete<'a>(
+    presenter: PresenterKind,
+    entries: Vec<WindowEntry<'a>>,
+    trace: bool,
+) -> io::Result<()> {
+    if entries.len() > 16
+        || !entries.iter().any(|w| w.open)
+        || entries
             .iter()
             .enumerate()
-            .any(|(i, w)| windows[..i].iter().any(|v| v.id == w.id))
+            .any(|(i, w)| entries[..i].iter().any(|v| v.id == w.id))
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -257,14 +270,15 @@ pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<(
         .build()
         .map_err(io::Error::other)?;
     el.set_control_flow(ControlFlow::Wait);
-    let mut app: Windows<'_, crate::soft::SoftPresenter> = Windows {
+    let mut app = Windows {
         children: Vec::new(),
         pending: Rc::default(),
         error: None,
     };
-    for mut w in windows {
+    for mut w in entries {
         let pending = app.pending.clone();
         let child = Desktop {
+            presenter,
             resize: w.resize,
             pointer: w.pointer,
             bounds: None,
@@ -272,9 +286,10 @@ pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<(
             size: w.size,
             decorations: WindowDecorations::Native,
             ui: w.ui,
-            activate: Box::new(move |id: ElementId, ui: &mut Ui| pending.set((w.activate)(id, ui)))
-                as Activate<'_>,
-            paint: w.paint,
+            activate: ActivateCb::Boxed(Box::new(move |id: ElementId, ui: &mut Ui| {
+                pending.set((w.activate)(id, ui))
+            })),
+            paint: PaintCb::Boxed(w.paint),
             trace,
             proxy: el.create_proxy(),
             live: None,
@@ -292,55 +307,45 @@ pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<(
         .map_or(Ok(()), |err| Err(io::Error::other(err)))
 }
 
+/// Up to 16 application-defined CPU windows. Closed descriptors retain app state
+/// for reopening. Close the final live window to return from the loop.
+#[cfg(feature = "desktop-cpu")]
+pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<()> {
+    let entries = windows
+        .into_iter()
+        .map(|w| WindowEntry {
+            id: w.id,
+            title: w.title,
+            size: w.size,
+            ui: w.ui,
+            open: w.open,
+            resize: w.resize,
+            activate: w.activate,
+            pointer: w.pointer,
+            paint: w.paint,
+        })
+        .collect();
+    run_windows_concrete(PresenterKind::Cpu, entries, trace)
+}
+
 /// Up to 16 native Linux Vulkan windows sharing one compatible GPU device and queue
 /// with per-window surfaces, sizes, DPI, independent recovery, and surface teardown.
 #[cfg(feature = "desktop-gpu")]
 pub fn run_gpu_windows(windows: Vec<GpuWindow<'_>>, trace: bool) -> io::Result<()> {
-    if windows.len() > 16
-        || !windows.iter().any(|w| w.open)
-        || windows
-            .iter()
-            .enumerate()
-            .any(|(i, w)| windows[..i].iter().any(|v| v.id == w.id))
-    {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
     let _guard = shared_gpu::Guard;
-    let el = EventLoop::<Wake>::with_user_event()
-        .build()
-        .map_err(io::Error::other)?;
-    el.set_control_flow(ControlFlow::Wait);
-    let mut app: Windows<'_, shared_gpu::SharedGpuPresenter> = Windows {
-        children: Vec::new(),
-        pending: Rc::default(),
-        error: None,
-    };
-    for mut w in windows {
-        let pending = app.pending.clone();
-        let child = Desktop {
-            resize: w.resize,
-            pointer: w.pointer,
-            bounds: None,
+    let entries = windows
+        .into_iter()
+        .map(|w| WindowEntry {
+            id: w.id,
             title: w.title,
             size: w.size,
-            decorations: WindowDecorations::Native,
             ui: w.ui,
-            activate: Box::new(move |id: ElementId, ui: &mut Ui| pending.set((w.activate)(id, ui)))
-                as Activate<'_>,
+            open: w.open,
+            resize: w.resize,
+            activate: w.activate,
+            pointer: w.pointer,
             paint: w.paint,
-            trace,
-            proxy: el.create_proxy(),
-            live: None,
-            error: None,
-            requests: 0,
-            redraws: 0,
-            submissions: 0,
-            presentation_requests: 0,
-        };
-        app.children.push((w.id, w.open, child));
-    }
-    el.run_app(&mut app).map_err(io::Error::other)?;
-    app.error
-        .or_else(|| app.children.into_iter().find_map(|c| c.2.error))
-        .map_or(Ok(()), |err| Err(io::Error::other(err)))
+        })
+        .collect();
+    run_windows_concrete(PresenterKind::SharedGpu, entries, trace)
 }
