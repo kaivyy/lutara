@@ -5,16 +5,18 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
-*(Framework version remains published at `0.1.0-dev.2`; changes below cover trusted-publishing workflow wiring and post-release canonical documentation synchronization.)*
+*(Framework crates remain published at `0.1.0-dev.2`; items below document post-release automation/docs changes on `dev` alongside **unreleased** Windows native candidate and **experimental** Phase 5 `P5-P0` methodology updates, none of which ship in `0.1.0-dev.2`.)*
 
 ### Added
 
 - Wired official `crates.io` OIDC trusted publishing into `.github/workflows/release-crates.yml` via PR `#1` (`57ab8b5f`), verified live via `mode=dry-run` (`run 49458150823`) and `mode=auth-check` + temporary token revocation (`run 49458407105`); actual `7/7` per-crate OIDC upload qualification awaits the next authorized release (`0.1.0-dev.3+`).
-- Recorded post-release `15b` qualification continuity, Rune incremental research continuity (`b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`, `17` areas and `P5-E1..P5-E3`), and concurrent independent website progress (`7A.4` in `kaivyy/lutara-web`, initial hosting provider Vercel).
+- Recorded post-release `15b` qualification continuity, Rune incremental research continuity (`b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`, `17` areas and `P5-E1..P5-E3`), and independent website progress (`7A.4`, `https://lutara.kaivylabs.com`, initial hosting provider Vercel).
+- Added [docs/performance-methodology.md](docs/performance-methodology.md) defining OS memory/GPU counter separation, Session `0` vs Console Session `1+` + narrow temporary `InteractiveToken` security boundaries, hardware attribution ladder (`b0`–`b13`), optional comparator rules (`W0–W7`), authoritative Phase 5 (`P5-P0`..`P5-I`, `P5-E1..P5-E3`), cross-cutting renderer research (`P5-R1..P5-R9`, `R1.1..R1.11`), and original provisional vs exploratory stretch budgets.
+- Documented unreleased `platform/windows-native` + `P5-P0` continuation candidate validation (`329` external pins with scoped `BSL-1.0` approval for `clipboard-win`/`error-code`, `cpu_window_counter.exe` `3.82 MiB`, `m3_16k` multi-feature stress `152.12 vs 867.44 MiB` PeakWS, `64` PASS / `32` OOM descriptor floor, zero-regression 7-round paired FX parity, `222` unique frames / `646` prior pairs + `94/94` DX12 continuation parity, and Linux Intel/Lavapipe regressions/stress (`0` failures, `20.00 vs 208.00 MiB` Vulkan reserved, `64/64 + 64/64` `0`-delta parity); Console Session `1+` interactive verification remains open/blocked where account SID mismatches).
 
 ### Changed
 
-- Synchronized canonical project documentation (`AGENTS.md`, `ROADMAP.md`, `CHECKLIST.md`, `PROJECT_CONTEXT.md`, `CHANGELOG.md`, `README.md`, `docs/platforms-and-features.md`, `docs/foundation-summary.md`, `docs/website-plan.md`) with the permanent 16-principle product contract, unrestricted customization policy, six-dimension qualification honesty, non-permanent Phase 5 crate evaluation policy, and updated Vercel website plan.
+- Synchronized canonical project documentation (`AGENTS.md`, `ROADMAP.md`, `CHECKLIST.md`, `PROJECT_CONTEXT.md`, `CHANGELOG.md`, `README.md`, `docs/architecture.md`, `docs/platforms-and-features.md`, `docs/foundation-summary.md`, `docs/website-plan.md`, and `docs/performance-methodology.md`) with PR `#2`, Windows `W1–W4` candidate status, Phase 5 `P5-P0`–`P5-I` structure, and evidence-driven crate-boundary policy.
 
 ## [0.1.0-dev.2] - 2026-12-14 (Public Development Preview)
 

@@ -1,7 +1,7 @@
 # Lutara Independent Website & Documentation Architecture (`https://lutara.kaivylabs.com`)
 
-- **Milestone:** Phase 7A.4 (in progress concurrently as an independent static documentation project outside the Lutara framework workspace; public GitHub repository creation, remote push, Vercel production deployment, and DNS changes remain gated on explicit owner approval).
-- **Reserved Public URL:** `https://lutara.kaivylabs.com` *(not yet live; `Cargo.toml` keeps `homepage = "https://github.com/kaivyy/lutara"` until the site deploys publicly).*
+- **Milestone:** Phase 7A.4 (independent static documentation project outside the Lutara framework workspace; owner reported initial production deployment completed while public website quality qualification, documentation synchronization, and governance checks remain open).
+- **Official Website URL:** `https://lutara.kaivylabs.com` *(`Cargo.toml` currently retains `homepage = "https://github.com/kaivyy/lutara"` until owner release readiness approves switching package homepage metadata; unreleased `platform/windows-native`, `integration/p5-p0-native-qualification`, and experimental `P5-P0` results must never be advertised as published `0.1.0-dev.2` capabilities; website documentation sync stays proposal-only here until reviewed).*
 - **Separate Workspace & Repository:** Built in a dedicated sibling directory (`lutara-web`) outside the Lutara framework workspace, targeting separate repository `kaivyy/lutara-web`.
 
 ## Approved Independent Website Stack
@@ -35,6 +35,6 @@
 | `/docs/` | Beginner-first Getting Started, Core Concepts, public API Components inventory, Advanced guides, and `/id/` localized introduction | `docs/getting-started.md`, `examples/` |
 | `/showcase/` | Curated WebP/AVIF captures from verified Intel UHD 630 Vulkan runs | `docs/assets/showcase/`, `docs/assets/README.md` |
 | `/examples/` | Categorized runnable Rust examples across logic, CPU, GPU, visualization, editor, and 3D profiles | `examples/*.rs` |
-| `/benchmarks/` | Measured Linux dependency closures, `.crate` archive sizes, stripped binaries, GPU pass/upload counts, and tracked Phase 5 open items | `docs/foundation-summary.md` |
+| `/benchmarks/` | Measured Linux dependency closures, `.crate` archive sizes, stripped binaries, GPU pass/upload counts, OS-counter non-equivalence rules, and tracked Phase 5 open items | `docs/foundation-summary.md`, `docs/performance-methodology.md` |
 | `/roadmap/` & `/releases/` | Full 22-step roadmap (+ post-release `15b`), open platform/licensing gates, prerelease history, and synchronized release metadata | `ROADMAP.md`, `CHECKLIST.md`, `CHANGELOG.md` |
 | `/agent/`, `/llms.txt`, `/llms-full.txt` | Public agent usage guidance, structured feature/release metadata JSON, and copyable application prompts | Public API & tagged Cargo manifests |

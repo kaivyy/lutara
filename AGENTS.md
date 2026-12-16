@@ -115,13 +115,16 @@ implemented capability as fully qualified across all dimensions:
 
 ## Architecture direction
 
+- Preserve strict five-way status clarity (`published 0.1.0-dev.2`, `unreleased platform/windows-native candidate`, `experimental P5-P0`, `qualified integration candidate`, `planned Phase 5/P5-R research`) across all documentation and reviews.
+- Apply consistent Rust conventions (`PascalCase` types/traits, `snake_case` modules/functions/variables/examples, `SCREAMING_SNAKE_CASE` constants, descriptive `kebab-case` Cargo packages/features), clear contextual error messages, no unreviewed public API breaks for cosmetic renaming, and zero leakage of third-party types.
 - Keep the UI core and ordinary Rust API independent of concrete GPU types.
   Use a small backend-neutral 2D scene and keep device resources and
   presentation inside the renderer. Define boundaries by ownership and
   responsibility. Start with internal modules.
-- Use approved wgpu on Linux Vulkan only. Preserve a
+- Use approved wgpu on Linux Vulkan only inside the currently published `0.1.0-dev.2` crates (with native Windows DX12 integration gated in unreleased candidate `platform/windows-native`). Preserve a
   separate CPU software path for headless pixels and supported 2D fallback.
   Keep 3D optional and evaluate sharing resources with 2D where supported.
+- Distinguish Session `0` non-interactive headless/offscreen runs from physical Console Session `1+` interactive swapchain qualification; allow temporary `InteractiveToken` Scheduled Task launch only when the authorized account SID matches Console Session `1+` with unconditional `try/finally` removal and zero password storage or lock bypass, otherwise report `BLOCKED`. Follow [performance methodology](docs/performance-methodology.md) before changing production allocator or descriptor policies (`P5-P0..P5-I` & `P5-R`).
 - Use event-driven rendering with explicit invalidation, coalesced wakeups, and
   sleeping idle event loops. Track redraw requests, renderer submissions,
   presentation, and native wakeups separately. Prefer compatible integrated or
@@ -152,10 +155,11 @@ scene in `crates/lutara-core/`, components, layout, input, semantics, plots,
 docking, and optional text in `crates/lutara-ui/`, optional professional editor
 toolkit models (timeline, node graph, inspector, hierarchy, commands, gizmos,
 thumbnails, linked sessions) in `crates/lutara-editor/` (zero extra external
-dependencies), CPU rasterization in `crates/lutara-render-cpu/`, Linux
-Vulkan/WGSL rendering in `crates/lutara-render-gpu/`, optional Linux
-window/clipboard/accessibility services in `crates/lutara-platform/`, and the
-public facade (`lutara` + `lutara::prelude`) in `src/lib.rs`. Phase 5 must
+dependencies), CPU rasterization in `crates/lutara-render-cpu/`, Vulkan/WGSL and
+candidate DX12 rendering in `crates/lutara-render-gpu/`, optional Linux and
+candidate Windows window (`multi_window.rs` multi-window coordinator)/clipboard/
+accessibility services in `crates/lutara-platform/`, and the public facade
+(`lutara` + `lutara::prelude`) in `src/lib.rs`. Phase 5 (`P5-F`) must
 evaluate whether existing crate boundaries remain optimal using measured
 evidence across cold and incremental compilation time, linking and
 monomorphization cost, dependency and feature isolation, runtime performance, RAM
@@ -332,14 +336,33 @@ qualify native DX12/Metal), live OIDC `mode=dry-run` PASS (`run 49458150823`),
 live OIDC `mode=auth-check` + temporary token revocation PASS (`run 49458407105`),
 read-only Rune incremental reference refresh to `b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`
 (`e1d68b5b -> b32a1b13`, preserving 17 research areas and Phase 5 experiments
-`P5-E1..P5-E3` without blind adoption; internal reports stay private outside
-Git), and post-release privacy/storage audits; actual `7/7` per-crate OIDC upload
-awaits the next authorized release (`0.1.0-dev.3+`) and residual privacy
-remediation remains open pending owner decision. **Phase 7A.4** (independent
-static website `kaivyy/lutara-web`, planned domain `https://lutara.kaivylabs.com`,
-initial host Vercel) is running concurrently outside the Lutara workspace;
-public repo/deployment/DNS, Phase 4D Gallery & Lab, and Phase 5 each require
-separate explicit owner approval.
+`P5-E1..P5-E3` alongside `P5-P0..P5-I` (`P5-A` Measurement through `P5-I` Final Qualification) and `P5-R` (`P5-R1..P5-R9`, `R1.1..R1.11`) without
+blind adoption; internal reports stay private outside Git), PR `#2` (`4b30884d`)
+canonical docs sync, and post-release privacy/storage audits; actual `7/7`
+per-crate OIDC upload awaits the next authorized release (`0.1.0-dev.3+`) and
+residual privacy remediation remains open pending owner decision. Separately
+from `0.1.0-dev.2`, unreleased branch `platform/windows-native` passed `W1–W4`
+Windows physical entry, `rustc 1.100.1-x86_64-pc-windows-msvc`, `BSL-1.0`
+provenance scoped strictly to `clipboard-win`/`error-code`, `18/18` W3A tests,
+and `10/10` physical Intel UHD 630 DX12 offscreen suites. On controlled review
+branch `integration/p5-p0-native-qualification`, the integrated candidate
+(`platform/windows-native` + `m3_16k` GPU memory policy + `multi_window.rs` and
+`CustomPaint::surface` rustdoc cleanups + active non-physical
+`windows-native-compile-and-unit` CI job) passed `22/22` cross-platform isolation
+graphs, Linux (`129` logic, `158/158 <= 3` RGB Intel vs Lavapipe, `37.27 MiB`
+Intel / `228.97 MiB` Lavapipe stress), and Windows Session `0` DX12 (`8+3+11+10`
+tests, `207.31 MiB` integrated stress, `3.82 MiB` CPU / `8.25 MiB` GPU binaries),
+alongside preliminary `P5-F` build profiling (`35.963 s` UI release edit to
+`native_counter`, `21.121 s` to `cpu_gallery`, `25,194 LOC` `lutara-ui`, recommending
+`P5-E2` outlining before any crate boundary change); Console Session `1+`
+interactive desktop (SID boundary) and owner merge approval remain open.
+Independent standalone historical reports `00..14`, `16`, `17`, and `phase-1-*`
+(alongside nine `phase-2e..3g` evidence directories) are absent locally (`15`
+intact) and preserved transparently without fabrication. **Phase 7A.4** (`kaivyy/lutara-web`,
+`https://lutara.kaivylabs.com`, initial host Vercel) was deployed independently per
+owner confirmation while website doc sync and quality qualification remain open;
+Phase 4D Gallery & Lab and Phase 5 implementation (`P5-A`+) remain gated on
+explicit approval.
 
 ## Anti-bloat rules
 
@@ -473,7 +496,7 @@ Resource constraints:
 
 Use pinned source evidence and decision-specific validation for Phase 1.
 Prioritize Lutara performance as its workloads become available. Preserve
-W0–W7 and all six comparators for targeted use under the
+optional evidence-driven `W0–W7` runs across the six comparators for targeted questions under `P5-H` and the
 [benchmark protocol](docs/foundation-summary.md#phase-1-targeted-validation).
 
 Track the following when the workload and test environment support it:
@@ -563,9 +586,10 @@ within the authorized task scope.
 After completing a task, synchronize the affected architecture, dependency,
 resource, product, and platform status in `AGENTS.md`, `PROJECT_CONTEXT.md`,
 `ROADMAP.md`, `CHECKLIST.md`, `README.md`, and relevant decision reports.
-Preserve historical measurements and distinguish approved, proposed,
-deferred, and blocked work. Mark work complete only when verified.
+Preserve historical measurements and distinguish approved, proposed, reviewed-candidate,
+deferred, and blocked work. Mark work complete only when verified, never write
+passwords/private IPs/SIDs/private paths into Git-tracked docs or evidence, and keep local qualification artifacts ignored by Git.
 Write each task report and completion record under the existing
 `research/reports/` directory. Link the record to the report and identify
-any pending gates. Keep local qualification artifacts ignored by Git.
+any pending gates. Keep temporary Task Scheduler automation strictly off when Console Session `1+` SID does not match.
 Do not expand the project scope without explicit user approval.
