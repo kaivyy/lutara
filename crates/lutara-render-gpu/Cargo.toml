@@ -10,7 +10,7 @@ homepage.workspace = true
 documentation = "https://docs.rs/lutara-render-gpu"
 readme = "README.md"
 description = "GPU quad, optical glass, local accent, and optional 3D viewport renderer for Lutara (Linux Vulkan and Windows DX12)"
-keywords = ["gui", "rendering", "vulkan", "dx12", "wgpu", "lutara"]
+keywords = ["gui", "rendering", "vulkan", "dx12", "lutara"]
 categories = ["graphics", "rendering"]
 
 [features]

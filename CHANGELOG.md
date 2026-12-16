@@ -1,11 +1,11 @@
 # Changelog
 
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
-The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` marked the first public development preview; `0.1.0-dev.3` hardens security/maintenance, integrates experimental Windows native support, `P5-P0` DX12 policy, `P5-A` benchmarking, and `P5-E2` outlining).
+The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` marked the first public development preview; `0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit; `0.1.0-dev.4` fixes the crates.io manifest guard and delivers the complete 7-crate security-hardened & experimental Windows cross-platform preview).
 
 ## [Unreleased]
 
-## [0.1.0-dev.3] - 2026-12-16 (Security Hardening & Experimental Cross-Platform Preview)
+## [0.1.0-dev.4] - 2026-12-16 (Security Hardening & Experimental Cross-Platform Preview)
 
 ### Added
 
@@ -15,13 +15,19 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 - Unified effective runtime GPU policy & allocator inspection (`#[doc(hidden)] #[non_exhaustive]` `DevicePolicyInfo`, `AllocatorReportSummary`, `OffscreenRenderer::device_policy()`, `allocator_report_summary()`, and unit test `device_policy_unifies_block_range_and_binding_clamp`) in `crates/lutara-render-gpu`, closing **`P5-P0`** metadata provenance and completing 7-round DX12 paired checks (`GPUProcessMemory.SharedUsage` returns `0.00 MiB` on drop in 7/7 rounds; bimodal `144 vs 223 MiB` PeakWS proven async driver/FXC GC timing) plus `1/10/25/50` reopen sweeps (`0` Lutara leaks; flat `71.04 -> 73.99 MiB` post-drop commit over 50 reopens).
 - Integrated **experimental** Windows `x86_64-pc-windows-msvc` native platform support (`range-alloc =0.1.5` for DX12 `wgpu`, `softbuffer =0.4.8` Win32/GDI, `accesskit_windows =0.35.3` UIA, and `arboard =3.7.0` with scoped owner-approved `BSL-1.0` `clipboard-win =5.5.0`/`error-code =3.4.0`, `329` external pins; Session `0` offscreen DX12 `PASS`, while interactive Console Session `1+` stays `BLOCKED` pending `sidMatch == true`).
 - Added continuous security & maintenance controls (`SEC-1`..`SEC-12` excluding ongoing `SEC-11` upstream tracking): `MAX_SVG_PATH_BYTES` pre-scan DoS guard in `crates/lutara-core/src/icon.rs`, adversarial regression suite (`tests/security_adversarial.rs`), `deny.toml` (`unmaintained = "all"`, 4 triaged non-CVE `RUSTSEC-2026-{0192,0370,0371,0372}` notices, scoped `BSL-1.0`), `.gitleaks.toml`, `.github/workflows/security.yml`, `.github/dependabot.yml`, `tools/security/{generate-provenance.py,test_security_tools.py}`, and [docs/security.md](docs/security.md) + [docs/dependency-policy.md](docs/dependency-policy.md).
-- Added `tools/verify-packages.py` verifying dynamic workspace version matching, topological publish order, `0` manifest/`redundant_homepage` warnings, and `.crate` tarball contents/checksums across all 7 workspace crates.
+- Added `tools/verify-packages.py` verifying dynamic workspace version matching, topological publish order, `0` manifest/`redundant_homepage` warnings, crates.io server-side metadata limits (`<= 5` keywords/categories, description length, `<= 10 MiB` tarball cap), and `.crate` tarball contents/checksums across all 7 workspace crates.
 
 ### Changed
 
 - **`P5-E2` non-generic build & binary optimization (adopted `E2-A` + `E2-C`; rejected/reverted `E2-B`):** Replaced generic event-loop monomorphization in `crates/lutara-platform/src/{platform,multi_window}.rs` with concrete non-generic callbacks and outlined cold paint arms (`paint_open_overlays`, `paint_overlay_node`, `paint_entry_node`, `paint_custom_node`) out of `TextEngine::append_ui` in `crates/lutara-ui/src/ui/paint.rs`: cut warm release `native_gallery` example compile by `-82.6%` (`10.61 s -> 1.85–1.89 s`, overall rebuild `36.12 s -> 29.69–30.11 s`), cut `append_ui` code size by `-12.5%` release (`55,119 -> 48,236 B`) / `-29.1%` debug (`37,301 -> 26,455 B`), shrunk stripped binaries (`cpu_window_counter` `-52,712 B`, `native_counter` `-10,408 B`), and verified zero runtime regression (`-5.49%` `cpu_gallery` in `/dev/shm`).
 - **Post-`P5-E2` `P5-F` 18-criteria crate reevaluation:** Audited LOC, public API counts, deps, and fresh `--timings` across all 7 workspace crates (`lutara-ui` `25,250 LOC` / `15.53 s`; `lutara-platform` `12.28 s`; downstream example `1.89 s`), formally retaining 7 crates without speculative splits/merges while tracking the **`~12–15 s`** incremental UI-edit split trigger.
-- **Packaging & third-party notices hygiene (`C6`):** Set canonical workspace `homepage = "https://lutara.kaivylabs.com"` (eliminating all 7 `cargo::redundant_homepage` warnings), bundled `BSL-1.0-LICENSE` and updated `THIRD_PARTY_NOTICES.md` into both root (`lutara`) and `crates/lutara-platform/` tarballs, fixed `cargo_cmd()` default-toolchain probing order in `tools/check-ci-isolation.py` and `tools/verify-packages.py`, and synchronized canonical docs while preserving `G6 = BLOCKED / NOT RUN` and Console Session `1+` (`C8 = BLOCKED`, `sidMatch == false`) honesty.
+- **Packaging & third-party notices hygiene (`C6`) + manifest limit fix:** Set canonical workspace `homepage = "https://lutara.kaivylabs.com"` (eliminating all 7 `cargo::redundant_homepage` warnings), reduced `lutara-render-gpu` `keywords` from 6 to 5 (`["gui", "rendering", "vulkan", "dx12", "lutara"]`), bundled `BSL-1.0-LICENSE` and updated `THIRD_PARTY_NOTICES.md` into both root (`lutara`) and `crates/lutara-platform/` tarballs, fixed `cargo_cmd()` default-toolchain probing order in `tools/check-ci-isolation.py` and `tools/verify-packages.py`, and synchronized canonical docs while preserving `G6 = BLOCKED / NOT RUN` and Console Session `1+` (`C8 = BLOCKED`, `sidMatch == false`) honesty.
+
+## [0.1.0-dev.3] - 2026-12-16 (Aborted Partial Publish — Superseded by `0.1.0-dev.4`)
+
+### Notes
+
+- Live OIDC publication run `49862511899` uploaded `lutara-core` and `lutara-render-cpu` at `0.1.0-dev.3` before crates.io rejected `lutara-render-gpu` with `HTTP 400: expected at most 5 keywords per crate` (leaving `lutara-render-gpu`, `lutara-ui`, `lutara-editor`, `lutara-platform`, and `lutara` unpublished at `0.1.0-dev.3`). Tag `v0.1.0-dev.3` stays preserved immutably at `e0ad2bcc`; do not depend on `0.1.0-dev.3`—use `0.1.0-dev.4`.
 
 ## [0.1.0-dev.2] - 2026-12-14 (Public Development Preview)
 
