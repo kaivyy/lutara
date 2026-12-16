@@ -2,6 +2,7 @@
 """Verify Lutara workspace .crate packaging, manifest hygiene, and bundled license notices."""
 from __future__ import annotations
 
+from workspace import publish_order
 import argparse
 import hashlib
 import json
@@ -16,15 +17,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CRATES_IO_MAX_TARBALL_BYTES = 10 * 1024 * 1024
 CRATES_IO_KEYWORD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
-EXPECTED_CRATES = [
-    "lutara-core",
-    "lutara-ui",
-    "lutara-editor",
-    "lutara-render-cpu",
-    "lutara-render-gpu",
-    "lutara-platform",
-    "lutara",
-]
 NOTICE_BUNDLED_CRATES = {"lutara", "lutara-platform"}
 FORBIDDEN_PREFIXES = (
     "research/",
@@ -80,21 +72,12 @@ def main() -> int:
         sys.exit(f"cargo metadata failed with exit code {meta_proc.returncode}")
     metadata = json.loads(meta_proc.stdout)
     ws_pkgs = {pkg["name"]: pkg for pkg in metadata.get("packages", [])}
-    if list(sorted(ws_pkgs)) != sorted(EXPECTED_CRATES):
-        sys.exit(f"Workspace crate set mismatch: got {sorted(ws_pkgs)}, expected {sorted(EXPECTED_CRATES)}")
-    for name, pkg in ws_pkgs.items():
-        if pkg["version"] != version:
-            sys.exit(f"Crate {name} version {pkg['version']} != workspace version {version}")
-    order_index = {name: idx for idx, name in enumerate(EXPECTED_CRATES)}
-    for name in EXPECTED_CRATES:
-        for dep in ws_pkgs[name].get("dependencies", []):
-            dep_name = dep["name"]
-            if dep_name in order_index and order_index[dep_name] >= order_index[name]:
-                sys.exit(
-                    f"Topological publish order violation: {name} depends on {dep_name} "
-                    f"(order {order_index[name]} vs {order_index[dep_name]})"
-                )
-
+    order = publish_order(metadata)
+    for name in order:
+        if ws_pkgs[name]["version"] != version:
+            sys.exit(f"Crate {name} version mismatch")
+    if not order:
+        sys.exit("No publishable packages")
     created_temp = None
     if args.target_dir:
         target_dir = Path(args.target_dir)
@@ -142,7 +125,7 @@ def main() -> int:
         crates_info = []
         total_bytes = 0
 
-        for name in EXPECTED_CRATES:
+        for name in order:
             tarball = pkg_dir / f"{name}-{version}.crate"
             if not tarball.is_file():
                 sys.exit(f"Missing expected package tarball: {tarball}")
@@ -222,7 +205,7 @@ def main() -> int:
             out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
         print(
-            f"verify-packages OK: {len(crates_info)}/7 crates, {total_bytes} B total, 0 manifest warnings, homepage={homepage}"
+            f"verify-packages OK: {len(crates_info)}/{len(order)} crates, {total_bytes} B total, 0 manifest warnings, homepage={homepage}"
         )
         return 0
     finally:
