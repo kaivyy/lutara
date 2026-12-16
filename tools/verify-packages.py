@@ -14,13 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_CRATES = [
-    "lutara",
     "lutara-core",
     "lutara-ui",
     "lutara-editor",
     "lutara-render-cpu",
     "lutara-render-gpu",
     "lutara-platform",
+    "lutara",
 ]
 NOTICE_BUNDLED_CRATES = {"lutara", "lutara-platform"}
 FORBIDDEN_PREFIXES = (
@@ -67,6 +67,30 @@ def main() -> int:
     repository = manifest_toml["workspace"]["package"]["repository"]
     if homepage == repository:
         sys.exit(f"Canonical homepage ({homepage}) must differ from repository ({repository})")
+
+    meta_cmd = [*cargo_cmd(), "metadata", "--locked", "--format-version", "1", "--no-deps"]
+    if not args.online:
+        meta_cmd.append("--offline")
+    meta_proc = subprocess.run(meta_cmd, cwd=ROOT, capture_output=True, text=True)
+    if meta_proc.returncode != 0:
+        sys.stderr.write(meta_proc.stderr)
+        sys.exit(f"cargo metadata failed with exit code {meta_proc.returncode}")
+    metadata = json.loads(meta_proc.stdout)
+    ws_pkgs = {pkg["name"]: pkg for pkg in metadata.get("packages", [])}
+    if list(sorted(ws_pkgs)) != sorted(EXPECTED_CRATES):
+        sys.exit(f"Workspace crate set mismatch: got {sorted(ws_pkgs)}, expected {sorted(EXPECTED_CRATES)}")
+    for name, pkg in ws_pkgs.items():
+        if pkg["version"] != version:
+            sys.exit(f"Crate {name} version {pkg['version']} != workspace version {version}")
+    order_index = {name: idx for idx, name in enumerate(EXPECTED_CRATES)}
+    for name in EXPECTED_CRATES:
+        for dep in ws_pkgs[name].get("dependencies", []):
+            dep_name = dep["name"]
+            if dep_name in order_index and order_index[dep_name] >= order_index[name]:
+                sys.exit(
+                    f"Topological publish order violation: {name} depends on {dep_name} "
+                    f"(order {order_index[name]} vs {order_index[dep_name]})"
+                )
 
     created_temp = None
     if args.target_dir:

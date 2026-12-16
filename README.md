@@ -8,13 +8,13 @@ A native Rust UI framework for beautiful applications and professional tools.
 
 Built in Indonesia. Developed by **KaivyLabs**.
 
-`0.1.0-dev.2 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
+`0.1.0-dev.3 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
-[crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.2) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.2)
+[crates.io](https://crates.io/crates/lutara/0.1.0-dev.3) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.3) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.3)
 
 </div>
 
-- **Release & Candidate Status Discipline (`0.1.0-dev.2` vs `dev` Integration Baseline):** Published `0.1.0-dev.2` crates on crates.io compile portable logic (`default`, `editor`, `cpu-headless`, `visualization`) on Linux, Windows, and macOS while guarding native desktop backends to Linux (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`). The unreleased `dev` integration baseline adds Windows DX12/Win32 native integration, `m3_16k` GPU memory policy (`DevicePolicyInfo`), `P5-A` measurement tooling (`docs/benchmark-schema.md`, `tools/bench/*`), `P5-E2` concrete platform/paint outlining, and canonical packaging/notice bundling (`homepage = "https://lutara.kaivylabs.com"`, `BSL-1.0-LICENSE`); these remain outside `0.1.0-dev.2` until a future release is approved and published (`main` release & `crates.io` stay on `0.1.0-dev.2`). See [docs/performance-methodology.md](docs/performance-methodology.md).
+- **Release & Platform Qualification Discipline (`0.1.0-dev.3`):** `0.1.0-dev.3` brings continuous security hardening (`cargo-audit`, `cargo-deny`, `gitleaks`, Dependabot, `MAX_SVG_PATH_BYTES` + adversarial suite), **experimental** Windows Win32/DX12/UIA/clipboard support (Session `0` offscreen DX12 `PASS`; interactive Console Session `1+` remains `BLOCKED` pending `sidMatch`), `m3_16k` GPU memory policy (`#[doc(hidden)] #[non_exhaustive]` `DevicePolicyInfo`), hardened `P5-A` measurement tooling (`docs/benchmark-schema.md`, `tools/bench/*`), `P5-E2` outlining, and canonical packaging (`homepage = "https://lutara.kaivylabs.com"`, `BSL-1.0-LICENSE`). See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -129,41 +129,41 @@ Every architectural choice in Lutara is bounded and measured rather than assumed
 
 ### Installation
 
-`lutara` `0.1.0-dev.2` (development preview) and all 6 internal workspace crates are published on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) with API documentation on [docs.rs](https://docs.rs/lutara/0.1.0-dev.2).
+`lutara` `0.1.0-dev.3` (development preview) and all 6 internal workspace crates are targeted on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.3) with API documentation on [docs.rs](https://docs.rs/lutara/0.1.0-dev.3).
 
 **1. From crates.io (recommended):**
 
 ```sh
-cargo add lutara@0.1.0-dev.2
+cargo add lutara@0.1.0-dev.3
 ```
 
 Or add it directly to `Cargo.toml`:
 
 ```toml
 [dependencies]
-lutara = "0.1.0-dev.2"
+lutara = "0.1.0-dev.3"
 ```
 
-For Linux desktop windows or optional editor and visualization modules, enable the matching feature flags:
+For Linux or experimental Windows desktop windows or optional editor and visualization modules, enable the matching feature flags:
 
 ```toml
 [dependencies]
-# Native Linux CPU window (zero GPU crates):
-lutara = { version = "0.1.0-dev.2", features = ["desktop-cpu"] }
+# Native desktop CPU window (zero GPU crates):
+lutara = { version = "0.1.0-dev.3", features = ["desktop-cpu"] }
 
-# Or native Linux Vulkan GPU window:
-# lutara = { version = "0.1.0-dev.2", features = ["desktop-gpu"] }
+# Or native GPU window (Vulkan on Linux, experimental DX12 on Windows):
+# lutara = { version = "0.1.0-dev.3", features = ["desktop-gpu"] }
 
 # Or editor primitives, 2D visualization, and embedded 3D viewports:
-# lutara = { version = "0.1.0-dev.2", features = ["editor", "visualization", "viewport-3d"] }
+# lutara = { version = "0.1.0-dev.3", features = ["editor", "visualization", "viewport-3d"] }
 ```
 
 **2. From Git (pinned release tag or active `dev` branch):**
 
 ```toml
 [dependencies]
-# Exact published development preview tag:
-lutara = { git = "https://github.com/kaivyy/lutara.git", tag = "v0.1.0-dev.2" }
+# Exact development preview tag:
+lutara = { git = "https://github.com/kaivyy/lutara.git", tag = "v0.1.0-dev.3" }
 
 # Or track the active development branch:
 # lutara = { git = "https://github.com/kaivyy/lutara.git", branch = "dev" }
@@ -309,7 +309,7 @@ Lutara ships reusable building blocks for technical and creative desktop softwar
 | --- | --- | --- | --- |
 | **Linux x86_64 (offscreen / Xvfb)** | Qualified (`129+` logic/public tests, `CPU` headless & `visualization` suites) | Qualified in scope: Intel UHD 630 & Lavapipe offscreen Vulkan (`10/10` offscreen suites per adapter), Xvfb CPU & Lavapipe GPU windows, `custom_chrome`, X11 clipboard | **Qualified (headless / virtual Linux scope)** |
 | **Linux x86_64 (physical desktop)** | Same as above | Code wired for X11/Wayland/DRI3/IME/AT-SPI | **Environment blocked:** physical monitor DRI3, native Wayland, live IBus/Fcitx5 IME, and live Orca sessions await physical host validation |
-| **Windows x86_64 MSVC** | Portable CI (`6/6` latest `main` run) compiles `default`, `editor`, `cpu-headless`, and `visualization` without Linux crates; **does not qualify native DX12** | Published `0.1.0-dev.2` guards `desktop-gpu` / `desktop-cpu` to Linux; `dev` integration baseline passes physical Intel UHD 630 Session `0` DX12 tests (`8+3+11+10` + `4` DX12 suites / `89` PPMs, Phase 2A golden `<= 1` RGB), Win32/GDI binaries (`3.82` / `8.25 MiB`), `m3_16k` DX12 paired/reopen lifecycle (`0` Lutara leaks across 50 reopens), and `windows-native-compile-and-unit` CI | **Session `0` PASS / Console `1+` & release open** |
+| **Windows x86_64 MSVC (experimental)** | Portable + native CI compiles `default`, `editor`, `cpu-headless`, `visualization`, `desktop-cpu`, `desktop-gpu`, `native-clipboard`, and `accessibility` | `0.1.0-dev.3` integrates experimental Win32/DX12/UIA (`range-alloc =0.1.5`, `accesskit_windows =0.35.3`) and Win32 clipboard (`arboard` -> scoped `BSL-1.0` `clipboard-win`/`error-code`); passes physical Intel UHD 630 Session `0` DX12 tests (`8+3+11+10` + `4` DX12 suites / `89` PPMs, Phase 2A golden `<= 1` RGB), Win32/GDI binaries (`3.82` / `8.25 MiB`), and `m3_16k` DX12 paired/reopen lifecycle (`0` Lutara leaks across 50 reopens) | **Experimental (Session `0` PASS / Console `1+` `C8 = BLOCKED`)** |
 | **macOS (Apple Silicon & Intel)** | Portable CI (`6/6` latest `main` run) compiles `default`, `editor`, `cpu-headless`, and `visualization`; **does not qualify native Metal** | `desktop-gpu` / `desktop-cpu` compile-guarded to Linux; `ChromeCapabilities` reports `platform_traffic_lights = false` | **License and hardware blocked:** upstream `dispatch 0.2.0` MIT notice gap plus Metal profile approval and macOS hardware pending |
 
 ---
@@ -353,7 +353,8 @@ Guides and technical records:
 - [Platforms, Feature Profiles, and Handoff](docs/platforms-and-features.md)
 - [Qualification Summary](docs/foundation-summary.md)
 - [Performance and Memory Methodology](docs/performance-methodology.md)
-- [Changelog](CHANGELOG.md)
+- [Security & Hardening Architecture](docs/security.md) · [Dependency & License Policy](docs/dependency-policy.md)
+- [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md)
 - [Full Roadmap](ROADMAP.md) · [Verification Checklist](CHECKLIST.md) · [Engineering Constitution](AGENTS.md)
 
 ---
@@ -361,7 +362,7 @@ Guides and technical records:
 ## Public Roadmap
 
 1. **Completed internal scope & scoped Linux technical/efficiency qualifications:** Phases 0 through 3J (research, foundation, core controls, Taffy layout, virtualization, overlays, text/BiDi, Linux services) established the foundation; on scoped Linux profiles, Phases 4A–4B.1 (compositor & modular migration), Phases 4C–4C.2, Phases 4E-A through 4E-D + Final Refinement (`DataGrid`, `HexView`, 2D `Canvas`/charts, docking/multi-window, `lutara-editor`, `viewport-3d`), and Phase 4D.0 (unrestricted customization & custom chrome) passed technical/efficiency checks. Visual direction was accepted strictly as a development-preview baseline for Phase 4D.0, while Phase 4C.2/4E visual reviews and physical platform/decoder/license gates remain open.
-2. **Completed public development preview (Phases 7A.1–7A.3), Post-Release `15b`, `P5-P0` Closure, `P5-A` & `P5-E2` (`dev` outside `0.1.0-dev.2`):** Public `kaivyy/lutara` repository with security hardening, all 7 workspace crates live on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) and [docs.rs](https://docs.rs/lutara/0.1.0-dev.2) at `0.1.0-dev.2` (external registry consumer checks passing across 4 profiles; GitHub prerelease `v0.1.0-dev.2`; OIDC `dry-run` & `auth-check` passing, while live `7/7` upload awaits `0.1.0-dev.3+`), refreshed read-only Rune continuity (`b32a1b13b0af2e6d0c27d1c3670ecd2e84497b93`), and residual privacy remediation pending owner decision. Ahead of `0.1.0-dev.2` on `dev`, `P5-P0` closure + `P5-A` + `P5-E2` + `P5-F` + `C6` packaging hygiene unify `DevicePolicyInfo`/`AllocatorReportSummary`, add `tools/bench/*` & `docs/benchmark-schema.md`, close DX12 bimodal `144 vs 223 MiB` & 50-reopen lifecycle investigations (`0` Lutara leaks), cut release `native_gallery` example compile by `-82.6%` (`P5-E2`), retain all 7 workspace crates after 10-criteria `P5-F` reevaluation, fix `Cargo.toml` canonical `homepage = "https://lutara.kaivylabs.com"` + `BSL-1.0-LICENSE` packaging (`tools/verify-packages.py`), and pass Linux (`52/52`, `194/194 <= 3` RGB) + Windows Session `0` (`22/22`, `89` DX12 PPMs) regressions, while Console Session `1+` (`C8`, `sidMatch == false`) and historical fair Rune comparator `G6` (`BLOCKED / NOT RUN`) remain open.
+2. **Completed `0.1.0-dev.2`, Post-Release `15b`, Security Hardening & `0.1.0-dev.3` Preparation:** Public `kaivyy/lutara` repository with `cargo-audit`, `cargo-deny`, `gitleaks`, and Dependabot security checks; all 7 workspace crates published on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.2) at `0.1.0-dev.2` with OIDC `dry-run` & `auth-check` passing and `0.1.0-dev.3` bringing continuous security hardening, `MAX_SVG_PATH_BYTES` + adversarial regression tests, experimental Windows Win32/DX12/UIA/clipboard support, unified `#[doc(hidden)] #[non_exhaustive]` `DevicePolicyInfo`/`AllocatorReportSummary`, hardened `tools/bench/*` & `docs/benchmark-schema.md`, DX12 bimodal `144 vs 223 MiB` & 50-reopen lifecycle closure (`0` Lutara leaks), `-82.6%` release `native_gallery` example compile improvement (`P5-E2`, neutral runtime `-5.49%` `cpu_gallery`), **18-criteria `P5-F`** crate evaluation retaining all 7 workspace crates (tracking the **`~12–15 s`** incremental UI-edit trigger), canonical `homepage = "https://lutara.kaivylabs.com"` + `BSL-1.0-LICENSE` packaging (`tools/verify-packages.py`), and passing Linux + experimental Windows Session `0` regressions (Console Session `1+` `C8 = BLOCKED`, historical fair Rune comparator `G6 = BLOCKED / NOT RUN`).
 3. **Independent website project (Phase 7A.4):** Independent static documentation and showcase website (`https://lutara.kaivylabs.com`) in sibling repository `kaivyy/lutara-web` (initial hosting provider: Vercel; owner reported deployment completed while documentation sync and website quality qualification stay separate from `kaivyy/lutara`; see [docs/website-plan.md](docs/website-plan.md)).
 4. **Following engineering milestones:** Phase 4D (incremental Gallery and Interactive Lab), Phase 5 (`P5-P0`..`P5-I` across measurement, CPU/layout, RAM/cache, GPU/VRAM, pacing, build/crate architecture with no fixed count, energy, optional `W0–W7` benchmarks, final qualification + cross-cutting renderer research `P5-R` and `P5-E1..P5-E3`), Phase 7B (continuous releases `0.1.0-dev.3+`, CLI, docs, closed physical platform/license gates, and ecosystem validation), Future Web (genuine WASM/WebGPU playground), Phase 6 (independent `kiviTuner` consumer adoption), and Future (mobile, foreign language bindings, and optional integrations).
 
