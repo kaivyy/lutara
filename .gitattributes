@@ -14,3 +14,4 @@
 *.ico binary
 research/provenance/*-LICENSE* text eol=lf
 LICENSE-* text eol=lf
+*BSL-1.0-LICENSE text eol=lf

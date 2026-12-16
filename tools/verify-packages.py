@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Verify Lutara workspace .crate packaging, manifest hygiene, and bundled license notices."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_CRATES = [
+    "lutara",
+    "lutara-core",
+    "lutara-ui",
+    "lutara-editor",
+    "lutara-render-cpu",
+    "lutara-render-gpu",
+    "lutara-platform",
+]
+NOTICE_BUNDLED_CRATES = {"lutara", "lutara-platform"}
+FORBIDDEN_PREFIXES = (
+    "research/",
+    "docs/",
+    "examples/",
+    "tests/",
+    "tools/",
+    "website/",
+    ".github/",
+)
+FORBIDDEN_SUFFIXES = (".ttf", ".webp", ".ppm", ".png")
+SENSITIVE_PATTERNS = ("@gmail.com", "/root/", "C:\\Users\\", "E:\\lutara-qualification")
+
+
+def cargo_cmd() -> list[str]:
+    probe = subprocess.run(
+        ["cargo", "+stable", "--version"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return ["cargo", "+stable"] if probe.returncode == 0 else ["cargo"]
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target-dir", default=None, help="Cargo target directory for package output")
+    parser.add_argument("--allow-dirty", action="store_true", help="Pass --allow-dirty to cargo package")
+    parser.add_argument("--online", action="store_true", help="Omit --offline when needed outside offline caches")
+    parser.add_argument("--json-out", default=None, help="Optional path to write verification summary JSON")
+    args = parser.parse_args()
+
+    manifest_toml = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+    version = manifest_toml["workspace"]["package"]["version"]
+    homepage = manifest_toml["workspace"]["package"]["homepage"]
+    repository = manifest_toml["workspace"]["package"]["repository"]
+    if homepage == repository:
+        sys.exit(f"Canonical homepage ({homepage}) must differ from repository ({repository})")
+
+    created_temp = None
+    if args.target_dir:
+        target_dir = Path(args.target_dir)
+    else:
+        created_temp = tempfile.TemporaryDirectory(prefix="lutara-pkg-")
+        target_dir = Path(created_temp.name)
+
+    try:
+        cmd = [
+            *cargo_cmd(),
+            "package",
+            "--workspace",
+            "--locked",
+            "--no-verify",
+            "--target-dir",
+            str(target_dir),
+            "-j",
+            "1",
+        ]
+        if not args.online:
+            cmd.append("--offline")
+        if args.allow_dirty:
+            cmd.append("--allow-dirty")
+
+        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stderr)
+            sys.exit(f"cargo package failed with exit code {proc.returncode}")
+
+        raw_warnings = [
+            ln.strip()
+            for ln in (proc.stdout + "\n" + proc.stderr).splitlines()
+            if "warning:" in ln.lower() or "redundant_homepage" in ln.lower()
+        ]
+        ignored_exclusion_notices = [
+            w for w in raw_warnings if " is not included in the published package" in w
+        ]
+        warnings = [
+            w for w in raw_warnings if " is not included in the published package" not in w
+        ]
+        if warnings:
+            sys.exit(f"Unexpected cargo package warnings:\n" + "\n".join(warnings))
+
+        pkg_dir = target_dir / "package"
+        crates_info = []
+        total_bytes = 0
+
+        for name in EXPECTED_CRATES:
+            tarball = pkg_dir / f"{name}-{version}.crate"
+            if not tarball.is_file():
+                sys.exit(f"Missing expected package tarball: {tarball}")
+            size = tarball.stat().st_size
+            total_bytes += size
+            prefix = f"{name}-{version}/"
+            with tarfile.open(tarball, "r:gz") as tf:
+                members = [m for m in tf.getmembers() if m.isfile()]
+                rel_paths = [
+                    m.name[len(prefix) :] if m.name.startswith(prefix) else m.name
+                    for m in members
+                ]
+                for needed in ("LICENSE-MIT", "LICENSE-APACHE"):
+                    if needed not in rel_paths:
+                        sys.exit(f"{tarball.name} missing required license file {needed}")
+                if name in NOTICE_BUNDLED_CRATES:
+                    for needed in ("THIRD_PARTY_NOTICES.md", "BSL-1.0-LICENSE"):
+                        if needed not in rel_paths:
+                            sys.exit(f"{tarball.name} missing required notice file {needed}")
+                for rel in rel_paths:
+                    if rel.startswith(FORBIDDEN_PREFIXES) or rel.endswith(FORBIDDEN_SUFFIXES):
+                        sys.exit(f"{tarball.name} leaked excluded asset/path: {rel}")
+                    m = tf.getmember(prefix + rel)
+                    fobj = tf.extractfile(m)
+                    if fobj is not None:
+                        raw = fobj.read()
+                        txt = raw.decode("utf-8", errors="ignore")
+                        for pat in SENSITIVE_PATTERNS:
+                            if pat in txt:
+                                sys.exit(f"{tarball.name}:{rel} matched forbidden literal {pat!r}")
+
+            crates_info.append(
+                {
+                    "name": name,
+                    "version": version,
+                    "tarball": tarball.name,
+                    "compressed_bytes": size,
+                    "sha256": sha256_file(tarball),
+                    "file_count": len(rel_paths),
+                    "notices_bundled": name in NOTICE_BUNDLED_CRATES,
+                }
+            )
+
+        summary = {
+            "gate": "C6",
+            "version": version,
+            "homepage": homepage,
+            "repository": repository,
+            "manifest_warnings": warnings,
+            "expected_excluded_target_notices": len(ignored_exclusion_notices),
+            "total_compressed_bytes": total_bytes,
+            "crates": crates_info,
+        }
+        if args.json_out:
+            out_path = Path(args.json_out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+        print(
+            f"verify-packages OK: {len(crates_info)}/7 crates, {total_bytes} B total, 0 manifest warnings, homepage={homepage}"
+        )
+        return 0
+    finally:
+        if created_temp is not None:
+            created_temp.cleanup()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
