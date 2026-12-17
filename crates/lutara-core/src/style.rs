@@ -429,6 +429,75 @@ impl Theme {
         }
     }
 
+    /// Clean neutral editorial light theme inspired by modern monochrome design systems
+    /// (`14px` body, `12px` caption, `8px`/`12px` radii, crisp hairline borders, WCAG AA verified).
+    pub const fn zinc() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(250, 250, 250),
+                surface: Color::rgb(255, 255, 255),
+                surface_elevated: Color::rgb(255, 255, 255),
+                foreground: Color::rgb(9, 9, 11),
+                primary: Color::rgb(24, 24, 27),
+                on_primary: Color::rgb(250, 250, 250),
+                secondary: Color::rgb(244, 244, 245),
+                accent: Color::rgb(37, 99, 235),
+                on_accent: Color::rgb(255, 255, 255),
+                muted: Color::rgb(99, 99, 107),
+                border: Color::rgb(142, 142, 152),
+                border_subtle: Color::rgb(228, 228, 231),
+                focus: Color::rgb(24, 24, 27),
+                success: Color::rgb(17, 114, 53),
+                warning: Color::rgb(161, 72, 8),
+                danger: Color::rgb(200, 30, 30),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            typography: Typography {
+                heading: 24,
+                subheading: 18,
+                body: 14,
+                small: 12,
+            },
+            spacing: Spacing {
+                gap: 8,
+                section: 16,
+                button_x: 14,
+                button_y: 8,
+                card_padding: Some(16),
+            },
+            button_radius: 8,
+            card_radius: 12,
+            overlay_radius: 12,
+        }
+    }
+
+    /// Clean neutral editorial dark theme with stepped zinc luminance, crisp subtle hairlines,
+    /// and high-contrast monochrome primary controls (WCAG AA verified).
+    pub const fn zinc_dark() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(9, 9, 11),
+                surface: Color::rgb(18, 18, 21),
+                surface_elevated: Color::rgb(28, 28, 33),
+                foreground: Color::rgb(250, 250, 250),
+                primary: Color::rgb(244, 244, 245),
+                on_primary: Color::rgb(9, 9, 11),
+                secondary: Color::rgb(39, 39, 42),
+                accent: Color::rgb(96, 165, 250),
+                on_accent: Color::rgb(9, 9, 11),
+                muted: Color::rgb(166, 166, 176),
+                border: Color::rgb(113, 113, 122),
+                border_subtle: Color::rgb(42, 42, 48),
+                focus: Color::rgb(212, 212, 216),
+                success: Color::rgb(74, 222, 128),
+                warning: Color::rgb(251, 191, 36),
+                danger: Color::rgb(220, 38, 38),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            ..Self::zinc()
+        }
+    }
+
     /// Supply a contrasting foreground for the primary and accent tokens together.
     pub const fn accent(mut self, fill: Color, foreground: Color) -> Self {
         self.colors.primary = fill;
@@ -1171,6 +1240,8 @@ mod tests {
             ("studio_light", Theme::studio_light()),
             ("obsidian", Theme::obsidian()),
             ("slate", Theme::slate()),
+            ("zinc", Theme::zinc()),
+            ("zinc_dark", Theme::zinc_dark()),
         ] {
             let c = theme.colors;
             for (pair, a, b, min) in [

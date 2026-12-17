@@ -44,7 +44,7 @@ impl Card {
     pub fn titled(scope: &'static str, title: impl Into<String>, content: Column) -> Self {
         let heading = title.into();
         let wrapper = Column::nested(scope)
-            .spacing(0, 8)
+            .spacing(16, 10)
             .label(Label::themed("card_title", heading.clone()).tone(LabelTone::Subheading))
             .column(content);
         Self::new(heading, wrapper)

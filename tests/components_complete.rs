@@ -398,3 +398,218 @@ fn pie_donut_and_radar_charts_render_and_hit_test() {
     surface.render(&scene);
     assert!(surface.rgba().iter().any(|&b| b != 0));
 }
+
+#[cfg(all(feature = "cpu-headless", feature = "visualization"))]
+#[test]
+fn zinc_light_and_dark_themes_render_clean_showcase() {
+    use lutara::{TabStyle, TextEngine};
+
+    let font_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+    );
+    let Ok(font_bytes) = std::fs::read(font_path) else {
+        // Optional external fixture absent in packaged tarball builds; verify logic build only.
+        return;
+    };
+    let mut text = TextEngine::new(&font_bytes, "IBM Plex Sans").unwrap();
+    let out_dir = std::env::var_os("LUTARA_SHOWCASE_OUT");
+
+    for (slug, theme) in [
+        ("shadcn-zinc-light", Theme::zinc()),
+        ("shadcn-zinc-dark", Theme::zinc_dark()),
+    ] {
+        let w = 1280u32;
+        let h = 920u32;
+        let dp =
+            DatePicker::new("cal", Date::new(2026, 12, 17).unwrap()).nav_labels("Prev", "Next");
+        let range = RangeSlider::new("budget", "Monthly Budget ($)", 120..=380, 0..=500).unwrap();
+        let rating = Rating::new("score", "Quality", 4, 5).unwrap();
+        let otp = OtpInput::new("otp", 6, "4829").unwrap();
+
+        let left = Column::nested("left")
+            .spacing(0, 12)
+            .card(
+                Card::titled(
+                    "controls",
+                    "Interactive Controls",
+                    Column::nested("controls_body")
+                        .spacing(0, 12)
+                        .row(
+                            Row::new("buttons")
+                                .spacing(0, 8)
+                                .button(Button::themed("b1", "Primary").variant(ButtonVariant::Primary))
+                                .width(Width::Content)
+                                .button(
+                                    Button::themed("b2", "Secondary")
+                                        .variant(ButtonVariant::Secondary),
+                                )
+                                .width(Width::Content)
+                                .button(Button::themed("b3", "Outline").variant(ButtonVariant::Outline))
+                                .width(Width::Content)
+                                .button(Button::themed("b4", "Ghost").variant(ButtonVariant::Ghost))
+                                .width(Width::Content)
+                                .button(
+                                    Button::themed("b5", "Destructive")
+                                        .variant(ButtonVariant::Destructive),
+                                )
+                                .width(Width::Content),
+                        )
+                        .row(
+                            Row::new("toggles_row")
+                                .align(Align::Center)
+                                .spacing(0, 12)
+                                .row(
+                                    ToggleGroup::new("fmt")
+                                        .item("b", "Bold", true)
+                                        .item("i", "Italic", false)
+                                        .item("u", "Underline", false)
+                                        .view(),
+                                )
+                                .width(Width::Content)
+                                .row(rating.view())
+                                .width(Width::Content)
+                                .button(CopyButton::new("copy_tok", false).view())
+                                .width(Width::Content),
+                        )
+                        .column(range.view())
+                        .column(
+                            TagInput::new(
+                                "tags",
+                                "Framework Tags",
+                                vec![
+                                    "Native Rust".to_owned(),
+                                    "Zero Unsafe".to_owned(),
+                                    "WCAG AA".to_owned(),
+                                ],
+                                "shadcn-ready",
+                            )
+                            .view(),
+                        )
+                        .row(otp.view()),
+                ),
+            )
+            .card(
+                Callout::new(
+                    "tip",
+                    "Unrestricted Visual Freedom",
+                    "Every text label, spacing token, radius, and surface style can be customized at runtime without forking Lutara.",
+                )
+                .tone(CalloutTone::Info)
+                .view(),
+            );
+
+        let right = Column::nested("right")
+            .spacing(0, 12)
+            .card(
+                Banner::new(
+                    "status_banner",
+                    "All 7 workspace crates passed CI (482.5 KiB total).",
+                )
+                .tone(CalloutTone::Success)
+                .dismiss_label("Dismiss")
+                .view(),
+            )
+            .card(Card::titled(
+                "calendar_card",
+                "Interactive Calendar",
+                dp.view(),
+            ))
+            .card(Card::titled(
+                "summary_card",
+                "System Summary",
+                Column::nested("summary_body")
+                    .spacing(0, 8)
+                    .row(CircularProgress::new("build_prog", "Qualification", 92).view())
+                    .row(KeyValue::new("kv1", "Catalog", "122 components · 35 recipes").view())
+                    .row(KeyValue::new("kv2", "Dependencies", "0 new crates (329 locked)").view()),
+            ))
+            .card(
+                ActionBar::new("bulk", "3 items selected")
+                    .action(
+                        Button::themed("export", "Export")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Compact),
+                    )
+                    .action(
+                        Button::themed("apply", "Apply Theme")
+                            .variant(ButtonVariant::Primary)
+                            .size(ButtonSize::Compact),
+                    )
+                    .view(),
+            );
+
+        let root = Column::new("root", Rect::new(0, 0, w as i32, h as i32))
+            .theme(theme)
+            .spacing(20, 14)
+            .row(
+                Row::new("topbar")
+                    .align(Align::Center)
+                    .spacing(0, 12)
+                    .row(
+                        SectionHeader::new("hdr", "Lutara Design System")
+                            .subtitle("Native performance. Limitless design.")
+                            .view(),
+                    )
+                    .row(
+                        Tabs::new("nav", "overview")
+                            .tab_style(TabStyle::Segmented)
+                            .tab("overview", "Overview")
+                            .tab("components", "Components")
+                            .tab("tokens", "Tokens")
+                            .view(),
+                    )
+                    .width(Width::Content)
+                    .badge(Kbd::new("cmdk", "Ctrl+K").view())
+                    .width(Width::Content),
+            )
+            .row(
+                Row::new("kpis")
+                    .spacing(0, 12)
+                    .card(
+                        StatCard::new("kpi1", "Distinct Components", "122")
+                            .trend("+12 deferred closed", BadgeVariant::Success)
+                            .view(),
+                    )
+                    .card(
+                        StatCard::new("kpi2", "Compressed Workspace", "482 KiB")
+                            .trend("7 crates · 0 unsafe", BadgeVariant::Accent)
+                            .view(),
+                    )
+                    .card(
+                        StatCard::new("kpi3", "External Deps (Logic)", "2")
+                            .trend("329 locked pins", BadgeVariant::Neutral)
+                            .view(),
+                    ),
+            )
+            .row(
+                Row::new("main_grid")
+                    .spacing(0, 16)
+                    .column(left)
+                    .column(right),
+            );
+
+        let mut ui = Ui::default();
+        ui.set_measured_view(root, &mut text);
+        let mut scene = Scene::default();
+        let full = Rect::new(0, 0, w as i32, h as i32);
+        scene.rect(full, full, theme.colors.background);
+        text.append_ui_sync(&mut scene, &mut ui).unwrap();
+
+        let mut surface = CpuSurface::new(w, h).unwrap();
+        surface.render(&scene);
+        assert!(surface.rgba().iter().any(|&b| b != 0));
+
+        if let Some(dir) = &out_dir {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let ppm_path = dir.join(format!("{slug}.ppm"));
+            let mut ppm = Vec::with_capacity((w * h * 3) as usize + 32);
+            ppm.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
+            for px in surface.rgba().chunks_exact(4) {
+                ppm.extend_from_slice(&px[..3]);
+            }
+            std::fs::write(&ppm_path, ppm).unwrap();
+        }
+    }
+}

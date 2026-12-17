@@ -5,7 +5,7 @@
 use crate::{
     Align, Badge, BadgeVariant, Button, ButtonSize, ButtonStyle, ButtonVariant, Card, CardStyle,
     Color, Column, Icon, IconKind, Label, LabelTone, List, MenuItem, NumericInput, Overlay,
-    PasswordInput, ProgressBar, Rect, Row, SelectOption, Slider, SurfaceStyle, TextInput,
+    PasswordInput, ProgressBar, Rect, Row, SelectOption, Slider, SurfaceStyle, TabStyle, TextInput,
     TextStyle, Width,
 };
 use std::ops::RangeInclusive;
@@ -13,15 +13,28 @@ use std::ops::RangeInclusive;
 /// Canonical beginner-friendly alias for [`NumericInput`].
 pub type NumberInput = NumericInput;
 
+/// Deterministic non-zero scope item key so repeated instances of composite builders
+/// (`StatCard`, `Callout`, `TagInput`, `Banner`, `ActionBar`, `SectionHeader`, etc.)
+/// never collide on internal child group scopes.
+fn scope_item(scope: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in scope.as_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h.max(1)
+}
+
 // ============================================================================
 // 1. Canonical Beginner-Friendly Named Builders (Zero Duplication)
 // ============================================================================
 
-/// Beginner-friendly builder for horizontal [`Row::tabs`] with full label customization.
+/// Beginner-friendly builder for horizontal [`Row::tabs`] with full label and style customization.
 pub struct Tabs {
     scope: &'static str,
     label: String,
     selected: &'static str,
+    style: Option<TabStyle>,
     items: Vec<(&'static str, String, bool)>,
 }
 
@@ -31,12 +44,18 @@ impl Tabs {
             scope,
             label: scope.to_owned(),
             selected,
+            style: None,
             items: Vec::new(),
         }
     }
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    pub fn tab_style(mut self, style: TabStyle) -> Self {
+        self.style = Some(style);
         self
     }
 
@@ -51,10 +70,32 @@ impl Tabs {
     }
 
     pub fn view(self) -> Row {
-        let buttons = self
-            .items
-            .into_iter()
-            .map(|(key, label, disabled)| Button::themed(key, label).disabled(disabled));
+        let style = self.style.unwrap_or(TabStyle::Underline);
+        let buttons = self.items.into_iter().map(|(key, label, disabled)| {
+            let mut btn = Button::themed(key, label).disabled(disabled);
+            match style {
+                TabStyle::Segmented => {
+                    btn = btn
+                        .variant(if key == self.selected {
+                            ButtonVariant::Primary
+                        } else {
+                            ButtonVariant::Ghost
+                        })
+                        .size(ButtonSize::Compact);
+                }
+                TabStyle::Panel => {
+                    btn = btn
+                        .variant(if key == self.selected {
+                            ButtonVariant::Secondary
+                        } else {
+                            ButtonVariant::Ghost
+                        })
+                        .size(ButtonSize::Compact);
+                }
+                TabStyle::Underline => {}
+            }
+            btn
+        });
         Row::tabs(self.scope, self.label, self.selected, buttons)
     }
 }
@@ -464,13 +505,20 @@ impl StatCard {
         if let Some(s) = self.value_style {
             val = val.text_style(s);
         }
-        let mut inner = Column::nested(self.scope)
-            .spacing(0, 6)
-            .label(Label::themed("caption", self.caption.clone()).tone(LabelTone::Caption))
-            .label(val);
+        let mut header = Row::new("header")
+            .align(Align::Center)
+            .spacing(0, 8)
+            .label(Label::themed("caption", self.caption.clone()).tone(LabelTone::Caption));
         if let Some((txt, variant)) = self.trend {
-            inner = inner.badge(Badge::new("trend", txt).variant(variant));
+            header = header
+                .badge(Badge::new("trend", txt).variant(variant))
+                .width(Width::Content);
         }
+        let inner = Column::nested(self.scope)
+            .keyed(scope_item(self.scope))
+            .spacing(16, 8)
+            .row(header)
+            .label(val);
         let mut card = Card::new(self.caption, inner);
         if let Some(st) = self.card_style {
             card = card.style(st);
@@ -1631,24 +1679,25 @@ impl Callout {
             .tag_label
             .unwrap_or_else(|| self.tone.default_tag().to_owned());
         let inner = Column::nested(self.scope)
-            .spacing(0, 6)
+            .keyed(scope_item(self.scope))
+            .spacing(14, 6)
             .row(
                 Row::new("header")
                     .align(Align::Center)
                     .spacing(0, 8)
                     .badge(Badge::new("tone", tag).variant(self.tone.badge_variant()))
                     .width(Width::Content)
-                    .label(Label::themed("title", self.title.clone()).tone(LabelTone::Subheading)),
+                    .label(Label::themed("title", self.title.clone()).tone(LabelTone::Body)),
             )
             .label(
                 Label::themed("message", self.message)
                     .tone(LabelTone::Muted)
                     .wrap(),
             );
-        let mut card = Card::new(self.title, inner);
-        if let Some(st) = self.card_style {
-            card = card.style(st);
-        }
+        let mut card = Card::new(self.title, inner).style(
+            self.card_style
+                .unwrap_or_else(|| CardStyle::new().elevation(0).radius(10)),
+        );
         if let Some(sf) = self.surface {
             card = card.surface(sf);
         }
@@ -1679,8 +1728,8 @@ impl Rating {
             label: label.into(),
             value: value.min(max),
             max,
-            filled_symbol: "★".to_owned(),
-            empty_symbol: "☆".to_owned(),
+            filled_symbol: "*".to_owned(),
+            empty_symbol: "-".to_owned(),
             disabled: false,
         })
     }
@@ -1801,6 +1850,7 @@ impl TagInput {
             )
             .width(Width::Content);
         Column::nested(self.scope)
+            .keyed(scope_item(self.scope))
             .spacing(0, 8)
             .row(chips)
             .row(entry)
@@ -1968,7 +2018,10 @@ impl ActionBar {
         }
         let mut card = Card::new(
             self.summary,
-            Column::nested(self.scope).spacing(0, 0).row(row),
+            Column::nested(self.scope)
+                .keyed(scope_item(self.scope))
+                .spacing(12, 0)
+                .row(row),
         );
         if let Some(sf) = self.surface {
             card = card.surface(sf);
@@ -2045,7 +2098,10 @@ impl Banner {
         }
         let mut card = Card::new(
             self.message,
-            Column::nested(self.scope).spacing(0, 0).row(row),
+            Column::nested(self.scope)
+                .keyed(scope_item(self.scope))
+                .spacing(12, 0)
+                .row(row),
         );
         if let Some(sf) = self.surface {
             card = card.surface(sf);
@@ -2099,6 +2155,7 @@ impl SectionHeader {
             left = left.label(Label::themed("subtitle", sub).tone(LabelTone::Muted));
         }
         let mut row = Row::new(self.scope)
+            .keyed(scope_item(self.scope))
             .align(Align::Center)
             .spacing(0, 8)
             .column(left);
