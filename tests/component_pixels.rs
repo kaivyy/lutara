@@ -3,7 +3,7 @@
 use lutara::{MenuItem, TextEngine, prelude::*};
 use lutara_render_gpu::offscreen::OffscreenRenderer;
 use std::path::PathBuf;
-const SCREEN: Rect = Rect::new(0, 0, 640, 600);
+const SCREEN: Rect = Rect::new(0, 0, 1080, 630);
 
 fn schedule(theme: Theme, glass: bool) -> Column {
     let fields = Column::settings_group(
@@ -36,14 +36,68 @@ fn schedule(theme: Theme, glass: bool) -> Column {
         })
 }
 
+fn planner(theme: Theme, name: &str) -> Column {
+    let dense = matches!(name, "studio" | "enterprise");
+    let space = if dense { 12 } else { 20 };
+    let date = Date::new(2028, 2, 14).unwrap();
+    let calendar = DatePicker::new("deadline", date).range(Date::new(2028, 2, 18).unwrap());
+    let left = Column::nested("dates")
+        .spacing(space, 14)
+        .label(Label::themed("dates_title", "Review window").tone(LabelTone::Subheading))
+        .column(calendar.view())
+        .row(Row::time_choices("start", 9, 30, &[(9, 0), (12, 0), (15, 30)]).unwrap());
+    let people = [
+        (1, "Art direction", true, false),
+        (2, "Photography", true, false),
+        (3, "Production", false, false),
+        (4, "Editorial", false, true),
+    ];
+    let right = Column::nested("reviewers")
+        .spacing(space, 14)
+        .label(Label::themed("people_title", "Review teams").tone(LabelTone::Subheading))
+        .column(
+            MultiSelect::new("team", "Find a team", &people)
+                .unwrap()
+                .view(if name == "studio" { "photo" } else { "" }, 0),
+        )
+        .switch(Switch::new("notify", "Send reminders", true))
+        .button(Button::themed("schedule", "Schedule review"));
+    let card = |key, content| {
+        let c = Card::new(key, content);
+        if name == "glass" {
+            c.liquid_glass(LiquidGlass::frosted().tint(Color(23, 29, 42, 162)))
+        } else {
+            c
+        }
+    };
+    Column::new("planner", SCREEN)
+        .theme(theme)
+        .spacing(if dense { 24 } else { 36 }, 16)
+        .label(Label::themed("section", "WORKSPACE   /   REVIEWS").tone(LabelTone::Caption))
+        .label(Label::themed("name", "Campaign review").tone(LabelTone::Heading))
+        .row(
+            Row::new("panes")
+                .spacing(0, 16)
+                .column(
+                    Column::nested("left")
+                        .spacing(0, 0)
+                        .card(card("date_card", left)),
+                )
+                .column(
+                    Column::nested("right")
+                        .spacing(0, 0)
+                        .card(card("team_card", right)),
+                ),
+        )
+}
 #[test]
 #[ignore = "explicit CPU and GPU evidence"]
 fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
     let dir = PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
     std::fs::create_dir_all(&dir)?;
     let mut gpu = OffscreenRenderer::qualification()?;
-    let mut capture = gpu.capture(640, 600);
-    let mut cpu = CpuSurface::new(640, 600)?;
+    let mut capture = gpu.capture(1080, 630);
+    let mut cpu = CpuSurface::new(1080, 630)?;
     let mut text = TextEngine::new(
         include_bytes!("../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"),
         "IBM Plex Sans",
@@ -61,8 +115,31 @@ fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
             theme.card_radius = 3;
         }
         let mut ui = Ui::default();
-        ui.set_measured_view(schedule(theme, name == "glass"), &mut text);
+        if name == "editorial" {
+            theme.typography.heading = 38;
+        }
+        if name == "graphite" {
+            theme.card_radius = 8;
+            theme.button_radius = 6;
+        }
+        ui.set_measured_view(
+            if name == "enterprise" {
+                schedule(theme, false)
+            } else {
+                planner(theme, name)
+            },
+            &mut text,
+        );
         ui.dispatch(Input::Key(Key::Tab, KeyState::Down));
+        if name == "graphite" {
+            let t = ui
+                .semantics()
+                .find(|n| n.id.key() == "times")
+                .unwrap()
+                .target;
+            ui.perform(t, Action::Activate);
+            assert!(ui.semantics().any(|n| n.option == Some(540)));
+        }
         let mut scene = Scene::default();
         scene.rect(SCREEN, SCREEN, theme.colors.background);
         if name == "glass" {

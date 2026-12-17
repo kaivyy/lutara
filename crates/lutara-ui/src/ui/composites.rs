@@ -52,18 +52,7 @@ impl Row {
     /// Gregorian date fields. Revalidate the complete date before committing a
     /// proposal. Declines impossible dates instead of silently changing the day.
     pub fn date_picker(scope: &'static str, year: u16, month: u8, day: u8) -> Option<Self> {
-        if !(1..=9999).contains(&year) {
-            return None;
-        }
-        let leap =
-            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-        let last = match month {
-            2 if leap => 29,
-            2 => 28,
-            4 | 6 | 9 | 11 => 30,
-            1..=12 => 31,
-            _ => return None,
-        };
+        let last = crate::pickers::month_length(year, month)?;
         if !(1..=last).contains(&day) {
             return None;
         }

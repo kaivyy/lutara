@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod core;
+mod pickers;
+pub use pickers::{Date, DateChange, DatePicker, DateRange, MultiSelect};
 pub mod plot;
 #[cfg(feature = "text")]
 mod text;

@@ -9,6 +9,7 @@ pub use lutara_editor as editor;
 pub use lutara_render_cpu::canvas::*;
 pub use lutara_ui::plot;
 pub use lutara_ui::workspace;
+pub use lutara_ui::{Date, DateChange, DatePicker, DateRange, MultiSelect};
 #[cfg(feature = "visualization")]
 pub mod visual;
 
@@ -121,6 +122,9 @@ pub mod prelude {
         )
     ))]
     pub use crate::{CustomPaint, TextEngine};
+    pub use crate::{
+        Date, DateChange, DatePicker, DateRange, List, MenuItem, MultiSelect, PasswordInput,
+    };
 }
 // Forwarding clipboard/a11y flags activates `lutara-platform` for desktop consumers even when built alone.
 #[cfg(all(
