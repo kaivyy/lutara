@@ -54,3 +54,9 @@ python3 tools/bench/compare_bench.py \
   --baseline /tmp/baseline.json \
   --candidate /tmp/candidate.json
 ```
+
+## Phase 4F development
+
+Use `lutara.bench.v1` with the actual dev branch revision and dirty state.
+Use `logic_only` for schedule and report_queue process runs. Leave GPU fields
+null. Never infer frame time from process duration.

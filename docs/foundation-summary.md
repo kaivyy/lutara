@@ -232,3 +232,10 @@ The GitHub Foundation Checkpoint (`v0.1.0-dev.1`) concludes internal Linux found
 5. Matched Taffy forced-rebuild profiling, sparse-edit optimization, `P5-E1..P5-E3` measurements, `P5-R` adaptive CPU/GPU renderer research (`R1.1..R1.11`), evidence-based crate boundary evaluation (`P5-F`, no fixed crate count), physical VRAM residency, and calibrated energy measurements (Phase 5).
 6. Explicit owner visual acceptance for Phase 4C.2 and Phase 4E (`4E-A`–`Final 4E Refinement`) renders, plus verification of multi-cell 2D TSV paste (`DataGrid`) and custom RGBA bitmap cursors (`lutara-editor`).
 7. Actual `7/7` per-crate `crates.io` OIDC upload qualification (`0.1.0-dev.4+`) and residual privacy remediation pending owner decision.
+
+## Phase 4F development
+
+The dev.4 release remains immutable. Use `schedule` for app-owned drafts
+and `report_queue` for revision-scoped actions. Numeric date fields require
+whole-date validation. Virtual records use caller keys. The [catalog](component-catalog.md)
+distinguishes existing, new, enhanced, composed and deferred items.

@@ -5,6 +5,10 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
+- Phase 4F adds typed field groups, virtual checklist and property rows, pagination, confirmation and step actions, bounded diff and gradient tools and OHLC drawing.
+- Histogram bins now reject invalid domains and preserve tiny finite spans. Command search keeps only the best requested items. Asset matching supports lazy iteration.
+- Package planning reads the Cargo graph. The live package allowlist remains explicit. No version, dependency or feature change.
+
 ## [0.1.0-dev.4] - 2026-12-16 (Security Hardening & Experimental Cross-Platform Preview)
 
 ### Added

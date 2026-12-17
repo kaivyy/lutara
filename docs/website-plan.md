@@ -38,3 +38,9 @@
 | `/benchmarks/` | Measured Linux dependency closures, `.crate` archive sizes, stripped binaries, GPU pass/upload counts, OS-counter non-equivalence rules, and tracked Phase 5 open items | `docs/foundation-summary.md`, `docs/performance-methodology.md` |
 | `/roadmap/` & `/releases/` | Full 22-step roadmap (+ post-release `15b`), open platform/licensing gates, prerelease history, and synchronized release metadata | `ROADMAP.md`, `CHECKLIST.md`, `CHANGELOG.md` |
 | `/agent/`, `/llms.txt`, `/llms-full.txt` | Public agent usage guidance, structured feature/release metadata JSON, and copyable application prompts | Public API & tagged Cargo manifests |
+
+## Phase 4F development
+
+Keep production metadata and installation on dev.4. Prepare a separate
+unreleased development note in English and Indonesian. Do not deploy
+a preview as release documentation. Phase 4D follows Phase 5.

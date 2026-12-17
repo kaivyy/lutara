@@ -22,6 +22,14 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ---
 
+## Development branch
+
+The public preview remains `0.1.0-dev.4`. The [contract index](docs/component-catalog.md)
+marks unreleased Phase 4F compositions. In this checkout run
+`cargo run --example schedule` or `cargo run --example report_queue` for
+renderer-free examples. See the [API guide](docs/api-design-guidelines.md).
+Phase 5 follows review, ahead of the separate Gallery and Lab.
+
 ## Visual Showcase
 
 Every screenshot below is a real `1280 x 800` offscreen Vulkan frame rendered on Intel UHD Graphics 630 by Lutara's own renderer (`10/10` Phase 4D.0 scenes match Lavapipe within `<= 3` RGB levels). Full lossless provenance and SHA-256 checksums live in [docs/assets/README.md](docs/assets/README.md).

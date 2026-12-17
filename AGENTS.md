@@ -1,5 +1,13 @@
 # Lutara — Engineering Constitution
 
+**Current directive.** Public baseline `0.1.0-dev.4` includes experimental Windows support.
+Phase 4F is unreleased. Follow [current priorities](ROADMAP.md), then Phase 5,
+then 4D, 6 and 7. Earlier sequences and dev.2 candidate labels below describe
+historical checkpoints. Preserve separate acceptance dimensions. Check
+[API vocabulary](docs/api-design-guidelines.md) and run `python3 tools/components.py`
+before advertising a component. Keep proposed terms out of imports. Use the
+reviewed release list independently from Cargo graph discovery.
+
 ## Identity
 
 - Project: Lutara
@@ -155,7 +163,6 @@ scene in `crates/lutara-core/`, components, layout, input, semantics, plots,
 docking, and optional text in `crates/lutara-ui/`, optional professional editor
 toolkit models (timeline, node graph, inspector, hierarchy, commands, gizmos,
 thumbnails, linked sessions) in `crates/lutara-editor/` (zero extra external
-157: toolkits, thumbnails, linked sessions) in `crates/lutara-editor/` (zero extra external
 dependencies), CPU rasterization in `crates/lutara-render-cpu/`, Vulkan/WGSL and
 candidate DX12 rendering (with unified `DevicePolicyInfo` / `AllocatorReportSummary`) in `crates/lutara-render-gpu/`, optional Linux and
 candidate Windows window (concrete non-generic `Desktop`, `multi_window.rs` multi-window coordinator)/clipboard/

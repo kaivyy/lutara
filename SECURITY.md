@@ -41,3 +41,9 @@ Maintainers aim to acknowledge valid reports promptly, triage severity and appli
   - Weekly Dependabot updates (`.github/dependabot.yml`) and GitHub Automated Security Fixes.
 
 For detailed policy, dependency rules, and triage criteria, see [docs/security.md](docs/security.md) and [docs/dependency-policy.md](docs/dependency-policy.md).
+
+## Component reports
+
+Report sensitive draft disclosure, stale semantic action acceptance and resource
+exhaustion privately. Use synthetic input and include the feature profile.
+Never attach a real password, clipboard payload or private document.

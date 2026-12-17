@@ -1,5 +1,17 @@
 # Lutara milestones
 
+## Phase 4F · unreleased
+
+- [x] 4F.0 Verify the dev.4 tag, recovery record and available local manifests. Windows storage remains unverified this cycle.
+- [ ] 4F.1–2 Extend the [source index](docs/component-catalog.md) and close outstanding comparative evidence. Separate recipes from components.
+- [x] 4F.3 Compare a real plot extraction with inline code. Retain the seven crates for this change. Wider P5-F testing remains open.
+- [x] 4F.4–6 Exercise numeric fields, paired limits, page actions, modal dismissal, viewport checklists and property lists in bounded tests.
+- [x] 4F.7–8 Check histogram limits, OHLC rejection, paired diff rows, asset iteration and gradient stops.
+- [ ] 4F.9–12 Obtain owner review of six theme captures and close remaining customization, [API naming](docs/api-design-guidelines.md), agent metadata completeness and live accessibility.
+- [x] Compare six schedule scenes across Intel and Lavapipe (maximum RGB delta 1). Validate ordinary CPU rendering separately from optical fallback. Verify explicit scene invalidation and virtual X11 quiet intervals.
+- [ ] 4F.13–14 Close remaining platform, security, measurement and documentation checks. Obtain owner visual review.
+- [ ] Resume Phase 5 after review. Phase 4D follows Phase 5. Keep the subsequent Phase 6 and 7 gates independent.
+
 > **Qualification Honesty Legend (6 Dimensions):** Items marked `[x]` are complete within their stated scope (e.g., research, Linux offscreen/Xvfb technical checks, or published preview metadata). Items marked `[~]` under `[ ]` indicate capabilities that are **implemented and Linux technical/efficiency qualified** while explicit owner visual acceptance, physical Linux/Wayland/IME/Orca, Windows DX12 / macOS Metal, license (`dispatch 0.2.0`), performance/energy, or residual privacy gates remain open. Portable Windows/macOS compile CI checks do **not** qualify native DX12 or Metal rendering.
 
 - [x] Phase 0A · Inventory five reference checkouts. Exact revisions and inspection plans are summarized in the [foundation summary](docs/foundation-summary.md#phase-0-research-synthesis).

@@ -1,5 +1,12 @@
 # Lutara project context
 
+**Current state.** Phase 4F development follows the complete dev.4 recovery
+at `73168d9` (seven packages after the two-package dev.3 incident). Keep
+[the current sequence](ROADMAP.md) above historical priorities. Phase 5
+resumes after review and precedes 4D. See the [API guide](docs/api-design-guidelines.md)
+and [contract index](docs/component-catalog.md). No new dependency or crate.
+Live desktop, assistive technology, energy and owner visual gates remain separate.
+
 [AGENTS.md](AGENTS.md) is the authoritative engineering constitution. [ROADMAP.md](ROADMAP.md) defines the phase gates. [CHECKLIST.md](CHECKLIST.md) records verified progress.
 
 Lutara is KaivyLabs' independently implemented, general-purpose native Rust GUI framework and rendering engine (`LUTARA — Native performance. Limitless design.`, alongside foundation motto *Beautiful by default. Simple by design. Native by nature.*), inspired by the Javan langur and Nusantara. The license target is MIT OR Apache-2.0. It serves everyday desktop applications as well as IDEs, engineering/scientific tools, and creative editors (timelines, node graphs, 3D viewports, audio/media workstations), while non-UI domain engines (DSP, media encoding, physics, ECU logic) remain outside Lutara core. Permanent product principles guarantee **Super fast, Super lightweight, Super luxurious, Super responsive, Super dynamic, Super complete, Super customizable, Native-first, Cross-platform-oriented, Backend-agnostic, Beginner-friendly, Agent-friendly, Energy-efficient, Maintainable, Anti-bloat, Anti-overengineering**, and **Unrestricted customization / no-fork visual freedom** across six independent qualification dimensions (implementation, technical qualification, owner visual acceptance, physical platform qualification, performance/energy validation, and licensing/production readiness). The current 7-crate workspace layout describes the active structure and will be evaluated on measured profiling evidence in Phase 5 rather than treated as a permanent constraint. [Engineering constitution](AGENTS.md#permanent-product-principles)

@@ -48,3 +48,10 @@ Update the corresponding documentation and verification ledger notes whenever pu
 ## Licensing of Contributions
 
 Lutara is dual-licensed under `MIT OR Apache-2.0` ([LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)). Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion is licensed under both MIT and Apache-2.0 without additional terms.
+
+## Component changes
+
+Follow the [naming and API guide](docs/api-design-guidelines.md). Update
+[the contract index](docs/component-catalog.md), run `python3 tools/components.py`
+and exercise semantics before pixels. Use ordinary Rust examples and preserve
+dev.4 imports. Never edit a golden to accommodate unexplained drift.
