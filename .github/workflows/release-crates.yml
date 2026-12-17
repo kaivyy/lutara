@@ -60,7 +60,7 @@ jobs:
           assert os.environ["REPO_NAME"] == "kaivyy/lutara", f"Refusing fork or unexpected repo: {os.environ['REPO_NAME']}"
           print("Guard OK: workflow_dispatch on refs/heads/main in kaivyy/lutara (mode=dry-run)")
           PY
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -103,7 +103,7 @@ jobs:
           assert os.environ["REPO_NAME"] == "kaivyy/lutara", f"Refusing fork or unexpected repo: {os.environ['REPO_NAME']}"
           print("Guard OK: workflow_dispatch on refs/heads/main in kaivyy/lutara (mode=auth-check)")
           PY
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify workspace version and approved package plan
@@ -164,7 +164,7 @@ jobs:
           )
           print(f"Guard OK: live publish explicitly confirmed for {req}")
           PY
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
