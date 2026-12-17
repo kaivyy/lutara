@@ -24,11 +24,15 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ## Development branch
 
-The public preview remains `0.1.0-dev.4`. The [contract index](docs/component-catalog.md)
-marks unreleased Phase 4F compositions. In this checkout run
-`cargo run --example schedule` or `cargo run --example report_queue` for
-renderer-free examples. See the [API guide](docs/api-design-guidelines.md).
-Phase 5 follows review, ahead of the separate Gallery and Lab.
+The public preview remains `0.1.0-dev.4`. On `dev`, the unreleased Phase 4F
+[component catalog](docs/component-catalog.md) reaches **158 indexed terms**
+(**122** distinct components/APIs + **35** reusable recipes, only `RichTextEditor`
+deferred) with universal runtime text/label/style customization and canonical
+`lutara::prelude::*` builders (`0` new external crates). In this checkout run
+`cargo run --example schedule`, `cargo run --example report_queue`, or
+`cargo run --example review_dates` for renderer-free examples. See the
+[API guide](docs/api-design-guidelines.md). Phase 5 follows review, ahead of the
+separate Gallery and Lab.
 
 ## Visual Showcase
 

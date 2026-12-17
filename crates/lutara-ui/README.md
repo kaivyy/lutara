@@ -4,12 +4,16 @@ Components, private Taffy flex and custom layout, input dispatch, text editing, 
 
 Most applications should depend on the [`lutara`](https://github.com/kaivyy/lutara) facade crate rather than importing internal workspace crates directly.
 
-Status: development preview (`0.1.0-dev.2`). Dual-licensed under `MIT OR Apache-2.0`.
+Status: development preview (`0.1.0-dev.4`). Dual-licensed under `MIT OR Apache-2.0`.
 
 ## Unreleased Phase 4F
 
-Use the facade for Row date and time fields, pagination, paired sliders and viewport list recipes. Keep drafts and committed values in the app.
-
-## Unreleased 4F picker contracts
-
-Development compositions in `src/pickers.rs` expose labelled numeric entry, month navigation and bounded local search through the facade.
+Use the `lutara` facade (`use lutara::prelude::*;`) for universal text/style
+customization on core widgets (`Button`, `Label`, `Card`, `Badge`, `Overlay`),
+canonical named builders (`Tabs`, `Select`, `Dialog`, `AlertDialog`, `Pagination`,
+`Stepper`, `EmptyState`, `StatCard`, `NumberInput`, `MaskedInput`, `OtpInput`,
+`ComboBox`, `RangeSlider`, `Drawer`, `Sheet`, `HoverCard`, `ToggleGroup`, `Kbd`,
+`Callout`, `Rating`, `TagInput`, `CopyButton`, `InputGroup`, `ActionBar`, `Banner`,
+`SectionHeader`, `FieldGroup`, `KeyValue`), localized `DatePicker`/`DateRange` and
+`MultiSelect`, and viewport list/property recipes. Keep drafts and committed values
+in the application.

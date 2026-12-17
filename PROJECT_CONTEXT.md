@@ -1,10 +1,14 @@
 # Lutara project context
 
 **Current state.** Phase 4F development follows the complete dev.4 recovery
-at `73168d9` (seven packages after the two-package dev.3 incident). Keep
+at `73168d9` (seven packages after the two-package dev.3 incident). On `dev`,
+the source-indexed catalog reaches **158 terms** (**122** distinct components/APIs
++ **35** reusable recipes = **157** active; only `RichTextEditor` deferred) with
+universal runtime text/label/style customization and canonical `lutara::prelude`
+builders, adding `0` new external crates (`329` locked pins unchanged). Keep
 [the current sequence](ROADMAP.md) above historical priorities. Phase 5
 resumes after review and precedes 4D. See the [API guide](docs/api-design-guidelines.md)
-and [contract index](docs/component-catalog.md). No new dependency or crate.
+and [contract index](docs/component-catalog.md).
 Live desktop, assistive technology, energy and owner visual gates remain separate.
 
 [AGENTS.md](AGENTS.md) is the authoritative engineering constitution. [ROADMAP.md](ROADMAP.md) defines the phase gates. [CHECKLIST.md](CHECKLIST.md) records verified progress.
@@ -103,6 +107,18 @@ The Rune audit identified keyed identity, independent widget behavior and stylin
 
 The GPUI audit identified typed fluent builders, distinct entity and element identity, ordering-aware batches, and fixed- and variable-height viewport strategies as design leads. Keep scene invalidation and presentation demand distinct from native wakeups, and keep behavioral tests, GPU screenshots, and CPU raster validation distinct. Preserve two-axis virtualization, GPU selection and wakeups, build and runtime costs, and fork and asset provenance for later validation.
 
-## Unreleased 4F picker contracts
+## Unreleased 4F component & picker contracts
 
-4F continuation adds Gregorian month browsing, ordered date ranges, local search and time presets. Calendar arrows, native transport and full owner visual approval remain open.
+4F completion expands `lutara-ui` and `lutara` (`visualization`) to **158 catalog
+terms** (**122** distinct components/APIs + **35** reusable recipes, `1` deferred:
+`RichTextEditor`) with universal text/style customization (`Button::text`,
+`Label::text`/`color`/`font_size`, `Card::titled`/`label`, `Badge::text`/`text_style`,
+`Overlay::label`/`body`/`text_style`, localized `DatePicker`/`MultiSelect`),
+canonical beginner-friendly builders (`Tabs`, `Select`, `Dialog`, `AlertDialog`,
+`Pagination`, `Stepper`, `EmptyState`, `StatCard`, `NumberInput`, `MaskedInput`,
+`OtpInput`, `ComboBox`, `RangeSlider`, `Submenu`, `Drawer`, `Sheet`, `HoverCard`,
+`CircularProgress`, `AspectRatioContainer`, `ToggleGroup`, `Kbd`, `Callout`,
+`Rating`, `TagInput`, `CopyButton`, `InputGroup`, `ActionBar`, `Banner`,
+`SectionHeader`, `FieldGroup`, `KeyValue`), and polar `Chart::pie`/`donut`/`radar`.
+Calendar arrow-grid navigation, native platform transport, and full owner visual
+approval remain open.

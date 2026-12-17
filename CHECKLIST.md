@@ -2,14 +2,14 @@
 
 ## Phase 4F · unreleased
 
-- [x] 4F.0 Verify the dev.4 tag, recovery record and available local manifests. Windows storage remains unverified this cycle.
-- [ ] 4F.1–2 Extend the [source index](docs/component-catalog.md) and close outstanding comparative evidence. Separate recipes from components.
+- [x] 4F.0 Verify the dev.4 tag, recovery record and available local manifests. Windows storage verified at `16.94 GiB / 20 GiB` after Session `0` check (`205` passed, `0` failed, `2` ignored).
+- [x] 4F.1–2 Extend the [source index](docs/component-catalog.md) to **158 terms** (**122** distinct components/APIs + **35** reusable recipes = **157** active, **1** deferred: `RichTextEditor`) with `0` new external dependencies and clean separation between independent components, compositions, and deferred items.
 - [x] 4F.3 Compare a real plot extraction with inline code. Retain the seven crates for this change. Wider P5-F testing remains open.
-- [x] 4F.4–6 Exercise numeric fields, paired limits, page actions, modal dismissal, viewport checklists and property lists in bounded tests.
-- [x] 4F.7–8 Check histogram limits, OHLC rejection, paired diff rows, asset iteration and gradient stops.
-- [ ] 4F.9–12 Obtain owner review of six theme captures and close remaining customization, [API naming](docs/api-design-guidelines.md), agent metadata completeness and live accessibility.
+- [x] 4F.4–6 Exercise numeric fields, paired limits, `DatePicker`/`DateRange`, `MultiSelect`, `MaskedInput`, `OtpInput`, `ComboBox`, `RangeSlider`, canonical builders (`Tabs`, `Select`, `Dialog`, `AlertDialog`, `Pagination`, `Stepper`, `EmptyState`, `StatCard`, `Drawer`, `Sheet`, `HoverCard`, `ToggleGroup`, `Rating`, `TagInput`, `Callout`, etc.), viewport checklists, and property lists in bounded tests.
+- [x] 4F.7–8 Check histogram limits, OHLC rejection, polar `Chart::pie`/`donut`/`radar` + hit-testing, paired diff rows, asset iteration and gradient stops.
+- [ ] 4F.9–12 Universal core text/label/style customization (`Button::text`, `Label::text/color/font_size`, `Card::titled/label`, `Badge::text/text_style`, `Overlay::label/body/text_style`, localized `DatePicker`/`MultiSelect`) and canonical [API naming](docs/api-design-guidelines.md) verified; obtain owner review of captures and close live physical accessibility.
 - [x] Compare six schedule scenes across Intel and Lavapipe (maximum RGB delta 1). Validate ordinary CPU rendering separately from optical fallback. Verify explicit scene invalidation and virtual X11 quiet intervals.
-- [ ] 4F.13–14 Close remaining platform, security, measurement and documentation checks. Obtain owner visual review.
+- [ ] 4F.13–14 Close remaining physical platform, measurement and owner visual review gates.
 - [ ] Resume Phase 5 after review. Phase 4D follows Phase 5. Keep the subsequent Phase 6 and 7 gates independent.
 
 > **Qualification Honesty Legend (6 Dimensions):** Items marked `[x]` are complete within their stated scope (e.g., research, Linux offscreen/Xvfb technical checks, or published preview metadata). Items marked `[~]` under `[ ]` indicate capabilities that are **implemented and Linux technical/efficiency qualified** while explicit owner visual acceptance, physical Linux/Wayland/IME/Orca, Windows DX12 / macOS Metal, license (`dispatch 0.2.0`), performance/energy, or residual privacy gates remain open. Portable Windows/macOS compile CI checks do **not** qualify native DX12 or Metal rendering.

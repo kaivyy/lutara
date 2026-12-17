@@ -27,73 +27,79 @@ Keyboard actions on composites apply to their individual children.
 | Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost and destructive skins |
 | IconButton | Button::icon | composed | Keep an accessible text label. Icon-only hiding is not implied |
 | ToggleButton | Checkbox::new | composed | Boolean proposal with Space, checkbox semantics |
-| SplitButton | Row::split_button | new | Primary button and labelled menu have separate focus. Supply distinct keys |
+| SplitButton | SplitButton::new | new | Primary button and labelled menu have separate focus (`Row::split_button` also supported). Supply distinct keys |
 | ButtonGroup | Row::toolbar | composed | Group commands without sharing pressed state |
-| Label | Label::themed | existing | Heading, subheading, body, muted or caption tone |
+| ToggleGroup | ToggleGroup::new | new | Single- or multi-choice toggle bar with customizable active/inactive variants |
+| CopyButton | CopyButton::new | new | Stateful copy trigger with customizable idle/copied text and button style |
+| Label | Label::themed | existing | Heading, subheading, body, muted or caption tone with `.text()`, `.color()`, `.font_size()`, `.text_style()` |
 | TextInput | TextInput::new | existing | Editable single line, selection and app-approved text changes |
 | TextArea | TextArea::new | existing | Form-sized multiline editing, no large document model |
 | PasswordInput | PasswordInput::new | existing | Redacted semantics, no secure erasure guarantee |
-| NumberInput | NumericInput::new | existing | Integer draft, read numeric_change on commit |
-| SearchInput | Row::search_field | new | Query and clear keys, disabled clear for empty input, caller filters |
-| MaskedInput | - | deferred | Needs cursor mapping across literal separators and IME composition |
-| OTPInput | - | deferred | Sensitive paste and expiration require an explicit policy |
+| NumberInput | NumericInput::new | existing | Integer draft (`NumberInput` alias exported in `prelude`), read numeric_change on commit |
+| SearchInput | SearchInput::new | new | Customizable placeholder and clear label (`Row::search_field` also supported), caller filters |
+| InputGroup | InputGroup::new | new | Prefix/suffix badges and trailing action grouped with a `TextInput` |
+| MaskedInput | MaskedInput::new | new | Deterministic `#`/`A`/`*` slot formatting and raw extraction (`format_masked`/`extract_raw`) with customizable placeholder/error |
+| OTPInput | OtpInput::new | new | Bounded 4–8 slot passcode input with paste sanitization (`sanitize_paste`) and optional `PasswordInput` masking |
 | Checkbox | Checkbox::new | existing | Space and pointer propose checked state |
 | RadioButton | RadioOption::new | existing | Labelled group option, no separate standalone selection model |
 | RadioGroup | RadioGroup::new | existing | Arrows navigate eligible options, app owns selection |
 | Switch | Switch::new | existing | Space toggles a boolean proposal |
 | Slider | Slider::new | existing | Positive step, Home and End, arrow or pointer changes |
-| RangeSlider | Column::range_slider | new | Lower and upper sliders on separate rails, unit step, disallow crossing |
-| Select | Overlay::select | existing | One committed key, menu_change proposals |
-| MultiSelect | MultiSelect::new | new | Search, selection summary and removable checks for up to 128 unique IDs. Use List::checklist for larger sources |
-| ComboBox | - | deferred | Editable popup needs coherent IME and active option focus |
+| RangeSlider | RangeSlider::new | new | Shared interval indicator bar plus independently accessible lower/upper thumbs with customizable labels/step (`Column::range_slider` preserved) |
+| Select | Select::new | new | Beginner-friendly builder over `Overlay::select` with customizable trigger label and `text_style` |
+| MultiSelect | MultiSelect::new | new | Search, selection summary and removable checks up to 128 unique IDs (`SelectOption`, localized labels); use `List::checklist` for larger sources |
+| ComboBox | ComboBox::new | new | Searchable `TextInput` paired with filtered `Overlay::select` menu up to 128 options, customizable placeholder/trigger |
 | Autocomplete | Row::suggestions | composed | Local query and explicit results menu, no asynchronous completion or inline IME candidate list |
-| DatePicker | DatePicker::new | new | Monday-first Gregorian month, years 1–9999. Row::date_picker remains available for direct entry |
+| DatePicker | DatePicker::new | new | Monday-first Gregorian month (years 1–9999) with customizable nav/month/weekday labels and variants; `Row::date_picker` preserved |
 | DateFields | Row::date_picker | composed | Direct Gregorian numeric entry |
 | TimeFields | Row::time_picker | composed | Direct 24-hour numeric entry |
 | DateRangePicker | DateRange::picker | composed | Anchor and second date in either order. App commits proposals |
 | TimePicker | Row::time_choices | new | 24-hour numeric fields plus one to six presets. No time zone conversion |
+| Rating | Rating::new | new | Discrete 1–10 interactive rating buttons with customizable filled/empty symbols |
+| TagInput | TagInput::new | new | Up to 16 removable tag chips plus add input with customizable placeholder and labels |
 | ColorPicker | workspace::color_editor | existing | RGBA channels, HSV alternative via hsv_editor |
 | FilePicker | Button::themed | composed | App opens authorized OS adapter, no built-in file access |
-| FormField | TextInput::new | composed | Embedded label, placeholder and error |
-| FormGroup | Column::settings_group | composed | Heading and description with caller-supplied fields |
+| FormField | FieldGroup::new | new | Wrapper adding customizable label, helper description, and inline error around any control |
+| FormGroup | SettingsGroup::new | new | Heading and description with caller-supplied fields (`Column::settings_group` preserved) |
 | ValidationMessage | TextInput::error | existing | Inline error, native announcement unverified |
 
 ## Navigation and feedback
 
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
-| Tabs | Row::tabs | existing | Selected key and arrow traversal |
+| Tabs | Tabs::new | new | Selected key and arrow traversal (`Row::tabs` preserved) |
 | SegmentedControl | Row::tabs | composed | Use only for page switching, use radio options for values |
 | Sidebar | Column::sidebar | existing | Navigation item proposals |
 | NavigationRail | Column::sidebar | composed | Narrow labelled navigation |
 | NavigationMenu | Overlay::dropdown | composed | Command routing belongs to the application |
-| Breadcrumb | Row::breadcrumb | existing | Ancestor links and passive current page |
+| Breadcrumb | Breadcrumb::new | new | Ancestor links and passive current page (`Row::breadcrumb` preserved) |
 | MenuBar | Row::menu_bar | existing | Accepts dropdowns |
 | DropdownMenu | Overlay::dropdown | existing | Arrow navigation, Enter and Escape |
 | ContextMenu | Overlay::context_menu | existing | Shared menu stack |
-| Submenu | - | deferred | Rich nested popovers do not guarantee cascading menu keyboard rules |
-| Pagination | Row::pagination | new | One-based previous and next, both disabled for no pages |
-| Stepper | Row::stepper | new | Back and continue, zero-based current step and completion percentage |
+| Submenu | Submenu::new | new | Nested menu groups flattened deterministically with customizable separator onto shared `Overlay::dropdown` |
+| Pagination | Pagination::new | new | One-based previous and next with customizable nav/of labels (`Row::pagination` preserved) |
+| Stepper | Stepper::new | new | Back and continue with customizable step/nav labels (`Row::stepper` preserved) |
 | CommandPalette | editor::CommandRegistry::search | enhanced | Stable top 12, pair with workspace::command_palette |
 | Toolbar | Row::toolbar | existing | Wraps command children |
+| ActionBar | ActionBar::new | new | Elevated contextual bulk-action bar with customizable summary and surface |
 | TreeView | workspace::tree_view | existing | Caller supplies visible tree rows |
-| Dialog | Overlay::dialog | existing | Modal focus, Escape and menu_change |
-| AlertDialog | Overlay::confirmation | new | Cancel key 0, confirm key 1, dialog semantics only |
+| Dialog | Dialog::new | new | Modal focus, Escape and menu_change (`Overlay::dialog` preserved) |
+| AlertDialog | AlertDialog::new | new | Cancel key 0, confirm key 1, customizable button labels (`Overlay::confirmation` preserved) |
 | Modal | Overlay::dialog | composed | Same modal stack |
-| Drawer | - | deferred | Needs edge docking and dismissal geometry |
-| Sheet | - | deferred | Requires anchored modal placement |
+| Drawer | Drawer::new | new | Edge-anchored (`DrawerSide`) modal overlay with lazy content and customizable close label |
+| Sheet | Sheet::new | new | Anchored side/bottom modal sheet with title, description, lazy content and customizable close label |
 | Popover | Overlay::popover | existing | Lazy child content |
 | Tooltip | Overlay::tooltip | existing | Noninteractive hint |
-| HoverCard | - | deferred | Needs stable hover transfer between anchor and panel |
-| Toast | Row::toast | existing | App dismissal, no background timer |
+| HoverCard | HoverCard::new | new | Rich preview popover with customizable trigger, body, and lazy content |
+| Toast | Toast::new | new | App dismissal with customizable dismiss label (`Row::toast` preserved) |
 | NotificationCenter | List::items | composed | App owns retained notifications and read state |
-| Alert | Card::new | composed | Static message, no live announcement guarantee |
-| Banner | Row::toast | composed | App decides placement and persistence |
+| Alert | Callout::new | new | Tone-styled callout card (`CalloutTone`) with customizable tag, title, body, and surface |
+| Banner | Banner::new | new | Full-width status banner with tone badge, optional action, and customizable dismiss label |
 | ProgressBar | ProgressBar::new | existing | Committed percent |
-| CircularProgress | - | deferred | Need accessible determinate arc, spinner is indeterminate |
+| CircularProgress | CircularProgress::new | new | Determinate 0–100% progress with customizable label and percentage badge readout |
 | Spinner | Spinner::new | existing | Active-only motion |
 | Skeleton | Skeleton::new | existing | Static placeholder |
-| EmptyState | Column::empty_state | new | Named content and a caller-styled action |
+| EmptyState | EmptyState::new | new | Optional icon, customizable heading/detail typography and action (`Column::empty_state` preserved) |
 | LoadingOverlay | Stack::new | composed | Explicitly disable underlying controls when blocking |
 
 ## Display and composition
@@ -112,19 +118,22 @@ Keyboard actions on composites apply to their individual children.
 | ListView | List::items | existing | Fixed extents and caller-supplied visible rows |
 | VirtualList | List::new | composed | Same viewport engine |
 | DescriptionList | List::properties | composed | Bounded two-column records |
-| StatCard | Column::statistic | new | Caption and formatted value, wrap with Card |
+| StatCard | StatCard::new | new | KPI card with customizable caption, value typography, optional trend badge and surface (`Column::statistic` preserved) |
+| Kbd | Kbd::new | new | Keyboard shortcut keycap badge with customizable text and typography |
+| KeyValue | KeyValue::new | new | Aligned key-value display row with customizable key/value typography |
+| SectionHeader | SectionHeader::new | new | Section heading with optional subtitle and trailing action button |
 | Calendar | DatePicker::view | composed | Month navigation via buttons. No locale or grid role |
 | Timeline | List::items | composed | Chronological event list, distinct from editor |
 | DataTable | List::table | existing | Fixed row height |
 | FilterBar | Row::search_field | composed | Add explicit filters alongside query |
 | SearchableList | List::items | composed | Caller filters before supplying visible items |
 | TransferList | List::checklist | composed | Two keyed lists and application transfer commands |
-| SettingsGroup | Column::settings_group | new | Heading, wrapped detail and ordinary children |
-| PropertyList | List::properties | new | Pull only mounted name/value records |
+| SettingsGroup | Column::settings_group | composed | Heading, wrapped detail and ordinary children (see also `SettingsGroup::new`) |
+| PropertyList | PropertyList::new | new | Pull only mounted name/value records (`List::properties` preserved) |
 | ImageView | Image::new | existing | Validated RGBA, no file decoder |
 | Carousel | Row::pagination | composed | App mounts a page and handles commands, no swipe guarantee |
 | ResponsiveContainer | Row::wrap | existing | Flex sizing and wrapping |
-| AspectRatioContainer | - | deferred | Requires coupled axis measurement |
+| AspectRatioContainer | AspectRatioContainer::new | new | Deterministic coupled-axis container computing height from width and ratio |
 | Column | Column::new | existing | Vertical keyed group |
 | Row | Row::new | existing | Horizontal keyed group |
 | Stack | Stack::new | existing | Ordered layers |
@@ -146,13 +155,13 @@ Keyboard actions on composites apply to their individual children.
 | AreaChart | visual::Chart::band | existing | Explicit lower and upper bounds |
 | BarChart | visual::Chart::bar | existing | Data-space rectangles |
 | ScatterPlot | visual::Chart::scatter | existing | Caller supplies points |
-| PieChart | - | deferred | Sector geometry and labelled hit testing |
-| DonutChart | - | deferred | Requires inner radius and sector hit tests |
+| PieChart | visual::Chart::pie | new | Bounded up to 64 slices with polar `pie_hit_test` and customizable slice colors |
+| DonutChart | visual::Chart::donut | new | Bounded ring chart (`inner_ratio` `0.0..0.92`) with center-hole exclusion in `pie_hit_test` |
 | Histogram | visual::Chart::histogram_bins | enhanced | Finite ordered edges, 1–256 bins, saturating counts |
 | CandlestickChart | visual::Chart::candle | new | One OHLC proposal per call, caller selects visible data and color |
 | Sparkline | visual::Chart::trace | composed | Compact trace without axes |
 | Gauge | ProgressBar::new | composed | Linear percentage only |
-| RadarChart | - | deferred | Requires independent radial domain and scale policy |
+| RadarChart | visual::Chart::radar | new | Bounded 3–16 radial axes, 1–8 grid rings, and normalized polygon series with fill/stroke |
 | StackedCharts | visual::Chart::bar | composed | Supply adjacent intervals |
 | Legend | Label::themed | composed | App supplies series labels and visibility |
 | Crosshair | visual::View::crosshair | existing | Local clipping |

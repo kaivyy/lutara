@@ -62,15 +62,9 @@ snapshot. Keep decorative marks out of the focus chain.
 |---|---|---|---|
 | Row::date_picker | NumericInput year, month, day | Tab, edit and Enter for numeric_change. Revalidate the tuple | Three fields |
 | Row::time_picker | NumericInput hour, minute | Tab, edit and Enter for numeric_change | Two fields |
-| Row::split_button | Button and caller overlay | Activate primary or focus menu independently | Two controls plus supplied menu |
 | Row::search_field | TextInput query, Button clear | Edit via take_text_change or activate clear | Two controls plus query |
-| Column::range_slider | Slider lower and upper | Tab, arrows, Home, End, slider_change | Two rails |
 | List::checklist | Checkbox checked per item | Space, checkbox_change and id.item() | Mounted rows |
 | Row::pagination | Button previous and next, Label page | Activate by key, clamp page in caller | Two actions |
-| Row::stepper | Button back and continue, ProgressBar step | Activate by key, validate in caller | Current step only |
-| Overlay::confirmation | Dialog and MenuItem | Escape dismisses, menu_change proposes 0 or 1 | Two options |
-| Column::empty_state | Labels and supplied Button | Activate supplied key | Two labels and one button |
-| Column::statistic | Label caption and value | Display only | Two labels |
 | Column::settings_group | Label heading and detail | Tab traverses supplied children | Two labels plus children |
 | List::properties | Table with labelled rows | Read only, app owns scroll | Mounted rows |
 | visual::Chart::candle | Drawing, supply own accessible summary | Caller controls selection | Constant per visible quote |
@@ -85,6 +79,45 @@ snapshot. Keep decorative marks out of the focus chain.
 | MultiSelect::new | Query, summary and checkbox rows | Clear query or uncheck with Space. Commit by item ID | Up to 128 options |
 | Row::time_choices | Hour, minute and menu | Numeric edit or menu_change in minutes since midnight | Up to six presets |
 | Row::suggestions | Query and explicit results trigger | Tab to matches, open and select via menu_change | Up to 128 candidates and six results |
+| Tabs::new | Tab buttons in shared Row::tabs | Arrow keys, Enter/Space, app commits active tab | Supplied tab items |
+| Select::new | Select overlay trigger and menu | Arrow keys, Enter, Escape, menu_change | Supplied menu options |
+| Dialog::new | Modal dialog trigger and content | Escape dismisses, menu_change for actions | Lazy content while open |
+| AlertDialog::new | Modal confirmation dialog | Cancel key 0, confirm key 1, Escape dismisses | Two customizable options |
+| Pagination::new | Previous, page readout, next | Activate by key, customizable nav/of labels | Two buttons and one label |
+| Stepper::new | Back, step progress, continue | Activate by key, customizable step/nav labels | Two buttons and progress bar |
+| EmptyState::new | Optional icon, heading, detail, action | Activate supplied action button | Labels plus optional icon/action |
+| StatCard::new | Card with caption, KPI value, optional trend | Display only, customizable typography/surface | One card and two to three leaves |
+| Breadcrumb::new | Ancestor buttons and passive current label | Activate ancestor keys | Supplied ancestors plus current |
+| Toast::new | Message and optional dismiss button | Activate dismiss key | Message plus optional dismiss |
+| SplitButton::new | Primary button plus dropdown overlay | Independent focus on primary and menu | Two controls |
+| SearchInput::new | Search TextInput plus clear button | take_text_change on query, activate clear | Two controls |
+| SettingsGroup::new | Heading and wrapped detail column | Tab traverses caller children | Two labels plus children |
+| PropertyList::new | Virtualized two-column table | Read-only pairs, app owns scroll | Mounted rows |
+| MaskedInput::new | Formatted TextInput with mask helpers | Edit via take_text_change + extract_raw | Single input |
+| OtpInput::new | 4–8 single-slot TextInput or PasswordInput | Tab across slots, sanitize_paste helper | 4–8 input slots |
+| ComboBox::new | Query TextInput plus filtered Select overlay | take_text_change + menu_change on select | Input plus up to 32 mounted options |
+| RangeSlider::new | Interval bar plus lower/upper Sliders | Arrows, Home, End, slider_change on lower/upper | One progress bar plus two rails |
+| Submenu::new | Flattened grouped Dropdown overlay | Arrow keys, Enter, Escape, menu_change | Shared overlay menu |
+| Drawer::new | Edge-anchored modal Dialog overlay | Escape or close action (key 0), lazy content | Mounted only while open |
+| Sheet::new | Anchored sheet Dialog with title/description | Escape or close action (key 0), lazy content | Mounted only while open |
+| HoverCard::new | Rich preview Popover overlay | Activate trigger, Escape dismisses, lazy content | Mounted only while open |
+| CircularProgress::new | Determinate ProgressBar plus percent badge | Read-only progress semantics (0–100%) | One progress bar plus badge |
+| AspectRatioContainer::new | Fixed ratio Column wrapper | Preserves child focus and semantics | One wrapper column |
+| ToggleGroup::new | Toggle button row | Activate item keys, app commits active state | Supplied toggle buttons |
+| Kbd::new | Keyboard shortcut Badge | Display only | Single badge |
+| Callout::new | Tone badge, title, and message Card | Display only, customizable surface | One card |
+| Rating::new | 1–10 discrete rating buttons | Activate r1..r10, app commits rating | Label plus 1–10 buttons |
+| TagInput::new | Wrapped removable tag chips plus add input | Activate t0..t15 to remove, draft + add button | Up to 16 chips plus entry row |
+| CopyButton::new | Stateful copy Button | Activate key, app toggles copied state | Single button |
+| InputGroup::new | Prefix/suffix badges plus TextInput/action | Standard TextInput and optional action dispatch | One input plus optional adornments |
+| ActionBar::new | Elevated summary and action buttons Card | Activate supplied action buttons | One card plus buttons |
+| Banner::new | Full-width tone status Card with dismiss | Activate action or dismiss key | One card |
+| SectionHeader::new | Title, optional subtitle, trailing action | Activate optional action button | Two labels plus optional button |
+| FieldGroup::new | Label, description, control, inline error | Delegates focus/input to wrapped control | Wrapper column |
+| KeyValue::new | Aligned key and value Labels | Display only | Two labels |
+| visual::Chart::pie | Canvas drawing | Caller handles polar pie_hit_test | Up to 64 slices |
+| visual::Chart::donut | Canvas drawing with inner hole | Caller handles polar pie_hit_test | Up to 64 slices |
+| visual::Chart::radar | Multi-axis polar grid and polygon series | Display only, normalized 0–1 values | 3–16 axes, up to 16 series |
 
 Use `lutara::prelude::*` for these development APIs. Retain `Row::date_picker`,
 `Row::time_picker` and `List::checklist` for numeric entry and large sources.

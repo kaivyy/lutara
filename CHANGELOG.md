@@ -5,8 +5,11 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
-- Phase 4F adds typed field groups, virtual checklist and property rows, pagination, confirmation and step actions, bounded diff and gradient tools and OHLC drawing.
-- Histogram bins now reject invalid domains and preserve tiny finite spans. Command search keeps only the best requested items. Asset matching supports lazy iteration.
+- Phase 4F expands the source-indexed catalog to **158 terms** (**122** distinct components/APIs + **35** reusable recipes = **157** active, with only **1** deferred capability: `RichTextEditor`) with zero new external dependencies (`329` locked external pins preserved across 7 crates).
+- Added universal runtime text, label, and style customization across core widgets (`Button::text`, `Label::text`/`color`/`font_size`, `Card::titled`/`label`, `Badge::text`/`text_style`, `MenuItem::text`/`text_ref`, `Overlay::label`/`body`/`text_style`, plus custom locale/copy hooks on `DatePicker` and `MultiSelect` with `SelectOption`).
+- Added canonical beginner-friendly builders exported in `lutara::prelude` (`NumberInput`, `Tabs`, `Select`, `Dialog`, `AlertDialog`, `Pagination`, `Stepper`, `EmptyState`, `StatCard`, `Breadcrumb`, `Toast`, `SplitButton`, `SearchInput`, `SettingsGroup`, `PropertyList`), completed 12 previously deferred components (`MaskedInput`, `OtpInput`, `ComboBox`, `RangeSlider`, `Submenu`, `Drawer`, `Sheet`, `HoverCard`, `CircularProgress`, `AspectRatioContainer`, plus polar `Chart::pie`, `Chart::donut`, `Chart::pie_hit_test`, and `Chart::radar`), and added 12 shadcn/Tailwind-style components (`ToggleGroup`, `Kbd`, `Callout`, `Rating`, `TagInput`, `CopyButton`, `InputGroup`, `ActionBar`, `Banner`, `SectionHeader`, `FieldGroup`, `KeyValue`).
+- Phase 4F also includes typed field groups, virtual checklist and property rows, bounded diff and gradient tools, and OHLC drawing.
+- Histogram bins reject invalid domains and preserve tiny finite spans. Command search keeps only the best requested items. Asset matching supports lazy iteration.
 - Package planning reads the Cargo graph. The live package allowlist remains explicit. No version, dependency or feature change.
 
 ## [0.1.0-dev.4] - 2026-12-16 (Security Hardening & Experimental Cross-Platform Preview)
