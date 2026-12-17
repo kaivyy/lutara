@@ -1,9 +1,17 @@
 //! Lutara widget builders, Taffy flex resolution, input dispatch, motion, and semantics.
 #![forbid(unsafe_code)]
 
+mod components_ext;
 mod core;
 mod pickers;
-pub use pickers::{Date, DateChange, DatePicker, DateRange, MultiSelect};
+pub use components_ext::{
+    ActionBar, AlertDialog, AspectRatioContainer, Banner, Breadcrumb, Callout, CalloutTone,
+    CircularProgress, ComboBox, CopyButton, Dialog, Drawer, DrawerSide, EmptyState, FieldGroup,
+    HoverCard, InputGroup, Kbd, KeyValue, MaskedInput, NumberInput, OtpInput, Pagination,
+    PropertyList, RangeSlider, Rating, SearchInput, SectionHeader, Select, SettingsGroup, Sheet,
+    SplitButton, StatCard, Stepper, Submenu, Tabs, TagInput, Toast, ToggleGroup,
+};
+pub use pickers::{Date, DateChange, DatePicker, DateRange, MultiSelect, SelectOption};
 pub mod plot;
 #[cfg(feature = "text")]
 mod text;

@@ -476,6 +476,230 @@ impl Chart {
         }
         result
     }
+
+    /// Render a bounded pie chart (up to 64 finite positive slices) centered inside `self.view`.
+    pub fn pie(self, canvas: &mut Canvas<'_>, slices: &[PieSlice]) -> DrawResult<usize> {
+        self.donut(canvas, slices, 0.0)
+    }
+
+    /// Render a bounded donut chart (`inner_ratio` in `0.0..0.92`) centered inside `self.view`.
+    pub fn donut(
+        self,
+        canvas: &mut Canvas<'_>,
+        slices: &[PieSlice],
+        inner_ratio: f64,
+    ) -> DrawResult<usize> {
+        if slices.is_empty() || slices.len() > 64 || !inner_ratio.is_finite() {
+            return Err(DrawError::Invalid);
+        }
+        let inner_ratio = inner_ratio.clamp(0.0, 0.92);
+        let mut total = 0.0f64;
+        for s in slices {
+            if !s.value.is_finite() || s.value < 0.0 {
+                return Err(DrawError::Invalid);
+            }
+            total += s.value;
+        }
+        if total <= 0.0 || !total.is_finite() {
+            return Err(DrawError::Invalid);
+        }
+        let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
+        let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
+        let outer_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 4.0).max(2.0);
+        let inner_r = outer_r * inner_ratio;
+        let mut start = -std::f64::consts::FRAC_PI_2;
+        let mut drawn = 0usize;
+        for s in slices {
+            if s.value == 0.0 {
+                continue;
+            }
+            let sweep = (s.value / total) * std::f64::consts::TAU;
+            let end = start + sweep;
+            let steps = ((sweep * 24.0).ceil() as usize).clamp(4, 96);
+            let mut path = Path::new();
+            for i in 0..=steps {
+                let a = start + sweep * (i as f64 / steps as f64);
+                let pt = [cx + outer_r * a.cos(), cy + outer_r * a.sin()];
+                if i == 0 {
+                    path.move_to(pt);
+                } else {
+                    path.line_to(pt);
+                }
+            }
+            if inner_r > 0.5 {
+                for i in (0..=steps).rev() {
+                    let a = start + sweep * (i as f64 / steps as f64);
+                    path.line_to([cx + inner_r * a.cos(), cy + inner_r * a.sin()]);
+                }
+            } else {
+                path.line_to([cx, cy]);
+            }
+            canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+                c.draw(path.close(), Ink::Fill, s.color)
+            })?;
+            start = end;
+            drawn += 1;
+        }
+        Ok(drawn)
+    }
+
+    /// Deterministic polar hit-test for [`Chart::pie`] / [`Chart::donut`], returning the slice index.
+    pub fn pie_hit_test(
+        self,
+        slices: &[PieSlice],
+        inner_ratio: f64,
+        point: Point,
+    ) -> Option<usize> {
+        if slices.is_empty() || slices.len() > 64 || !inner_ratio.is_finite() {
+            return None;
+        }
+        let total: f64 = slices
+            .iter()
+            .filter(|s| s.value.is_finite() && s.value >= 0.0)
+            .map(|s| s.value)
+            .sum();
+        if total <= 0.0 {
+            return None;
+        }
+        let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
+        let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
+        let outer_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 4.0).max(2.0);
+        let inner_r = outer_r * inner_ratio.clamp(0.0, 0.92);
+        let dx = point[0] - cx;
+        let dy = point[1] - cy;
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist < inner_r || dist > outer_r {
+            return None;
+        }
+        let mut angle = dy.atan2(dx) + std::f64::consts::FRAC_PI_2;
+        if angle < 0.0 {
+            angle += std::f64::consts::TAU;
+        }
+        let target = (angle / std::f64::consts::TAU) * total;
+        let mut acc = 0.0;
+        for (idx, s) in slices.iter().enumerate() {
+            if !s.value.is_finite() || s.value <= 0.0 {
+                continue;
+            }
+            acc += s.value;
+            if target <= acc {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    /// Render a bounded multi-axis radar chart (`3..=16` axes, normalized `0.0..=1.0` series values).
+    pub fn radar(
+        self,
+        canvas: &mut Canvas<'_>,
+        axes: usize,
+        rings: usize,
+        grid_color: Color,
+        series: &[RadarSeries<'_>],
+    ) -> DrawResult<usize> {
+        if !(3..=16).contains(&axes) || series.len() > 16 {
+            return Err(DrawError::Invalid);
+        }
+        let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
+        let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
+        let max_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 8.0).max(4.0);
+        let rings = rings.clamp(1, 8);
+        let mut grid = Path::new();
+        for ring in 1..=rings {
+            let r = max_r * (ring as f64 / rings as f64);
+            for i in 0..=axes {
+                let a = -std::f64::consts::FRAC_PI_2
+                    + std::f64::consts::TAU * ((i % axes) as f64 / axes as f64);
+                let pt = [cx + r * a.cos(), cy + r * a.sin()];
+                if i == 0 {
+                    grid.move_to(pt);
+                } else {
+                    grid.line_to(pt);
+                }
+            }
+        }
+        for i in 0..axes {
+            let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * (i as f64 / axes as f64);
+            grid.move_to([cx, cy])
+                .line_to([cx + max_r * a.cos(), cy + max_r * a.sin()]);
+        }
+        canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+            c.draw(&grid, Ink::Stroke(Stroke::new(1.0)), grid_color)
+        })?;
+        let mut drawn = 0usize;
+        for s in series {
+            if s.values.len() != axes || s.values.iter().any(|v| !v.is_finite()) {
+                return Err(DrawError::Invalid);
+            }
+            let mut poly = Path::new();
+            for (i, &val) in s.values.iter().enumerate() {
+                let r = max_r * val.clamp(0.0, 1.0);
+                let a =
+                    -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * (i as f64 / axes as f64);
+                let pt = [cx + r * a.cos(), cy + r * a.sin()];
+                if i == 0 {
+                    poly.move_to(pt);
+                } else {
+                    poly.line_to(pt);
+                }
+            }
+            poly.close();
+            if let Some(fill) = s.fill {
+                canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+                    c.draw(&poly, Ink::Fill, fill)
+                })?;
+            }
+            canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+                c.draw(&poly, Ink::Stroke(Stroke::new(s.width.max(1.0))), s.stroke)
+            })?;
+            drawn += 1;
+        }
+        Ok(drawn)
+    }
+}
+
+/// One slice in a [`Chart::pie`] or [`Chart::donut`] chart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieSlice {
+    pub value: f64,
+    pub color: Color,
+}
+
+impl PieSlice {
+    pub fn new(value: f64, color: Color) -> Self {
+        Self { value, color }
+    }
+}
+
+/// One normalized (`0.0..=1.0`) polygon series in a [`Chart::radar`] chart.
+#[derive(Clone, Copy, Debug)]
+pub struct RadarSeries<'a> {
+    pub values: &'a [f64],
+    pub stroke: Color,
+    pub fill: Option<Color>,
+    pub width: f32,
+}
+
+impl<'a> RadarSeries<'a> {
+    pub fn new(values: &'a [f64], stroke: Color) -> Self {
+        Self {
+            values,
+            stroke,
+            fill: None,
+            width: 2.0,
+        }
+    }
+
+    pub fn fill(mut self, fill: Color) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
 }
 #[derive(Clone, Copy)]
 pub struct Trace {

@@ -21,6 +21,15 @@ impl MenuItem {
             disabled: false,
         }
     }
+    /// Borrow the visible label text of this menu item.
+    pub fn text_ref(&self) -> &str {
+        &self.text
+    }
+    /// Replace the visible label text of this menu item.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -101,6 +110,21 @@ impl Overlay {
             "duplicate option key"
         );
         self.spec.items.push(item);
+        self
+    }
+    /// Replace the trigger label text on this overlay at any time.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = self.label.text(label);
+        self
+    }
+    /// Override the trigger text style (font, size, color, weight) on this overlay.
+    pub fn text_style(mut self, style: crate::TextStyle) -> Self {
+        self.label = self.label.text_style(style);
+        self
+    }
+    /// Replace the body / prompt / hint text on this overlay.
+    pub fn body(mut self, body: impl Into<String>) -> Self {
+        self.spec.body = Some(body.into());
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {

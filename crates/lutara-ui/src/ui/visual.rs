@@ -40,6 +40,20 @@ impl Card {
             content,
         }
     }
+    /// Construct a card with a visible heading label above the caller's content column.
+    pub fn titled(scope: &'static str, title: impl Into<String>, content: Column) -> Self {
+        let heading = title.into();
+        let wrapper = Column::nested(scope)
+            .spacing(0, 8)
+            .label(Label::themed("card_title", heading.clone()).tone(LabelTone::Subheading))
+            .column(content);
+        Self::new(heading, wrapper)
+    }
+    /// Replace the card's accessible label at any time.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
     /// Filter this card and its mounted children as an isolated foreground blur layer,
     /// capped at 32 logical pixels. Zero disables foreground blur.
     pub fn foreground_blur(mut self, radius: u8) -> Self {
@@ -129,6 +143,23 @@ impl Badge {
             width,
             variant: BadgeVariant::Neutral,
         }
+    }
+
+    /// Replace the visible text on this badge and recompute its default width.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        let text: String = text.into();
+        self.width = (text.chars().count() as u16)
+            .saturating_mul(8)
+            .saturating_add(24)
+            .clamp(96, 360);
+        self.label = self.label.text(text);
+        self
+    }
+
+    /// Override the text style (font, size, color, weight) on this badge.
+    pub fn text_style(mut self, style: crate::TextStyle) -> Self {
+        self.label = self.label.text_style(style);
+        self
     }
 
     /// Reserve a fixed width in logical pixels. Excess text clips.

@@ -9,7 +9,14 @@ pub use lutara_editor as editor;
 pub use lutara_render_cpu::canvas::*;
 pub use lutara_ui::plot;
 pub use lutara_ui::workspace;
-pub use lutara_ui::{Date, DateChange, DatePicker, DateRange, MultiSelect};
+pub use lutara_ui::{
+    ActionBar, AlertDialog, AspectRatioContainer, Banner, Breadcrumb, Callout, CalloutTone,
+    CircularProgress, ComboBox, CopyButton, Date, DateChange, DatePicker, DateRange, Dialog,
+    Drawer, DrawerSide, EmptyState, FieldGroup, HoverCard, InputGroup, Kbd, KeyValue, MaskedInput,
+    MultiSelect, NumberInput, OtpInput, Pagination, PropertyList, RangeSlider, Rating, SearchInput,
+    SectionHeader, Select, SelectOption, SettingsGroup, Sheet, SplitButton, StatCard, Stepper,
+    Submenu, Tabs, TagInput, Toast, ToggleGroup,
+};
 #[cfg(feature = "visualization")]
 pub mod visual;
 
@@ -113,6 +120,15 @@ pub mod prelude {
         TextStyle, Theme, Typography, Ui, VectorIcon, VectorOp, VectorPaint, Width, WindowAction,
         WindowChrome, WindowDecorations,
     };
+    pub use crate::{
+        ActionBar, AlertDialog, AspectRatioContainer, Banner, Breadcrumb, Callout, CalloutTone,
+        CircularProgress, ComboBox, CopyButton, Date, DateChange, DatePicker, DateRange, Dialog,
+        Drawer, DrawerSide, EmptyState, FieldGroup, HoverCard, InputGroup, Kbd, KeyValue, List,
+        MaskedInput, MenuItem, MultiSelect, NumberInput, OtpInput, Pagination, PasswordInput,
+        PropertyList, RangeSlider, Rating, SearchInput, SectionHeader, Select, SelectOption,
+        SettingsGroup, Sheet, SplitButton, StatCard, Stepper, Submenu, Tabs, TagInput, Toast,
+        ToggleGroup,
+    };
     #[cfg(any(
         feature = "visualization",
         feature = "cpu-headless",
@@ -122,9 +138,6 @@ pub mod prelude {
         )
     ))]
     pub use crate::{CustomPaint, TextEngine};
-    pub use crate::{
-        Date, DateChange, DatePicker, DateRange, List, MenuItem, MultiSelect, PasswordInput,
-    };
 }
 // Forwarding clipboard/a11y flags activates `lutara-platform` for desktop consumers even when built alone.
 #[cfg(all(

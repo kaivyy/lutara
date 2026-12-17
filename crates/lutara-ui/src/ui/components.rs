@@ -48,6 +48,27 @@ impl Label {
         self
     }
 
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        let mut s = self.style.unwrap_or_else(|| TextStyle::new(14, color));
+        s.color = color;
+        self.style = Some(s);
+        self
+    }
+
+    pub fn font_size(mut self, size: u8) -> Self {
+        let mut s = self
+            .style
+            .unwrap_or_else(|| TextStyle::new(size, Color::rgb(24, 24, 27)));
+        s.size = size;
+        self.style = Some(s);
+        self
+    }
+
     pub fn text_style(mut self, style: TextStyle) -> Self {
         self.style = Some(style);
         self
@@ -308,6 +329,12 @@ impl Button {
             let prev = std::mem::replace(slot, IconSource::Builtin(super::IconKind::Spark));
             *slot = prev.with_style(style);
         }
+        self
+    }
+
+    /// Replace the visible text label on this button at any time.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.label = self.label.text(text);
         self
     }
 
