@@ -600,3 +600,7 @@ Write each task report and completion record under the existing
 `research/reports/` directory. Link the record to the report and identify
 any pending gates. Keep temporary Task Scheduler automation strictly off when Console Session `1+` SID does not match.
 Do not expand the project scope without explicit user approval.
+
+## Unreleased 4F picker contracts
+
+For calendar and search work, preserve application-owned date ranges, scoped child IDs and local filtering limits. Check the picker tests and rendered focus states before claiming support.

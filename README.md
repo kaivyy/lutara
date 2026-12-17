@@ -395,3 +395,7 @@ Do not open public issues for suspected security vulnerabilities or credential e
 Lutara is independently developed by **KaivyLabs** in Indonesia and dual-licensed under **MIT OR Apache-2.0** ([LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)).
 
 Third-party direct crate attributions, test font fixture licenses (`IBM Plex Sans Text` and `Noto Sans Arabic`, both `OFL-1.1`, excluded from published crate packages), and open licensing gates are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Unreleased 4F picker contracts
+
+In the unreleased development checkout, run `cargo run --example review_dates` for application-owned calendar navigation. This example needs no renderer.

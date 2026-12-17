@@ -251,3 +251,7 @@ in the row builder until layout. The app owns validation and committed values.
 `visual::Chart` emits existing rectangle commands. No extra graph edge, renderer,
 animation clock or overlay stack. Keep [builder conventions](api-design-guidelines.md)
 and use the existing primitives directly for alternate labels or layouts.
+
+## Unreleased 4F picker contracts
+
+The UI crate owns `src/pickers.rs`. DatePicker and MultiSelect build existing rows, columns, buttons and checkboxes. The app owns the committed snapshot. No renderer or dependency changes.

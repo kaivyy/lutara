@@ -6,7 +6,7 @@ snake_case IDs, source locations, public signatures and links to tests. Import v
 They are **not** a count of independent widgets. Existing means present in dev.4,
 not universal qualification. New and enhanced rows require the development tree.
 Compositions share their children's dispatch, keyboard behavior, styling and roles.
-For a recipe check `contract_version` too. Seven recipes rely on 4F factories.
+For a recipe check `contract_version` too. Some recipes rely on 4F factories.
 An enhanced API may exist in dev.4 with different bounds. The index marks the
 new behavior as unreleased. Reference matches are lexical pointers to examples
 and tests. A matching name alone cannot prove behavior or accessibility.
@@ -44,12 +44,14 @@ Keyboard actions on composites apply to their individual children.
 | Slider | Slider::new | existing | Positive step, Home and End, arrow or pointer changes |
 | RangeSlider | Column::range_slider | new | Lower and upper sliders on separate rails, unit step, disallow crossing |
 | Select | Overlay::select | existing | One committed key, menu_change proposals |
-| MultiSelect | List::checklist | new | Independent viewport checkboxes with stable record IDs, no popup |
+| MultiSelect | MultiSelect::new | new | Search, selection summary and removable checks for up to 128 unique IDs. Use List::checklist for larger sources |
 | ComboBox | - | deferred | Editable popup needs coherent IME and active option focus |
-| Autocomplete | - | deferred | Requires stale response and composition policy |
-| DatePicker | Row::date_picker | new | English Gregorian numeric fields, years 1–9999, revalidate whole date |
-| DateRangePicker | Row::date_picker | composed | Two scopes, app validates start and end order |
-| TimePicker | Row::time_picker | new | 24-hour fields, no timezone or locale conversion |
+| Autocomplete | Row::suggestions | composed | Local query and explicit results menu, no asynchronous completion or inline IME candidate list |
+| DatePicker | DatePicker::new | new | Monday-first Gregorian month, years 1–9999. Row::date_picker remains available for direct entry |
+| DateFields | Row::date_picker | composed | Direct Gregorian numeric entry |
+| TimeFields | Row::time_picker | composed | Direct 24-hour numeric entry |
+| DateRangePicker | DateRange::picker | composed | Anchor and second date in either order. App commits proposals |
+| TimePicker | Row::time_choices | new | 24-hour numeric fields plus one to six presets. No time zone conversion |
 | ColorPicker | workspace::color_editor | existing | RGBA channels, HSV alternative via hsv_editor |
 | FilePicker | Button::themed | composed | App opens authorized OS adapter, no built-in file access |
 | FormField | TextInput::new | composed | Embedded label, placeholder and error |
@@ -111,7 +113,7 @@ Keyboard actions on composites apply to their individual children.
 | VirtualList | List::new | composed | Same viewport engine |
 | DescriptionList | List::properties | composed | Bounded two-column records |
 | StatCard | Column::statistic | new | Caption and formatted value, wrap with Card |
-| Calendar | - | deferred | Separate month-grid navigation and locale work |
+| Calendar | DatePicker::view | composed | Month navigation via buttons. No locale or grid role |
 | Timeline | List::items | composed | Chronological event list, distinct from editor |
 | DataTable | List::table | existing | Fixed row height |
 | FilterBar | Row::search_field | composed | Add explicit filters alongside query |

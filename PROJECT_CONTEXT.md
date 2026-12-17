@@ -102,3 +102,7 @@ The wxDragon audit identified typed widget builders, explicit teardown during ne
 The Rune audit identified keyed identity, independent widget behavior and styling, a committed scene boundary, format-aware cache budgets, and fixed-step tests with stable selectors as design leads. Keep GPU-free behavior and tree checks, CPU raster validation, and offscreen GPU screenshots distinct. Backend parity, CPU effect coverage, build and runtime costs, and fork and asset provenance remain open for comparison.
 
 The GPUI audit identified typed fluent builders, distinct entity and element identity, ordering-aware batches, and fixed- and variable-height viewport strategies as design leads. Keep scene invalidation and presentation demand distinct from native wakeups, and keep behavioral tests, GPU screenshots, and CPU raster validation distinct. Preserve two-axis virtualization, GPU selection and wakeups, build and runtime costs, and fork and asset provenance for later validation.
+
+## Unreleased 4F picker contracts
+
+4F continuation adds Gregorian month browsing, ordered date ranges, local search and time presets. Calendar arrows, native transport and full owner visual approval remain open.

@@ -79,3 +79,16 @@ snapshot. Keep decorative marks out of the focus chain.
 | editor::gradient_editor | NumericInput or fixed Label plus color sliders | numeric_change and slider_change | One selected stop and bounded ramp |
 | editor::AssetBrowserState::matches | Data iterator | Caller controls query and selection | Lazy linear scan |
 | editor::CommandRegistry::search | Ranked results | Caller mounts command palette | Scans commands, keeps up to 12 |
+| DatePicker::new | Month label and individual day buttons | Tab then Space or Enter, DateChange::Browse or Select | At most 31 day buttons |
+| DatePicker::view | Child buttons, no ARIA grid | Route fresh activations through change | One month |
+| DateRange::picker | Same buttons with highlighted interval | First click anchors, second completes, next restarts | Two dates |
+| MultiSelect::new | Query, summary and checkbox rows | Clear query or uncheck with Space. Commit by item ID | Up to 128 options |
+| Row::time_choices | Hour, minute and menu | Numeric edit or menu_change in minutes since midnight | Up to six presets |
+| Row::suggestions | Query and explicit results trigger | Tab to matches, open and select via menu_change | Up to 128 candidates and six results |
+
+Use `lutara::prelude::*` for these development APIs. Retain `Row::date_picker`,
+`Row::time_picker` and `List::checklist` for numeric entry and large sources.
+Each picker needs its own scope. Browse only changes the month. A range starts
+with `DateRange::Anchor(day)`. Accept a selection with `range.select(day)`.
+Date buttons use day numbers. Provide a separate readable selected-date summary
+where the full date matters. These controls have no native calendar transport.

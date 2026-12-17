@@ -131,3 +131,7 @@ Compare the same profile and target for a clean and warm counter, schedule,
 report queue and editor workload. Separate process startup and file output
 from steady-state interaction. Keep `m3_16k` unchanged. The historical dev.2
 comparisons above predate dev.4. Phase 5 follows 4F, before Phase 4D.
+
+## Unreleased 4F picker contracts
+
+Separate query filtering (up to 128 records) from viewport mounting. Measure calendar replacement, input and paint separately. Never reuse a target across archived source revisions.

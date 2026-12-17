@@ -157,3 +157,8 @@
 - [ ] Phase 7B · Continuous releases (`0.1.0-dev.4+`), live `7/7` OIDC upload qualification, CLI, closed physical platform & licensing gates, and ecosystem readiness.
 
 The [bounded cache policy](docs/architecture.md#bounded-caches-and-resource-caps), [dependency provenance](THIRD_PARTY_NOTICES.md#3-pinned-direct-crate-dependencies), and [build artifact lifecycle](docs/foundation-summary.md#build-artifact-lifecycle) guide existing work.
+
+## Unreleased 4F picker contracts
+
+- [x] Exercise leap days, two independent calendars, stale search targets and filtered checkbox changes.
+- [ ] Qualify calendar arrow navigation, native assistive technology, remaining catalog gaps and owner visual review.

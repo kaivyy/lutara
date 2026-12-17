@@ -39,3 +39,7 @@ Test invalid and extreme input, stale targets and disabled controls in
 `tests/compositions.rs`. Keep files and credentials out of inspection examples.
 The comparison view expects trusted display strings, not automatic redaction
 of arbitrary documents. SEC-01–12 remain in force. Continuous fuzzing is partial.
+
+## Unreleased 4F picker contracts
+
+Reject duplicate keys and excessive local option counts. Keep ordinary search queries separate from sensitive inputs. Do not place secrets in day labels or menu data.

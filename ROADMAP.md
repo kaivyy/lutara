@@ -367,3 +367,7 @@ Historical milestone identifiers preserving every earlier phase, cumulative 22-s
 | Acceptance criteria | Each addition has a justified maintenance cost and passes compatibility, correctness, licensing, and resource checks. Direct renderers require representative comparisons with the selected path. The core keeps its lean Rust-first configuration and ordinary application UI code stays portable. |
 | Non-goals | Mandatory foreign runtimes, scope expansion without approval, and speculative backend duplication. |
 | Completion criteria | Track and verify completion per approved initiative. Unapproved initiatives remain deferred. |
+
+## Unreleased 4F picker contracts
+
+Keep the 4F continuation within entry 23. Gregorian date controls and local search are under review. Complete remaining interactions and qualification before Phase 5 and the later Phase 4D.

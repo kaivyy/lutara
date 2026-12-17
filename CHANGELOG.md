@@ -161,3 +161,7 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 - Safe Wayland clipboard replacement (after rejecting `smithay-clipboard 0.7.3`) and `NotoSansHebrew` / `NotoSansSC` fallback license notices remain open.
 - Windows DX12 and macOS Metal profiles remain approval-gated (with `dispatch 0.2.0` MIT copyright/permission notice blocking macOS).
 - Phase 4 premium visual effects (opening with the targeted read-only Rune FX source audit) have not started.
+
+## Unreleased 4F picker contracts
+
+Added Gregorian date selection, date ranges, time presets and local searchable options on the unreleased development branch.

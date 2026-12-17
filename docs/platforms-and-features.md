@@ -91,3 +91,7 @@ For non-equivalence across Windows `WorkingSetPrivate` / `WorkingSetPeak` / `GPU
 and gradient controls use editor. Chart marks use visualization. Constructing
 groups does not enable native services. Windows and Linux graph checks do
 not qualify physical input, presentation or assistive technology.
+
+## Unreleased 4F picker contracts
+
+Calendar and search compositions use the default logic profile. Their child roles do not establish a native calendar accessibility bridge.

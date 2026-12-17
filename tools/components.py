@@ -58,6 +58,7 @@ def catalog():
         entry = dict(name=term, category=category, decision=decision, behavior=behavior)
         result[key] = entry
         if api == "-":
+            entry["kind"] = "deferred"
             if decision != "deferred":
                 raise ValueError(term)
             continue
@@ -70,6 +71,18 @@ def catalog():
         feature = {"visual": "visualization", "Canvas": "visualization", "editor": "editor",
                    "viewport": "viewport-3d", "CustomPaint": "visualization or cpu-headless or desktop-cpu or desktop-gpu"}.get(prefix, "default")
         symbol = api.split("::", 1)[1] if prefix in {"workspace","editor","plot","visual","viewport"} else api
+        receiver = symbol.split("::")[0]
+        if decision == "composed":
+            kind = "recipe"
+        elif prefix in {"editor", "plot", "visual", "viewport", "workspace"}:
+            kind = "model or drawing operation"
+        elif receiver in {"Column", "Row", "List", "Overlay"} and "::new" not in symbol:
+            kind = "composition"
+        elif receiver in {"Stack", "Column", "Row", "Canvas", "CustomPaint", "Icon", "WindowChrome", "WindowAction"}:
+            kind = "primitive"
+        else:
+            kind = "control or view"
+        entry.update(kind=kind, canonical=receiver, state="application-owned committed values")
         places = index[symbol]
         if len(places) != 1:
             raise ValueError((api,places))
@@ -96,6 +109,10 @@ def catalog():
         raise ValueError(f"unknown contract entries: {sorted(unused)}")
     if not result:
         raise ValueError("empty catalog")
+    for entry in result.values():
+        if "api" in entry:
+            entry["related_terms"] = [k for k, other in result.items()
+                                      if other is not entry and other.get("api") == entry["api"]]
     return result
 
 
