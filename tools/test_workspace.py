@@ -32,7 +32,7 @@ class ReleaseChecks(unittest.TestCase):
             order(package("a", "b"), package("b", "a"))
 
     def test_manifest_guards_before_upload(self):
-        version = "0.1.0-dev.4"
+        version = "0.1.0-dev.5"
         with tempfile.TemporaryDirectory() as temp, patch.object(workspace, "ROOT", Path(temp)):
             (Path(temp) / "tools").mkdir()
             allow = Path(temp) / "tools/release-packages.txt"
@@ -43,7 +43,7 @@ class ReleaseChecks(unittest.TestCase):
             manifest.write_text(valid)
             self.assertEqual(workspace.approved_manifests(version), ["lutara"])
             with self.assertRaises(ValueError):
-                workspace.approved_manifests("0.1.0-dev.3")
+                workspace.approved_manifests("0.1.0-dev.4")
             for field in ("keywords", "categories"):
                 manifest.write_text(valid + field + '=["a","b","c","d","e","f"]')
                 with self.assertRaisesRegex(ValueError, "excessive"):

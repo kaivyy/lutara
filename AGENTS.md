@@ -1,12 +1,6 @@
 # Lutara — Engineering Constitution
 
-**Current directive.** Public baseline `0.1.0-dev.4` includes experimental Windows support.
-Phase 4F is unreleased. Follow [current priorities](ROADMAP.md), then Phase 5,
-then 4D, 6 and 7. Earlier sequences and dev.2 candidate labels below describe
-historical checkpoints. Preserve separate acceptance dimensions. Check
-[API vocabulary](docs/api-design-guidelines.md) and run `python3 tools/components.py`
-before advertising a component. Keep proposed terms out of imports. Use the
-reviewed release list independently from Cargo graph discovery.
+**Current directive.** Public live baseline `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`v0.1.0-dev.4`, `73168d9c`) with experimental Windows support; **`0.1.0-dev.5`** is prepared on `dev` with the completed `161`-term Phase 4F catalog (`LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle` + `CircularSlider`, universal `Color`/`color!()`, `9` declarative zero-dependency charts). Follow [current priorities](ROADMAP.md), then Phase 5, then 4D, 6 and 7. Earlier sequences and dev.2 candidate labels below describe historical checkpoints. Preserve separate acceptance dimensions. Check [API vocabulary](docs/api-design-guidelines.md) and run `python3 tools/components.py` before advertising a component. Keep proposed terms out of imports. Use the reviewed release list independently from Cargo graph discovery.
 
 ## Identity
 
@@ -348,9 +342,7 @@ read-only Rune incremental reference refresh to `b32a1b13b0af2e6d0c27d1c3670ecd2
 (`e1d68b5b -> b32a1b13`, preserving 17 research areas and Phase 5 experiments
 `P5-E1..P5-E3` alongside `P5-P0..P5-I` (`P5-A` Measurement through `P5-I` Final Qualification) and `P5-R` (`P5-R1..P5-R9`, `R1.1..R1.11`) without
 blind adoption; internal reports stay private outside Git), PR `#2` (`4b30884d`)
-canonical docs sync, and post-release privacy/storage audits; actual `7/7`
-per-crate OIDC upload awaits `0.1.0-dev.4+` (`0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit) and
-residual privacy remediation remains open pending owner decision. Separately
+canonical docs sync, post-release privacy/storage audits, and `0.1.0-dev.4` `7/7` OIDC crates.io recovery (`run 49884123327`, tag `v0.1.0-dev.4`, after `0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit); residual privacy remediation remains open pending owner decision. Separately
 from `0.1.0-dev.2`, unreleased branch `platform/windows-native` passed `W1–W4`
 Windows physical entry, `rustc 1.100.1-x86_64-pc-windows-msvc`, `BSL-1.0`
 provenance scoped strictly to `clipboard-win`/`error-code`, `18/18` W3A tests,

@@ -1,6 +1,6 @@
 # Platforms, Feature Flags, and Native Qualification Handoff
 
-Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain `rustc 1.100.1` (`rust-version = "1.100.1"` in workspace manifests; older Edition 2024 toolchains `1.85+` have not been tested as a proven MSRV). Strict Cargo feature isolation ensures minimal profiles exclude heavy platform and GPU dependencies. In **historical `0.1.0-dev.2`**, native desktop profiles (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`) target Linux only (`2..211` external crates across `327` pins); on the **published `0.1.0-dev.4` baseline** (`329` external pins, `range-alloc =0.1.5` + `accesskit_windows =0.35.3` + `clipboard-win =5.5.0`/`error-code =3.4.0` under scoped `BSL-1.0` with `BSL-1.0-LICENSE` bundled cleanly inside `lutara` & `lutara-platform` tarballs via `tools/verify-packages.py`), those profiles also unlock **experimental** Windows Win32/DX12/UIA/clipboard while macOS remains guarded on `dispatch 0.2.0` + Metal. The current `7`-crate workspace structure was formally evaluated post-`P5-E2` across **18 measured criteria (`P5-F`, retaining the `~12–15 s` incremental UI-edit split trigger)** and retained without speculative splits or merges rather than imposed as a fixed constraint. Continuous security & dependency checks live in [`docs/security.md`](security.md) and [`docs/dependency-policy.md`](dependency-policy.md). Qualification across Linux, Windows, and macOS separates six independent dimensions (implementation, technical checks, owner visual acceptance, physical platform runs, performance/energy, and licensing/production readiness).
+Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain `rustc 1.100.1` (`rust-version = "1.100.1"` in workspace manifests; older Edition 2024 toolchains `1.85+` have not been tested as a proven MSRV). Strict Cargo feature isolation ensures minimal profiles exclude heavy platform and GPU dependencies. In **historical `0.1.0-dev.2`**, native desktop profiles (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`) target Linux only (`2..211` external crates across `327` pins); on the **published `0.1.0-dev.4` baseline and prepared `0.1.0-dev.5`** (`329` external pins, `range-alloc =0.1.5` + `accesskit_windows =0.35.3` + `clipboard-win =5.5.0`/`error-code =3.4.0` under scoped `BSL-1.0` with `BSL-1.0-LICENSE` bundled cleanly inside `lutara` & `lutara-platform` tarballs via `tools/verify-packages.py`), those profiles also unlock **experimental** Windows Win32/DX12/UIA/clipboard while macOS remains guarded on `dispatch 0.2.0` + Metal. The current `7`-crate workspace structure was formally evaluated post-`P5-E2` across **18 measured criteria (`P5-F`, retaining the `~12–15 s` incremental UI-edit split trigger)** and retained without speculative splits or merges rather than imposed as a fixed constraint. Continuous security & dependency checks live in [`docs/security.md`](security.md) and [`docs/dependency-policy.md`](dependency-policy.md). Qualification across Linux, Windows, and macOS separates six independent dimensions (implementation, technical checks, owner visual acceptance, physical platform runs, performance/energy, and licensing/production readiness).
 
 ## Cargo Feature Profiles
 
@@ -64,7 +64,7 @@ Use these reproducible commands once a target host and any required approvals ar
    - Requires Wayland session (`WAYLAND_DISPLAY` active, no XWayland fallback) and Vulkan ICD.
    - Run: same release command as above under native Wayland (note clipboard currently stays X11-only).
    - Verify: native Wayland presentation, `WindowDecorations::Native` CSD behavior on compositors lacking SSD (GNOME), integer/fractional scaling, IME preedit/commit, zero idle redraws, clean teardown.
-3. **Windows x86_64 MSVC (experimental in `0.1.0-dev.4`):**
+3. **Windows x86_64 MSVC (experimental in `0.1.0-dev.4`+):**
    - Logic/CPU: `cargo test --locked --no-default-features --features cpu-headless --all-targets`
    - Native test in an authorized matching Console Session `1+`: `cargo run --locked --no-default-features --features desktop-gpu --release --example native_gallery -- --trace` (paired with the isolated interactive Session `1+` qualification harness `p5-p0-desktop-bench.ps1` for settled GPU memory & pacing checks)
    - Verify: `backend=Dx12` on Console Session `1+`, `PerMonitorV2` DPI, minimize/restore, post-idle text retention, DXGI frame pacing vs `AutoVsync`, `Ctrl+A/C/X`, Narrator UIA, Windows IME + contextual queries, `60 s` idle, clean close (note: Session `0` non-interactive `CreateSwapChainForHwnd` returns `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` `0x887A0022` and does not qualify interactive swapchains).
@@ -85,13 +85,10 @@ The [accent, material, and glass builders](architecture.md#local-accents-and-mot
 
 For non-equivalence across Windows `WorkingSetPrivate` / `WorkingSetPeak` / `GPUProcessMemory`, Linux `PSS` / `VmRSS` / `VmHWM`, Session `0` offscreen limits (verified on `windows-native-compile-and-unit` CI & local Session `0` DX12) vs Console Session `1+` (currently `BLOCKED` by SID mismatch under zero-impersonation rules; narrow `InteractiveToken` SID-matched Task Scheduler policy), the hardware attribution ladder (`b0`–`b13`), and Phase 5 (`P5-P0`..`P5-I` + `P5-R`) provisional vs stretch targets, see [performance methodology](performance-methodology.md).
 
-## Phase 4F development
+## Phase 4F development (`0.1.0-dev.5` prepared)
 
-[4F compositions](component-catalog.md) use existing profiles. Diff rows
-and gradient controls use editor. Chart marks use visualization. Constructing
-groups does not enable native services. Windows and Linux graph checks do
-not qualify physical input, presentation or assistive technology.
+[4F compositions and chart widgets](component-catalog.md) use existing profiles (`0` new external crates; `329` locked pins unchanged). Diff rows and gradient controls use `editor`. Declarative and low-level chart marks use `visualization` (`cpu-headless` / `desktop-gpu` for pixels). Constructing groups does not enable native services. Windows and Linux graph checks do not qualify physical input, presentation or assistive technology.
 
-## Unreleased 4F picker contracts
+## Phase 4F picker contracts (`0.1.0-dev.5`)
 
 Calendar and search compositions use the default logic profile. Their child roles do not establish a native calendar accessibility bridge.

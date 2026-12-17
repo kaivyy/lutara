@@ -29,8 +29,8 @@ input paths. Record unsupported native behavior separately.
 ## Composing a control
 
 Run `cargo run --example schedule` for editing and `cargo run --example report_queue`
-for inspection and actions. Both run without a graphics backend. These are 4F
-development examples. Existing dev.4 apps need no migration.
+for inspection and actions. Both run without a graphics backend. These are Phase 4F
+examples prepared for `0.1.0-dev.5`; existing `0.1.0-dev.4` apps need no migration.
 
 ```rust
 use lutara::{Column, Rect, Row, Ui};

@@ -39,8 +39,9 @@
 | `/roadmap/` & `/releases/` | Full 22-step roadmap (+ post-release `15b`), open platform/licensing gates, prerelease history, and synchronized release metadata | `ROADMAP.md`, `CHECKLIST.md`, `CHANGELOG.md` |
 | `/agent/`, `/llms.txt`, `/llms-full.txt` | Public agent usage guidance, structured feature/release metadata JSON, and copyable application prompts | Public API & tagged Cargo manifests |
 
-## Phase 4F development
+## Phase 4F & `0.1.0-dev.5` coordination
 
-Keep production metadata and installation on dev.4. Prepare a separate
-unreleased development note in English and Indonesian. Do not deploy
-a preview as release documentation. Phase 4D follows Phase 5.
+Keep production installation and registry metadata on `kaivyy/lutara-web` pinned to live
+published `0.1.0-dev.4` until `0.1.0-dev.5` is pushed, tagged (`v0.1.0-dev.5`), and live
+across all `7` crates on `crates.io`. Keep the separate `dev` branch preview notes in
+English and Indonesian honest about unreleased vs live status. Phase 4D follows Phase 5.

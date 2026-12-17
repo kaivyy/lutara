@@ -66,7 +66,7 @@ def catalog():
             raise ValueError(f"missing interaction contract: {api}")
         if api in contracts:
             entry.update(contracts[api])
-        entry["contract_version"] = "4F-unreleased" if api in contracts else "0.1.0-dev.4"
+        entry["contract_version"] = "0.1.0-dev.5" if api in contracts else "0.1.0-dev.4"
         prefix = api.split("::")[0]
         feature = {"visual": "visualization", "Canvas": "visualization", "editor": "editor",
                    "viewport": "viewport-3d", "CustomPaint": "visualization or cpu-headless or desktop-cpu or desktop-gpu"}.get(prefix, "default")

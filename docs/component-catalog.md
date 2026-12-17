@@ -1,16 +1,15 @@
-# Component contracts · unreleased Phase 4F
+# Component contracts · 0.1.0-dev.5 (Phase 4F)
 
 This is the source index. Run `python3 tools/components.py` to emit searchable JSON with
 snake_case IDs, source locations, public signatures and links to tests. Import via
 `lutara`. The names in the first column include search terms, recipes and variants.
-They are **not** a count of independent widgets. Existing means present in dev.4,
-not universal qualification. New and enhanced rows require the development tree.
-Compositions share their children's dispatch, keyboard behavior, styling and roles.
-For a recipe check `contract_version` too. Some recipes rely on 4F factories.
-An enhanced API may exist in dev.4 with different bounds. The index marks the
-new behavior as unreleased. Reference matches are lexical pointers to examples
-and tests. A matching name alone cannot prove behavior or accessibility.
-A dash means no supported entry point. The application owns committed state.
+They are **not** a count of independent widgets. Existing means present since `0.1.0-dev.4`
+(not universal platform qualification); new and enhanced rows mark Phase 4F additions
+prepared for `0.1.0-dev.5`. Compositions share their children's dispatch, keyboard
+behavior, styling and roles. For a recipe check `contract_version` too. Some recipes
+rely on Phase 4F builders. Reference matches are lexical pointers to examples and tests.
+A matching name alone cannot prove behavior or accessibility. A dash means no supported
+entry point. The application owns committed state.
 
 Use [API conventions](api-design-guidelines.md) and [profile limits](platforms-and-features.md).
 With default features inspect the tree without a renderer. For ordinary UI pixels
