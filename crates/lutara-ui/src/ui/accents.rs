@@ -115,10 +115,17 @@ impl Default for Pose {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SurfaceFx {
+    Liquid(crate::LiquidGlass),
+    Blur(crate::BackdropBlur),
+}
+
 #[derive(Default)]
 pub(super) struct Accents {
     layers: Vec<Accent>,
     spring: Option<Spring>,
+    surface_fx: Option<SurfaceFx>,
     pose: Pose,
     admitted: usize,
     visible: u8,
@@ -137,6 +144,15 @@ impl Accents {
     }
     pub(super) fn set_spring(&mut self, spring: Spring) {
         self.spring = Some(spring);
+    }
+    pub(super) fn set_glass(&mut self, glass: crate::LiquidGlass) {
+        self.surface_fx = Some(SurfaceFx::Liquid(glass));
+    }
+    pub(super) fn set_backdrop(&mut self, blur: crate::BackdropBlur) {
+        self.surface_fx = Some(SurfaceFx::Blur(blur));
+    }
+    pub(super) fn surface_fx(&self) -> Option<SurfaceFx> {
+        self.surface_fx
     }
 }
 
@@ -248,7 +264,7 @@ fn accent_geometry(node: &Node) -> Option<(crate::Rect, crate::Rect, u8)> {
         }
         Appearance::TextInput(field) => {
             let clip = node.visible?;
-            let frame = super::text_input::Field::frame(node.bounds, node.leaf.text_style);
+            let frame = field.frame_for(node.bounds, node.leaf.text_style);
             let radius = field.surface.radius.unwrap_or(theme.button_radius.min(10));
             Some((frame, clip, radius))
         }
@@ -302,9 +318,7 @@ impl Ui {
         };
         for (i, node) in self.layout.nodes.iter_mut().enumerate() {
             let bounds = match &node.leaf.appearance {
-                Appearance::TextInput(_) => {
-                    super::text_input::Field::frame(node.bounds, node.leaf.text_style)
-                }
+                Appearance::TextInput(field) => field.frame_for(node.bounds, node.leaf.text_style),
                 _ => node.bounds,
             };
             let visible = node.visible;

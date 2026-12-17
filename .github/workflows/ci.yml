@@ -29,6 +29,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: fmt-clippy-docs
+      - name: Validate component contracts
+        run: python3 tools/components.py > /dev/null
+      - name: Verify release planning safeguards
+        run: python3 -B tools/test_workspace.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Scoped Clippy (logic workspace)
@@ -56,10 +60,13 @@ jobs:
       - name: Verify lock provenance, 22 cross-platform feature graphs, and zero unsafe
         run: python3 tools/check-ci-isolation.py
       - name: Run core, UI, editor, and public API-only logic tests
-        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers
       - name: Run logic-only beginner examples
         run: |
           cargo run --locked --no-default-features --example customize
+          cargo run --locked --no-default-features --example schedule
+          cargo run --locked --no-default-features --example review_dates
+          cargo run --locked --no-default-features --example report_queue
           cargo run --locked --no-default-features --example data_grid
           cargo run --locked --no-default-features --example hex_editor
           cargo run --locked --no-default-features --example semantics
@@ -77,7 +84,7 @@ jobs:
       - name: Test CPU renderer crate
         run: cargo test --locked -p lutara-render-cpu --features canvas
       - name: Test CPU headless, visualization, and public API render suite
-        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization
+        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers
 
   linux-workspace-and-package:
     name: Linux All-Features Check & Cargo Packaging
@@ -114,9 +121,9 @@ jobs:
         with:
           key: portable-${{ matrix.os }}
       - name: Verify portable logic and editor crates build and pass tests
-        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers
       - name: Verify portable CPU headless profile compiles
-        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization
+        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers
   windows-native-compile-and-unit:
     name: Windows Native Feature Profiles & Unit Check (Non-Physical Host)
     # Enabled for integrated Windows native candidate verification (compile + unit checks).

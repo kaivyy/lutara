@@ -385,23 +385,386 @@ impl Chart {
         }
     }
 
-    /// Compute bounded histogram bin counts over `[lo, hi]` with `bins` (`1..=256`).
+    /// Draw one OHLC candle in data coordinates. Rejects inconsistent quotes,
+    /// nonpositive widths and unrepresentable coordinates before painting.
+    pub fn candle(
+        self,
+        scene: &mut Scene,
+        x: f64,
+        width: f64,
+        [open, high, low, close]: [f64; 4],
+        color: Color,
+    ) -> bool {
+        if !(width > 0. && low <= open && open <= high && low <= close && close <= high) {
+            return false;
+        }
+        let half = width * 0.5;
+        let (Some(top), Some(bottom), Some(left), Some(right)) = (
+            self.map([x, high]),
+            self.map([x, low]),
+            self.map([x - half, open]),
+            self.map([x + half, close]),
+        ) else {
+            return false;
+        };
+        // Check before the saturating float-to-integer conversion. Both the
+        // coordinates and inclusive spans must fit a scene rectangle.
+        if ![top, bottom, left, right]
+            .iter()
+            .flatten()
+            .all(|v| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(v))
+        {
+            return false;
+        }
+        let [x, y] = top.map(|v| v.round() as i32);
+        let end = bottom[1].round() as i32;
+        let [l, a] = left.map(|v| v.round() as i32);
+        let [r, b] = right.map(|v| v.round() as i32);
+        if r.abs_diff(l) >= i32::MAX as u32 || end.abs_diff(y) >= i32::MAX as u32 {
+            return false;
+        }
+        let (t, d) = (a.min(b), a.max(b));
+        let clip = self.view.rect;
+        if y < t {
+            scene.rect(Rect::new(x, y, 1, t.saturating_sub(y)), clip, color);
+        }
+        scene.rect(
+            Rect::new(
+                l,
+                t,
+                r.saturating_sub(l).saturating_add(1),
+                d.saturating_sub(t).saturating_add(1),
+            ),
+            clip,
+            color,
+        );
+        if end > d {
+            scene.rect(Rect::new(x, d + 1, 1, end.saturating_sub(d)), clip, color);
+        }
+        true
+    }
+
+    /// Up to 256 bins, left inclusive, final bin includes hi. Invalid or
+    /// indistinguishable edges return no bins. Counts saturate at u32::MAX.
     pub fn histogram_bins(values: &[f64], lo: f64, hi: f64, bins: usize) -> Vec<(f64, f64, u32)> {
+        if !lo.is_finite() || !hi.is_finite() || lo >= hi {
+            return vec![];
+        }
         let n = bins.clamp(1, 256);
-        let span = (hi - lo).max(1e-12);
-        let mut counts = vec![0u32; n];
+        let mut result = Vec::with_capacity(n);
+        let mut start = lo;
+        for i in 1..=n {
+            let t = i as f64 / n as f64;
+            let end = if i == n {
+                hi
+            } else if (hi - lo).is_finite() {
+                lo + (hi - lo) * t
+            } else {
+                lo * (1. - t) + hi * t
+            };
+            if end <= start {
+                return vec![];
+            }
+            result.push((start, end, 0u32));
+            start = end;
+        }
         for &v in values {
-            if v.is_finite() && v >= lo && v <= hi {
-                let idx = (((v - lo) / span) * n as f64).floor() as usize;
-                counts[idx.min(n - 1)] += 1;
+            if (lo..=hi).contains(&v) {
+                let idx = result.partition_point(|&(_, end, _)| end <= v).min(n - 1);
+                result[idx].2 = result[idx].2.saturating_add(1);
             }
         }
-        let step = span / n as f64;
-        counts
-            .into_iter()
-            .enumerate()
-            .map(|(i, c)| (lo + i as f64 * step, lo + (i + 1) as f64 * step, c))
-            .collect()
+        result
+    }
+
+    /// Render a bounded pie chart (up to 64 finite positive slices) centered inside `self.view`.
+    pub fn pie(self, canvas: &mut Canvas<'_>, slices: &[PieSlice]) -> DrawResult<usize> {
+        self.donut(canvas, slices, 0.0)
+    }
+
+    /// Render a bounded donut chart (`inner_ratio` in `0.0..0.92`) centered inside `self.view`.
+    pub fn donut(
+        self,
+        canvas: &mut Canvas<'_>,
+        slices: &[PieSlice],
+        inner_ratio: f64,
+    ) -> DrawResult<usize> {
+        self.donut_styled(canvas, slices, inner_ratio, PieStyle::default())
+    }
+
+    /// Render a styled pie/donut chart with optional angular slice padding (`pad_angle_deg`),
+    /// custom `start_angle_deg`, and active-slice radial explode pull-out.
+    pub fn donut_styled(
+        self,
+        canvas: &mut Canvas<'_>,
+        slices: &[PieSlice],
+        inner_ratio: f64,
+        style: PieStyle,
+    ) -> DrawResult<usize> {
+        if slices.is_empty() || slices.len() > 64 || !inner_ratio.is_finite() {
+            return Err(DrawError::Invalid);
+        }
+        let inner_ratio = inner_ratio.clamp(0.0, 0.92);
+        let mut total = 0.0f64;
+        let mut non_zero = 0usize;
+        for s in slices {
+            if !s.value.is_finite() || s.value < 0.0 {
+                return Err(DrawError::Invalid);
+            }
+            if s.value > 0.0 {
+                non_zero += 1;
+            }
+            total += s.value;
+        }
+        if total <= 0.0 || !total.is_finite() {
+            return Err(DrawError::Invalid);
+        }
+        let explode_pad = if style.explode_index.is_some() {
+            style.explode_px.clamp(0.0, 24.0)
+        } else {
+            0.0
+        };
+        let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
+        let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
+        let outer_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 4.0 - explode_pad).max(2.0);
+        let inner_r = outer_r * inner_ratio;
+        let pad_rad = if non_zero > 1 && style.pad_angle_deg.is_finite() {
+            style.pad_angle_deg.clamp(0.0, 12.0).to_radians()
+        } else {
+            0.0
+        };
+        let mut start = if style.start_angle_deg.is_finite() {
+            style.start_angle_deg.to_radians()
+        } else {
+            -std::f64::consts::FRAC_PI_2
+        };
+        let mut drawn = 0usize;
+        for (idx, s) in slices.iter().enumerate() {
+            if s.value == 0.0 {
+                continue;
+            }
+            let raw_sweep = (s.value / total) * std::f64::consts::TAU;
+            let end_raw = start + raw_sweep;
+            let half_pad = (pad_rad * 0.5).min(raw_sweep * 0.28);
+            let a0 = start + half_pad;
+            let a1 = end_raw - half_pad;
+            let sweep = (a1 - a0).max(1e-4);
+            let mid = (a0 + a1) * 0.5;
+            let shift = if style.explode_index == Some(idx) {
+                explode_pad
+            } else {
+                0.0
+            };
+            let scx = cx + shift * mid.cos();
+            let scy = cy + shift * mid.sin();
+            let steps = ((sweep * 28.0).ceil() as usize).clamp(4, 128);
+            let mut path = Path::new();
+            for i in 0..=steps {
+                let a = a0 + sweep * (i as f64 / steps as f64);
+                let pt = [scx + outer_r * a.cos(), scy + outer_r * a.sin()];
+                if i == 0 {
+                    path.move_to(pt);
+                } else {
+                    path.line_to(pt);
+                }
+            }
+            if inner_r > 0.5 {
+                for i in (0..=steps).rev() {
+                    let a = a0 + sweep * (i as f64 / steps as f64);
+                    path.line_to([scx + inner_r * a.cos(), scy + inner_r * a.sin()]);
+                }
+            } else {
+                path.line_to([scx, scy]);
+            }
+            canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+                c.draw(path.close(), Ink::Fill, s.color)
+            })?;
+            start = end_raw;
+            drawn += 1;
+        }
+        Ok(drawn)
+    }
+
+    /// Deterministic polar hit-test for [`Chart::pie`] / [`Chart::donut`], returning the slice index.
+    pub fn pie_hit_test(
+        self,
+        slices: &[PieSlice],
+        inner_ratio: f64,
+        point: Point,
+    ) -> Option<usize> {
+        if slices.is_empty() || slices.len() > 64 || !inner_ratio.is_finite() {
+            return None;
+        }
+        let total: f64 = slices
+            .iter()
+            .filter(|s| s.value.is_finite() && s.value >= 0.0)
+            .map(|s| s.value)
+            .sum();
+        if total <= 0.0 {
+            return None;
+        }
+        let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
+        let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
+        let outer_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 4.0).max(2.0);
+        let inner_r = outer_r * inner_ratio.clamp(0.0, 0.92);
+        let dx = point[0] - cx;
+        let dy = point[1] - cy;
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist < inner_r || dist > outer_r {
+            return None;
+        }
+        let mut angle = dy.atan2(dx) + std::f64::consts::FRAC_PI_2;
+        if angle < 0.0 {
+            angle += std::f64::consts::TAU;
+        }
+        let target = (angle / std::f64::consts::TAU) * total;
+        let mut acc = 0.0;
+        for (idx, s) in slices.iter().enumerate() {
+            if !s.value.is_finite() || s.value <= 0.0 {
+                continue;
+            }
+            acc += s.value;
+            if target <= acc {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    /// Render a bounded multi-axis radar chart (`3..=16` axes, normalized `0.0..=1.0` series values).
+    pub fn radar(
+        self,
+        canvas: &mut Canvas<'_>,
+        axes: usize,
+        rings: usize,
+        grid_color: Color,
+        series: &[RadarSeries<'_>],
+    ) -> DrawResult<usize> {
+        if !(3..=16).contains(&axes) || series.len() > 16 {
+            return Err(DrawError::Invalid);
+        }
+        let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
+        let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
+        let max_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 8.0).max(4.0);
+        let rings = rings.clamp(1, 8);
+        let mut grid = Path::new();
+        for ring in 1..=rings {
+            let r = max_r * (ring as f64 / rings as f64);
+            for i in 0..=axes {
+                let a = -std::f64::consts::FRAC_PI_2
+                    + std::f64::consts::TAU * ((i % axes) as f64 / axes as f64);
+                let pt = [cx + r * a.cos(), cy + r * a.sin()];
+                if i == 0 {
+                    grid.move_to(pt);
+                } else {
+                    grid.line_to(pt);
+                }
+            }
+        }
+        for i in 0..axes {
+            let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * (i as f64 / axes as f64);
+            grid.move_to([cx, cy])
+                .line_to([cx + max_r * a.cos(), cy + max_r * a.sin()]);
+        }
+        canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+            c.draw(&grid, Ink::Stroke(Stroke::new(1.0)), grid_color)
+        })?;
+        let mut drawn = 0usize;
+        for s in series {
+            if s.values.len() != axes || s.values.iter().any(|v| !v.is_finite()) {
+                return Err(DrawError::Invalid);
+            }
+            let mut poly = Path::new();
+            for (i, &val) in s.values.iter().enumerate() {
+                let r = max_r * val.clamp(0.0, 1.0);
+                let a =
+                    -std::f64::consts::FRAC_PI_2 + std::f64::consts::TAU * (i as f64 / axes as f64);
+                let pt = [cx + r * a.cos(), cy + r * a.sin()];
+                if i == 0 {
+                    poly.move_to(pt);
+                } else {
+                    poly.line_to(pt);
+                }
+            }
+            poly.close();
+            if let Some(fill) = s.fill {
+                canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+                    c.draw(&poly, Ink::Fill, fill)
+                })?;
+            }
+            canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
+                c.draw(&poly, Ink::Stroke(Stroke::new(s.width.max(1.0))), s.stroke)
+            })?;
+            drawn += 1;
+        }
+        Ok(drawn)
+    }
+}
+
+/// Styling options for [`Chart::donut_styled`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieStyle {
+    /// Angular gap between neighboring slices in degrees (`0.0..=12.0`).
+    pub pad_angle_deg: f64,
+    /// Starting angle in degrees (`-90.0` = 12 o'clock).
+    pub start_angle_deg: f64,
+    /// Optional slice index pulled radially outward.
+    pub explode_index: Option<usize>,
+    /// Radial pull-out distance in logical pixels (`0.0..=24.0`).
+    pub explode_px: f64,
+}
+
+impl Default for PieStyle {
+    fn default() -> Self {
+        Self {
+            pad_angle_deg: 0.0,
+            start_angle_deg: -90.0,
+            explode_index: None,
+            explode_px: 0.0,
+        }
+    }
+}
+
+/// One slice in a [`Chart::pie`] or [`Chart::donut`] chart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieSlice {
+    pub value: f64,
+    pub color: Color,
+}
+
+impl PieSlice {
+    pub fn new(value: f64, color: Color) -> Self {
+        Self { value, color }
+    }
+}
+
+/// One normalized (`0.0..=1.0`) polygon series in a [`Chart::radar`] chart.
+#[derive(Clone, Copy, Debug)]
+pub struct RadarSeries<'a> {
+    pub values: &'a [f64],
+    pub stroke: Color,
+    pub fill: Option<Color>,
+    pub width: f32,
+}
+
+impl<'a> RadarSeries<'a> {
+    pub fn new(values: &'a [f64], stroke: Color) -> Self {
+        Self {
+            values,
+            stroke,
+            fill: None,
+            width: 2.0,
+        }
+    }
+
+    pub fn fill(mut self, fill: Color) -> Self {
+        self.fill = Some(fill);
+        self
+    }
+
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
     }
 }
 #[derive(Clone, Copy)]

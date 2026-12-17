@@ -771,9 +771,10 @@ impl Ui {
                         None
                     },
                     progress: match node.leaf.appearance {
-                        components::Appearance::Visual(visual::Visual::Progress(percent)) => {
-                            Some(percent)
-                        }
+                        components::Appearance::Visual(visual::Visual::Progress {
+                            percent,
+                            ..
+                        }) => Some(percent),
                         _ => None,
                     },
                     editable: node

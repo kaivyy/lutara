@@ -70,6 +70,7 @@ pub(super) struct Motion {
     fades: Vec<Fade>,
     scalars: Vec<ScalarSpring>,
     overlay_fades: Vec<OverlayFade>,
+    tab_lenses: Vec<TabLens>,
     pub(super) tooltip_ms: u16,
     pub(super) tooltip: Option<(ElementId, u64)>,
     pub(super) only_motion: bool,
@@ -92,6 +93,7 @@ impl Default for Motion {
             fades: Vec::new(),
             scalars: Vec::new(),
             overlay_fades: Vec::new(),
+            tab_lenses: Vec::new(),
             tooltip_ms: 0,
             tooltip: None,
             only_motion: false,
@@ -138,6 +140,213 @@ impl OverlayFade {
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(feature = "text"),
+    allow(
+        dead_code,
+        reason = "tab visual paint fields are consumed only by render profiles"
+    )
+)]
+enum TabVisual {
+    Liquid(crate::LiquidGlass),
+    Blur(crate::BackdropBlur),
+    Pill { fill: Color },
+    Underline(Color),
+}
+
+/// Sliding indicator tracker for all `Role::TabList` groups (Liquid Glass capsules,
+/// plain frosted `BackdropBlur` pills, solid/full-rounded segmented pills, panel tabs,
+/// and underline tabs). Zero allocation when no tabs are mounted; snaps deterministically
+/// to `animating = false` (`next_frame() == None`) once springs converge.
+struct TabLens {
+    key: (&'static str, Option<u64>, u64),
+    selected: &'static str,
+    cx: f64,
+    target_cx: f64,
+    vx: f64,
+    w: f64,
+    target_w: f64,
+    vw: f64,
+    swell: f64,
+    swell_target: f64,
+    v_swell: f64,
+    wobble_x: f64,
+    v_wobble_x: f64,
+    wobble_y: f64,
+    v_wobble_y: f64,
+    tail_cx: f64,
+    v_tail_cx: f64,
+    animating: bool,
+    pressed: bool,
+    cy: f64,
+    h: f64,
+    visual: TabVisual,
+    border: Option<Color>,
+    border_width: u8,
+    radius: u8,
+    shadow: Option<u8>,
+    shadow_color: Option<Color>,
+    shadow_offset: Option<(i8, i8)>,
+    is_light: bool,
+}
+
+impl TabLens {
+    fn is_liquid(&self) -> bool {
+        matches!(self.visual, TabVisual::Liquid(_))
+    }
+
+    fn snap(&mut self) {
+        self.cx = self.target_cx;
+        self.vx = 0.0;
+        self.w = self.target_w;
+        self.vw = 0.0;
+        self.tail_cx = self.target_cx;
+        self.v_tail_cx = 0.0;
+        self.swell = 0.0;
+        self.swell_target = 0.0;
+        self.v_swell = 0.0;
+        self.wobble_x = 0.0;
+        self.v_wobble_x = 0.0;
+        self.wobble_y = 0.0;
+        self.v_wobble_y = 0.0;
+        self.animating = false;
+    }
+
+    fn step_slice(&mut self, dt_sec: f64) {
+        let is_liquid = self.is_liquid();
+        let slide = if is_liquid {
+            Spring::new(260.0, 0.76)
+        } else {
+            Spring::new(360.0, 0.88)
+        };
+        let (dx, vx) = slide.step_scalar(self.cx - self.target_cx, self.vx, dt_sec);
+        self.cx = self.target_cx + dx;
+        self.vx = vx;
+
+        let (dw, vw) = slide.step_scalar(self.w - self.target_w, self.vw, dt_sec);
+        self.w = (self.target_w + dw).max(16.0);
+        self.vw = vw;
+
+        if is_liquid {
+            let cfg = match self.visual {
+                TabVisual::Liquid(g) => g.motion_config(),
+                _ => crate::LiquidMotion::none(),
+            };
+            let swell_sp = Spring::new(290.0, 0.58);
+            let tail_sp = Spring::new(210.0, 0.90);
+            let wx_sp = Spring::new(340.0, 0.50);
+            let wy_sp = Spring::new(225.0, 0.46);
+
+            if cfg.droplet_tail > 0 {
+                let (dlag, v_tail) =
+                    tail_sp.step_scalar(self.tail_cx - self.cx, self.v_tail_cx, dt_sec);
+                self.tail_cx = self.cx + dlag;
+                self.v_tail_cx = v_tail;
+            } else {
+                self.tail_cx = self.cx;
+                self.v_tail_cx = 0.0;
+            }
+
+            let traveling = (self.cx - self.target_cx).abs() > (self.target_w * 0.14).max(6.0);
+            let want_swell = if (cfg.swell_x > 0 || cfg.swell_y > 0) && (traveling || self.pressed)
+            {
+                1.0
+            } else {
+                0.0
+            };
+            if cfg.jelly > 0 && self.swell_target > 0.5 && want_swell < 0.5 {
+                let jelly_k = f64::from(cfg.jelly) * 0.01;
+                let imp = (self.vx.abs() / 1100.0).clamp(0.14, 0.50) * jelly_k;
+                self.v_wobble_x += imp * 1.05;
+                if cfg.swell_y > 0 {
+                    self.v_wobble_y -= imp * 0.80;
+                }
+            }
+            self.swell_target = want_swell;
+
+            let (ds, vs) =
+                swell_sp.step_scalar(self.swell - self.swell_target, self.v_swell, dt_sec);
+            self.swell = self.swell_target + ds;
+            self.v_swell = vs;
+
+            let (wx, vwx) = wx_sp.step_scalar(self.wobble_x, self.v_wobble_x, dt_sec);
+            self.wobble_x = wx;
+            self.v_wobble_x = vwx;
+
+            let (wy, vwy) = wy_sp.step_scalar(self.wobble_y, self.v_wobble_y, dt_sec);
+            self.wobble_y = wy;
+            self.v_wobble_y = vwy;
+        } else {
+            self.tail_cx = self.cx;
+            self.v_tail_cx = 0.0;
+            self.swell = 0.0;
+            self.swell_target = 0.0;
+            self.v_swell = 0.0;
+            self.wobble_x = 0.0;
+            self.v_wobble_x = 0.0;
+            self.wobble_y = 0.0;
+            self.v_wobble_y = 0.0;
+        }
+
+        let done = !(is_liquid && self.pressed)
+            && (self.cx - self.target_cx).abs() < 0.3
+            && self.vx.abs() < 2.0
+            && (self.w - self.target_w).abs() < 0.3
+            && self.vw.abs() < 2.0
+            && (!is_liquid
+                || ((self.tail_cx - self.cx).abs() < 0.6
+                    && self.v_tail_cx.abs() < 3.0
+                    && self.swell.abs() < 0.01
+                    && self.v_swell.abs() < 0.08
+                    && self.wobble_x.abs() < 0.006
+                    && self.v_wobble_x.abs() < 0.06
+                    && self.wobble_y.abs() < 0.006
+                    && self.v_wobble_y.abs() < 0.06));
+        if done {
+            self.snap();
+        }
+    }
+}
+
+#[cfg(feature = "text")]
+#[derive(Clone, Copy)]
+pub(super) struct TabLensFrame {
+    pub bounds: crate::Rect,
+    pub clip: crate::Rect,
+    pub radius: u8,
+    pub glass: crate::LiquidGlass,
+    pub border: Option<Color>,
+    pub border_width: u8,
+    pub shadow_blur: u8,
+    pub shadow_color: Option<Color>,
+    pub shadow_offset: (i32, i32),
+    pub is_light: bool,
+}
+
+#[cfg(feature = "text")]
+#[derive(Clone, Copy)]
+pub(super) struct TabSolidFrame {
+    pub bounds: crate::Rect,
+    pub clip: crate::Rect,
+    pub radius: u8,
+    pub fill: Color,
+    pub blur: Option<crate::BackdropBlur>,
+    pub border: Option<Color>,
+    pub border_width: u8,
+    pub shadow_blur: u8,
+    pub shadow_color: Option<Color>,
+    pub shadow_offset: Option<(i8, i8)>,
+    pub is_light: bool,
+}
+
+#[cfg(feature = "text")]
+#[derive(Clone, Copy)]
+pub(super) enum TabIndicator {
+    Over(TabLensFrame),
+    Behind(TabSolidFrame),
+}
+
 fn fill(node: &Node, state: Interaction) -> Option<Color> {
     let Appearance::Button(
         ButtonAppearance::Themed {
@@ -177,15 +386,23 @@ fn fill(node: &Node, state: Interaction) -> Option<Color> {
     })
 }
 
-fn control_scalar(node: &Node, hovered: bool, pressed: bool) -> Option<f64> {
+fn control_scalar(node: &Node, layout: &Layout, hovered: bool, pressed: bool) -> Option<f64> {
     match &node.leaf.appearance {
         Appearance::Checkbox { checked: on, .. } | Appearance::Switch { on, .. } => {
             Some(if *on { 1.0 } else { 0.0 })
         }
-        Appearance::Slider { state, .. } => {
-            let span = (i64::from(state.max) - i64::from(state.min)).max(1) as f64;
-            Some((i64::from(state.value) - i64::from(state.min)) as f64 / span)
+        Appearance::RadioOption { .. } => {
+            let selected = layout.radio_selected(node.group) == Some(node.leaf.id.key());
+            Some(if selected { 1.0 } else { 0.0 })
         }
+        Appearance::Slider { state, range, .. } => {
+            let (vmin, vmax) = range.map_or((state.min, state.max), |r| (r.full_min, r.full_max));
+            let span = (i64::from(vmax) - i64::from(vmin)).max(1) as f64;
+            Some((i64::from(state.value) - i64::from(vmin)) as f64 / span)
+        }
+        Appearance::Visual(
+            Visual::Progress { percent, .. } | Visual::RingProgress { percent, .. },
+        ) => Some(f64::from(*percent) / 100.0),
         Appearance::Visual(Visual::Card {
             elevation, style, ..
         }) if style.elevation.unwrap_or(*elevation) > 0 => Some(if pressed {
@@ -235,24 +452,32 @@ impl Ui {
         ]
     }
     pub(super) fn cancel_transitions(&mut self) {
+        let had_lens = self.motion.tab_lenses.iter().any(|t| t.animating);
         if !self.motion.fades.is_empty()
             || !self.motion.scalars.is_empty()
             || !self.motion.overlay_fades.is_empty()
+            || had_lens
         {
             self.motion.fades.clear();
             self.motion.scalars.clear();
             self.motion.overlay_fades.clear();
+            for t in &mut self.motion.tab_lenses {
+                t.snap();
+            }
             self.invalidate();
         }
     }
-    /// Opt in to smooth themed control transitions (buttons, switches, sliders, cards, overlays).
-    /// Focus outlines remain immediate.
+    /// Opt in to smooth themed control transitions (buttons, switches, sliders, cards, overlays,
+    /// and sliding liquid-glass tab capsules). Focus outlines remain immediate.
     pub fn set_transitions(&mut self, enabled: bool) {
         if self.motion.transitions != enabled {
             self.motion.transitions = enabled;
             self.motion.fades.clear();
             self.motion.scalars.clear();
             self.motion.overlay_fades.clear();
+            for t in &mut self.motion.tab_lenses {
+                t.snap();
+            }
             self.invalidate();
         }
     }
@@ -263,6 +488,9 @@ impl Ui {
             self.motion.fades.clear();
             self.motion.scalars.clear();
             self.motion.overlay_fades.clear();
+            for t in &mut self.motion.tab_lenses {
+                t.snap();
+            }
             self.motion.phase = 0;
             self.invalidate();
         }
@@ -277,6 +505,7 @@ impl Ui {
             .map(|f| f.duration.saturating_sub(f.elapsed).min(16))
             .min();
         let scalar = (!m.scalars.is_empty() && !m.reduced).then_some(16);
+        let tab_lens = (!m.reduced && m.tab_lenses.iter().any(|t| t.animating)).then_some(16);
         let overlay = m
             .overlay_fades
             .iter()
@@ -285,6 +514,7 @@ impl Ui {
         spin.into_iter()
             .chain(fade)
             .chain(scalar)
+            .chain(tab_lens)
             .chain(overlay)
             .chain(m.lit.then_some(16))
             .chain(m.tooltip.map(|(_, remaining)| remaining))
@@ -343,6 +573,37 @@ impl Ui {
             }
             f.elapsed < f.duration
         });
+        if !m.reduced {
+            let mut rem = dt.min(4000);
+            for t in &mut m.tab_lenses {
+                if !t.animating {
+                    continue;
+                }
+                let old = (t.cx, t.w, t.swell, t.tail_cx, t.wobble_x, t.wobble_y);
+                let mut left = rem;
+                while left > 0 && t.animating {
+                    let step_ms = left.min(16);
+                    t.step_slice(step_ms as f64 / 1000.0);
+                    left -= step_ms;
+                }
+                if dt > 4000 && t.animating && !t.pressed {
+                    t.snap();
+                }
+                let now = (t.cx, t.w, t.swell, t.tail_cx, t.wobble_x, t.wobble_y);
+                if (now.0 - old.0).abs() > 1e-3
+                    || (now.1 - old.1).abs() > 1e-3
+                    || (now.2 - old.2).abs() > 1e-4
+                    || (now.3 - old.3).abs() > 1e-3
+                    || (now.4 - old.4).abs() > 1e-4
+                    || (now.5 - old.5).abs() > 1e-4
+                    || !t.animating
+                {
+                    changed = true;
+                    repaint_geometry = true;
+                }
+                rem = dt.min(4000);
+            }
+        }
         if changed {
             if repaint_geometry {
                 m.only_motion = false;
@@ -412,13 +673,19 @@ impl Ui {
                 .any(|n| n.leaf.id == f.id && n.visible.is_some())
         });
         m.scalars.retain(|s| {
-            self.layout
-                .nodes
-                .iter()
-                .any(|n| n.leaf.id == s.id && n.visible.is_some())
+            let base_id = ElementId {
+                option: None,
+                ..s.id
+            };
+            self.layout.nodes.iter().any(|n| {
+                (n.leaf.id == s.id || (s.id.option == Some(1) && n.leaf.id == base_id))
+                    && n.visible.is_some()
+            })
         });
         m.overlay_fades
             .retain(|f| self.open.iter().any(|o| o.owner == f.owner));
+        self.sync_tab_lenses();
+        let m = &mut self.motion;
         if m.reduced || !m.transitions {
             return;
         }
@@ -427,7 +694,9 @@ impl Ui {
         for node in self.layout.nodes.iter().filter(|n| n.visible.is_some()) {
             let id = node.leaf.id;
             let state = self.interaction(id);
-            if let Some(to) = fill(node, state) {
+            if id.role != super::Role::Tab
+                && let Some(to) = fill(node, state)
+            {
                 let old = if let Some(layout) = previous {
                     let Some(old) = layout
                         .nodes
@@ -475,16 +744,17 @@ impl Ui {
             let cur_hov = state.hovered || (node.leaf.id.role == super::Role::Card && card_hit);
             let cur_prs = state.pressed
                 || (node.leaf.id.role == super::Role::Card && card_hit && self.pointer.is_some());
-            if let Some(target) = control_scalar(node, cur_hov, cur_prs) {
+            if let Some(target) = control_scalar(node, &self.layout, cur_hov, cur_prs) {
                 let old = previous.and_then(|l| {
                     l.nodes
                         .iter()
                         .find(|n| n.leaf.id == id && n.visible.is_some())
+                        .map(|old_node| (old_node, l))
                 });
-                let old_val = if let Some(old_node) = old {
+                let old_val = if let Some((old_node, old_layout)) = old {
                     let prev_hov = before[0] == Some(id);
                     let prev_prs = before[1] == Some(id) || before[2] == Some(id);
-                    control_scalar(old_node, prev_hov, prev_prs)
+                    control_scalar(old_node, old_layout, prev_hov, prev_prs)
                 } else if node.leaf.id.role == super::Role::Card {
                     Some(if before[1].is_some() { 0.5 } else { 0.0 })
                 } else {
@@ -502,6 +772,339 @@ impl Ui {
                         velocity: 0.0,
                     });
                 }
+            }
+            // Zero-RAM optional thumb press/drag swell spring on Slider / RangeSlider.
+            if let Appearance::Slider { visual, .. } = &node.leaf.appearance {
+                let (sw, sh) = super::slider::SliderVisual::press_swell_pct(visual.as_deref());
+                if sw > 0 || sh > 0 {
+                    let swell_id = ElementId {
+                        option: Some(1),
+                        ..id
+                    };
+                    let target = if !node.leaf.disabled && state.pressed {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    let prev_pressed =
+                        !node.leaf.disabled && (before[1] == Some(id) || before[2] == Some(id));
+                    let from = if prev_pressed { 1.0 } else { 0.0 };
+                    if let Some(slot) = self.motion.scalars.iter_mut().find(|s| s.id == swell_id) {
+                        slot.target = target;
+                    } else if (from - target).abs() > 1e-4 {
+                        self.motion.scalars.push(ScalarSpring {
+                            id: swell_id,
+                            value: from,
+                            target,
+                            velocity: 0.0,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn sync_tab_lenses(&mut self) {
+        // Track active Role::Tab indicators across TabList groups (Liquid Glass, solid pill,
+        // or underline). Zero allocation when no tabs are mounted.
+        let mut seen = Vec::new();
+        for node in self.layout.nodes.iter().filter(|n| n.visible.is_some()) {
+            if node.leaf.id.role != super::Role::Tab {
+                continue;
+            }
+            let Appearance::Button(
+                ButtonAppearance::Themed {
+                    variant,
+                    style,
+                    accents,
+                    ..
+                },
+                true,
+            ) = &node.leaf.appearance
+            else {
+                continue;
+            };
+            let state = self.interaction(node.leaf.id);
+            let paint = style.resolve(node.leaf.theme, *variant, node.leaf.disabled, state);
+            let visual = match accents
+                .as_deref()
+                .and_then(super::accents::Accents::surface_fx)
+            {
+                Some(super::accents::SurfaceFx::Liquid(glass)) => TabVisual::Liquid(glass),
+                Some(super::accents::SurfaceFx::Blur(blur)) => TabVisual::Blur(blur),
+                None if paint.fill.3 > 0 || paint.border.is_some() => {
+                    TabVisual::Pill { fill: paint.fill }
+                }
+                None => TabVisual::Underline(style.focus.unwrap_or(node.leaf.theme.colors.accent)),
+            };
+            let key = self.layout.groups[node.group].key();
+            seen.push(key);
+            let [l, t, r, b] = node.bounds.edges();
+            let cx = f64::from(l.saturating_add(r)) * 0.5;
+            let cy = f64::from(t.saturating_add(b)) * 0.5;
+            let w = f64::from(r.saturating_sub(l).max(1));
+            let h = f64::from(b.saturating_sub(t).max(1));
+            let pressed = !node.leaf.disabled && state.pressed;
+            let is_light = node.leaf.theme.colors.is_light();
+            let is_liquid = matches!(visual, TabVisual::Liquid(_));
+            let animated = self.motion.transitions && !self.motion.reduced;
+            if let Some(lens) = self.motion.tab_lenses.iter_mut().find(|x| x.key == key) {
+                lens.cy = cy;
+                lens.h = h;
+                lens.visual = visual;
+                lens.border = paint.border;
+                lens.border_width = paint.border_width;
+                lens.radius = paint.radius;
+                lens.shadow = paint.shadow;
+                lens.shadow_color = paint.shadow_color;
+                lens.shadow_offset = paint.shadow_offset;
+                lens.is_light = is_light;
+                if lens.selected != node.leaf.id.key() {
+                    lens.selected = node.leaf.id.key();
+                    lens.target_cx = cx;
+                    lens.target_w = w;
+                    lens.pressed = pressed;
+                    if animated {
+                        if is_liquid {
+                            lens.swell_target = 1.0;
+                            lens.v_swell = lens.v_swell.max(5.2);
+                        }
+                        lens.animating = true;
+                    } else {
+                        lens.snap();
+                    }
+                } else if is_liquid && lens.pressed != pressed {
+                    lens.pressed = pressed;
+                    if animated {
+                        lens.swell_target = if pressed { 1.0 } else { 0.0 };
+                        if pressed {
+                            lens.v_swell = lens.v_swell.max(3.5);
+                        }
+                        lens.animating = true;
+                    } else {
+                        lens.snap();
+                    }
+                } else if !lens.animating {
+                    lens.pressed = pressed;
+                    lens.target_cx = cx;
+                    lens.target_w = w;
+                    lens.snap();
+                } else {
+                    lens.pressed = pressed;
+                    lens.target_cx = cx;
+                    lens.target_w = w;
+                }
+            } else {
+                self.motion.tab_lenses.push(TabLens {
+                    key,
+                    selected: node.leaf.id.key(),
+                    cx,
+                    target_cx: cx,
+                    vx: 0.0,
+                    w,
+                    target_w: w,
+                    vw: 0.0,
+                    swell: 0.0,
+                    swell_target: 0.0,
+                    v_swell: 0.0,
+                    wobble_x: 0.0,
+                    v_wobble_x: 0.0,
+                    wobble_y: 0.0,
+                    v_wobble_y: 0.0,
+                    tail_cx: cx,
+                    v_tail_cx: 0.0,
+                    animating: false,
+                    pressed,
+                    cy,
+                    h,
+                    visual,
+                    border: paint.border,
+                    border_width: paint.border_width,
+                    radius: paint.radius,
+                    shadow: paint.shadow,
+                    shadow_color: paint.shadow_color,
+                    shadow_offset: paint.shadow_offset,
+                    is_light,
+                });
+            }
+        }
+        self.motion.tab_lenses.retain(|t| seen.contains(&t.key));
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn tab_indicator(&self, group: usize) -> Option<TabIndicator> {
+        if !self.motion.transitions || self.motion.reduced {
+            return None;
+        }
+        let key = self.layout.groups[group].key();
+        let t = self
+            .motion
+            .tab_lenses
+            .iter()
+            .find(|x| x.key == key && x.animating)?;
+        match t.visual {
+            TabVisual::Liquid(glass) => {
+                let cfg = glass.motion_config();
+                let clip = if cfg.swell_y > 0 {
+                    self.layout.floating_clip(group)?
+                } else {
+                    self.layout.groups[group]
+                        .geometry
+                        .visible_bounds
+                        .or_else(|| self.layout.floating_clip(group))?
+                };
+                let swell = t.swell.clamp(-0.08, 1.18) as f32;
+                let vel_stretch = if cfg.swell_x > 0 {
+                    (t.vx.abs() as f32 / 3400.0).clamp(0.0, 0.05)
+                } else {
+                    0.0
+                };
+                let sx = (1.0
+                    + (f32::from(cfg.swell_x) * 0.01) * swell
+                    + vel_stretch
+                    + t.wobble_x as f32)
+                    .clamp(0.88, 1.32);
+                let sy = if cfg.swell_y > 0 {
+                    (1.0 + (f32::from(cfg.swell_y) * 0.01) * swell - 0.22 * vel_stretch
+                        + t.wobble_y as f32)
+                        .clamp(0.88, 1.50)
+                } else {
+                    1.0
+                };
+                let draw_w = (t.w as f32 * sx).round().max(16.0);
+                let draw_h = (t.h as f32 * sy).round().max(16.0);
+                let left = (t.cx as f32 - draw_w * 0.5).round() as i32;
+                let top = (t.cy as f32 - draw_h * 0.5).round() as i32;
+                let bounds = crate::Rect::new(left, top, draw_w as i32, draw_h as i32);
+                let pill_cap = (draw_h.min(draw_w) * 0.5).clamp(1.0, 255.0) as u8;
+                let radius = t.radius.min(pill_cap);
+
+                let max_tail = f32::from(cfg.droplet_tail);
+                let (raw_lag, tail_blend) = if max_tail > 0.5 {
+                    let lag_signed = (t.tail_cx - t.cx) as f32;
+                    let clamped = lag_signed.clamp(-max_tail, max_tail);
+                    let mag = clamped.abs();
+                    if mag > 3.5 {
+                        (
+                            clamped.round() as i8,
+                            (mag * 0.72).clamp(6.0, 16.0).round() as u8,
+                        )
+                    } else {
+                        (0, 0)
+                    }
+                } else {
+                    (0, 0)
+                };
+                let (blur, opt) = crate::core::liquid_parts(&glass);
+                let (frost_r, tint, sat, con) = crate::core::backdrop_parts(blur);
+                let s01 = swell.clamp(0.0, 1.0);
+                let dyn_frost = (f32::from(frost_r) * (1.0 - 0.85 * s01)).round() as u8;
+                let dyn_tint_a = ((f32::from(tint.3) * (1.0 - 0.58 * s01)).round() as u8).max(10);
+                let dyn_glass = glass
+                    .frost(dyn_frost)
+                    .tint(Color(tint.0, tint.1, tint.2, dyn_tint_a))
+                    .saturation(sat.saturating_add((14.0 * s01) as u8).min(175))
+                    .contrast(con)
+                    .refraction(opt.displacement.saturating_add((6.0 * s01) as u8).min(24))
+                    .magnification(opt.magnification.saturating_add((7.0 * s01) as u8).min(122))
+                    .dispersion(opt.dispersion.saturating_add((5.0 * s01) as u8).min(20))
+                    .rim_light(opt.rim_light.saturating_add((22.0 * s01) as u8).min(150))
+                    .specular(opt.specular.saturating_add((20.0 * s01) as u8).min(190))
+                    .droplet_tail(if tail_blend > 0 { raw_lag } else { 0 }, 0, tail_blend);
+                let base_shadow = match t.shadow {
+                    Some(0) => 0,
+                    Some(s) => s.saturating_add((5.0 * s01) as u8).min(24),
+                    None => 6u8.saturating_add((5.0 * s01) as u8).min(18),
+                };
+                let shadow_offset = match t.shadow_offset {
+                    Some((dx, dy)) => (i32::from(dx), i32::from(dy)),
+                    None => (0, 2 + (3.0 * s01).round() as i32),
+                };
+                Some(TabIndicator::Over(TabLensFrame {
+                    bounds,
+                    clip,
+                    radius,
+                    glass: dyn_glass,
+                    border: t.border,
+                    border_width: t.border_width,
+                    shadow_blur: base_shadow,
+                    shadow_color: t.shadow_color,
+                    shadow_offset,
+                    is_light: t.is_light,
+                }))
+            }
+            TabVisual::Blur(blur) => {
+                let clip = self.layout.groups[group]
+                    .geometry
+                    .visible_bounds
+                    .or_else(|| self.layout.floating_clip(group))?;
+                let draw_w = (t.w as f32).round().max(12.0);
+                let draw_h = (t.h as f32).round().max(12.0);
+                let left = (t.cx as f32 - draw_w * 0.5).round() as i32;
+                let top = (t.cy as f32 - draw_h * 0.5).round() as i32;
+                let bounds = crate::Rect::new(left, top, draw_w as i32, draw_h as i32);
+                let pill_cap = (draw_h.min(draw_w) * 0.5).clamp(1.0, 255.0) as u8;
+                Some(TabIndicator::Behind(TabSolidFrame {
+                    bounds,
+                    clip,
+                    radius: t.radius.min(pill_cap),
+                    fill: Color(0, 0, 0, 0),
+                    blur: Some(blur),
+                    border: t.border,
+                    border_width: t.border_width,
+                    shadow_blur: t.shadow.unwrap_or(4),
+                    shadow_color: t.shadow_color,
+                    shadow_offset: t.shadow_offset,
+                    is_light: t.is_light,
+                }))
+            }
+            TabVisual::Pill { fill } => {
+                let clip = self.layout.groups[group]
+                    .geometry
+                    .visible_bounds
+                    .or_else(|| self.layout.floating_clip(group))?;
+                let draw_w = (t.w as f32).round().max(12.0);
+                let draw_h = (t.h as f32).round().max(12.0);
+                let left = (t.cx as f32 - draw_w * 0.5).round() as i32;
+                let top = (t.cy as f32 - draw_h * 0.5).round() as i32;
+                let bounds = crate::Rect::new(left, top, draw_w as i32, draw_h as i32);
+                let pill_cap = (draw_h.min(draw_w) * 0.5).clamp(1.0, 255.0) as u8;
+                Some(TabIndicator::Behind(TabSolidFrame {
+                    bounds,
+                    clip,
+                    radius: t.radius.min(pill_cap),
+                    fill,
+                    blur: None,
+                    border: t.border,
+                    border_width: t.border_width,
+                    shadow_blur: t.shadow.unwrap_or(0),
+                    shadow_color: t.shadow_color,
+                    shadow_offset: t.shadow_offset,
+                    is_light: t.is_light,
+                }))
+            }
+            TabVisual::Underline(color) => {
+                let clip = self.layout.groups[group]
+                    .geometry
+                    .visible_bounds
+                    .or_else(|| self.layout.floating_clip(group))?;
+                let draw_w = (t.w as f32 - 12.0).round().max(8.0);
+                let left = (t.cx as f32 - draw_w * 0.5).round() as i32;
+                let bottom = (t.cy + t.h * 0.5).round() as i32;
+                let bounds = crate::Rect::new(left, bottom.saturating_sub(3), draw_w as i32, 3);
+                Some(TabIndicator::Behind(TabSolidFrame {
+                    bounds,
+                    clip,
+                    radius: 2,
+                    fill: color,
+                    blur: None,
+                    border: None,
+                    border_width: 0,
+                    shadow_blur: 0,
+                    shadow_color: None,
+                    shadow_offset: None,
+                    is_light: t.is_light,
+                }))
             }
         }
     }
@@ -521,9 +1124,45 @@ impl Ui {
     }
 
     #[cfg(feature = "text")]
-    pub(super) fn slider_progress(&self, id: ElementId, state: super::SliderState) -> f32 {
-        let span = (i64::from(state.max) - i64::from(state.min)).max(1) as f32;
-        let committed = (i64::from(state.value) - i64::from(state.min)) as f32 / span;
+    pub(super) fn slider_progress_with(
+        &self,
+        id: ElementId,
+        state: super::SliderState,
+        range: Option<super::slider::RangeTrack>,
+    ) -> f32 {
+        let (vmin, vmax) = range.map_or((state.min, state.max), |r| (r.full_min, r.full_max));
+        let span = (i64::from(vmax) - i64::from(vmin)).max(1) as f32;
+        let committed = (i64::from(state.value) - i64::from(vmin)) as f32 / span;
+        if !self.motion.transitions || self.motion.reduced {
+            return committed;
+        }
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(committed, |s| s.value.clamp(0.0, 1.0) as f32)
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn slider_swell(&self, id: ElementId, pressed: bool, enabled: bool) -> f32 {
+        let target = if enabled && pressed { 1.0 } else { 0.0 };
+        if !self.motion.transitions || self.motion.reduced {
+            return target;
+        }
+        let swell_id = ElementId {
+            option: Some(1),
+            ..id
+        };
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == swell_id)
+            .map_or(target, |s| s.value.clamp(0.0, 1.35) as f32)
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn progress_value(&self, id: ElementId, percent: u8) -> f32 {
+        let committed = f32::from(percent.min(100)) / 100.0;
         if !self.motion.transitions || self.motion.reduced {
             return committed;
         }
@@ -549,8 +1188,8 @@ impl Ui {
                     let hit = self
                         .cursor
                         .is_some_and(|(x, y)| node.visible.is_some_and(|r| r.contains(x, y)));
-                    control_scalar(node, hit, hit && self.pointer.is_some()).unwrap_or_default()
-                        as f32
+                    control_scalar(node, &self.layout, hit, hit && self.pointer.is_some())
+                        .unwrap_or_default() as f32
                 },
                 |s| s.value.clamp(0.0, 1.5) as f32,
             )
@@ -873,6 +1512,133 @@ mod tests {
         ui.set_view(mk(true, 40));
         assert!(ui.next_frame().is_some());
         ui.set_reduced_motion(true);
+        assert_eq!(ui.next_frame(), None);
+    }
+
+    #[test]
+    fn liquid_glass_tab_capsule_slides_swells_trails_and_settles_to_zero_idle() {
+        let mut ui = Ui::default();
+        ui.set_transitions(true);
+        let mk = |sel: &'static str| {
+            Column::new("root", Rect::new(0, 0, 480, 120)).row(
+                crate::Tabs::new("nav", sel)
+                    .glass_pill()
+                    .tab("day", "Day")
+                    .tab("week", "Week")
+                    .tab("month", "Month")
+                    .tab("year", "Year")
+                    .view(),
+            )
+        };
+        ui.set_view(mk("day"));
+        assert_eq!(ui.next_frame(), None);
+        assert_eq!(ui.motion.tab_lenses.len(), 1);
+        let start_cx = ui.motion.tab_lenses[0].cx;
+
+        // Switching from Day -> Month starts the sliding liquid bubble + trailing drop.
+        ui.set_view(mk("month"));
+        assert_eq!(ui.next_frame(), Some(Duration::from_millis(16)));
+        assert!(ui.motion.tab_lenses[0].animating);
+        assert!(ui.advance_motion(Duration::from_millis(64)));
+        let mid = &ui.motion.tab_lenses[0];
+        assert!(mid.cx > start_cx + 10.0, "bubble must advance rightward");
+        assert!(
+            mid.swell > 0.35,
+            "bubble must swell mid-flight: {}",
+            mid.swell
+        );
+        assert!(
+            mid.tail_cx < mid.cx - 4.0,
+            "trailing water droplet must lag behind moving bubble: tail={} cx={}",
+            mid.tail_cx,
+            mid.cx
+        );
+
+        // Retargeting mid-flight reverses smoothly without panic or NaN.
+        ui.set_view(mk("day"));
+        assert!(ui.advance_motion(Duration::from_millis(48)));
+        assert!(ui.motion.tab_lenses[0].cx.is_finite());
+
+        // Advancing long enough deterministically converges to zero idle redraws.
+        for _ in 0..80 {
+            ui.advance_motion(Duration::from_millis(16));
+        }
+        assert_eq!(ui.next_frame(), None);
+        assert!(!ui.motion.tab_lenses[0].animating);
+
+        // Reduced motion jumps immediately with zero animation frames.
+        ui.set_reduced_motion(true);
+        ui.set_view(mk("year"));
+        assert_eq!(ui.next_frame(), None);
+        assert!(!ui.motion.tab_lenses[0].animating);
+    }
+
+    #[test]
+    fn ordinary_solid_rounded_and_underline_tabs_slide_without_bubble_and_settle() {
+        let mut ui = Ui::default();
+        ui.set_transitions(true);
+        let mk = |sel: &'static str| {
+            Column::new("root", Rect::new(0, 0, 480, 120)).row(
+                crate::Tabs::new("plain", sel)
+                    .tab_style(TabStyle::Segmented)
+                    .size(ButtonSize::Medium)
+                    .active_style(
+                        ButtonStyle::default()
+                            .fill(Color::rgb(24, 24, 27))
+                            .foreground(Color::rgb(255, 255, 255))
+                            .radius(24),
+                    )
+                    .tab("day", "Day")
+                    .tab("week", "Week")
+                    .tab("month", "Month")
+                    .view(),
+            )
+        };
+        ui.set_view(mk("day"));
+        assert_eq!(ui.next_frame(), None);
+        let start_cx = ui.motion.tab_lenses[0].cx;
+
+        ui.set_view(mk("month"));
+        assert_eq!(ui.next_frame(), Some(Duration::from_millis(16)));
+        assert!(ui.advance_motion(Duration::from_millis(48)));
+        let mid = &ui.motion.tab_lenses[0];
+        assert!(mid.cx > start_cx + 10.0);
+        // Solid ordinary pills glide crisply without liquid bubble swell or droplet tail.
+        assert_eq!(mid.swell, 0.0);
+        assert_eq!(mid.tail_cx, mid.cx);
+
+        for _ in 0..50 {
+            ui.advance_motion(Duration::from_millis(16));
+        }
+        assert_eq!(ui.next_frame(), None);
+    }
+
+    #[test]
+    fn liquid_motion_contained_keeps_capsule_flush_without_tail_and_settles() {
+        let mut ui = Ui::default();
+        ui.set_transitions(true);
+        let mk = |sel: &'static str| {
+            Column::new("root", Rect::new(0, 0, 480, 120)).row(
+                crate::Tabs::new("contained", sel)
+                    .glass_pill()
+                    .liquid_motion(crate::LiquidMotion::contained())
+                    .tab("day", "Day")
+                    .tab("week", "Week")
+                    .tab("month", "Month")
+                    .view(),
+            )
+        };
+        ui.set_view(mk("day"));
+        let start_cx = ui.motion.tab_lenses[0].cx;
+        ui.set_view(mk("month"));
+        assert!(ui.advance_motion(Duration::from_millis(64)));
+        let mid = &ui.motion.tab_lenses[0];
+        assert!(mid.cx > start_cx + 10.0);
+        // Contained mode keeps droplet tail strictly disabled (0 lag) and never overflows bar height.
+        assert_eq!(mid.tail_cx, mid.cx);
+        for _ in 0..80 {
+            ui.advance_motion(Duration::from_millis(16));
+        }
         assert_eq!(ui.next_frame(), None);
     }
 }

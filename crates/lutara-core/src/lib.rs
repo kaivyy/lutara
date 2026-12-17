@@ -18,7 +18,7 @@ pub use chrome::{
     ChromeCapabilities, ControlsSide, CursorIcon, ResizeEdge, WindowAction, WindowChrome,
     WindowDecorations,
 };
-pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, MultiGradient, Ramp};
+pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, LiquidMotion, MultiGradient, Ramp};
 pub use icon::{
     FillRule, IconProvider, IconRegistry, IconStyle, LineCap, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS,
     VectorIcon, VectorOp, VectorPaint,
@@ -34,9 +34,9 @@ pub use shader::{
     MAX_SHADER_UNIFORM_FLOATS, ShaderSpec, ShaderUniforms,
 };
 pub use style::{
-    BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, Interaction, LabelTone,
-    Palette, ScrollbarStyle, Spacing, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
-    Typography,
+    BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, CircularSliderStyle,
+    Interaction, LabelTone, Palette, ScrollbarStyle, SliderStyle, Spacing, SurfaceStyle, TabStyle,
+    TextAlign, TextStyle, Theme, Typography, palette,
 };
 
 #[doc(hidden)]

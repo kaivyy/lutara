@@ -38,3 +38,10 @@
 | `/benchmarks/` | Measured Linux dependency closures, `.crate` archive sizes, stripped binaries, GPU pass/upload counts, OS-counter non-equivalence rules, and tracked Phase 5 open items | `docs/foundation-summary.md`, `docs/performance-methodology.md` |
 | `/roadmap/` & `/releases/` | Full 22-step roadmap (+ post-release `15b`), open platform/licensing gates, prerelease history, and synchronized release metadata | `ROADMAP.md`, `CHECKLIST.md`, `CHANGELOG.md` |
 | `/agent/`, `/llms.txt`, `/llms-full.txt` | Public agent usage guidance, structured feature/release metadata JSON, and copyable application prompts | Public API & tagged Cargo manifests |
+
+## Phase 4F & `0.1.0-dev.5` coordination
+
+Keep production installation and registry metadata on `kaivyy/lutara-web` pinned to live
+published `0.1.0-dev.4` until `0.1.0-dev.5` is pushed, tagged (`v0.1.0-dev.5`), and live
+across all `7` crates on `crates.io`. Keep the separate `dev` branch preview notes in
+English and Indonesian honest about unreleased vs live status. Phase 4D follows Phase 5.

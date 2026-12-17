@@ -7,9 +7,10 @@ Security fixes are targeted at the latest published development preview and acti
 
 | Version Series | Status |
 | --- | --- |
-| `0.1.0-dev.4` (current release series) | Supported (active security & maintenance updates on `main` / `dev`) |
-| `0.1.0-dev.3` | Aborted partial publish (use `0.1.0-dev.4`) |
-| `0.1.0-dev.2` | Superseded preview (upgrade to `0.1.0-dev.4`) |
+| `0.1.0-dev.5` (current prepared release series) | Supported (active development & release candidate on `dev` / upcoming `main`) |
+| `0.1.0-dev.4` | Superseded preview (upgrade to `0.1.0-dev.5` once published) |
+| `0.1.0-dev.3` | Aborted partial publish (use `0.1.0-dev.4`+) |
+| `0.1.0-dev.2` | Superseded preview (upgrade to `0.1.0-dev.4`+) |
 | `0.1.0-dev.1` | Unsupported initial development baseline |
 
 ## Reporting a Vulnerability
@@ -41,3 +42,9 @@ Maintainers aim to acknowledge valid reports promptly, triage severity and appli
   - Weekly Dependabot updates (`.github/dependabot.yml`) and GitHub Automated Security Fixes.
 
 For detailed policy, dependency rules, and triage criteria, see [docs/security.md](docs/security.md) and [docs/dependency-policy.md](docs/dependency-policy.md).
+
+## Component reports
+
+Report sensitive draft disclosure, stale semantic action acceptance and resource
+exhaustion privately. Use synthetic input and include the feature profile.
+Never attach a real password, clipboard payload or private document.

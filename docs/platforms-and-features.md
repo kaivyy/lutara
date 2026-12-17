@@ -1,6 +1,6 @@
 # Platforms, Feature Flags, and Native Qualification Handoff
 
-Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain `rustc 1.100.1` (`rust-version = "1.100.1"` in workspace manifests; older Edition 2024 toolchains `1.85+` have not been tested as a proven MSRV). Strict Cargo feature isolation ensures minimal profiles exclude heavy platform and GPU dependencies. In **published `0.1.0-dev.2`**, native desktop profiles (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`) target Linux only (`2..211` external crates across `327` pins); on the **unreleased `dev` integration baseline** (`329` external pins, `range-alloc =0.1.5` + `accesskit_windows =0.35.3` + `clipboard-win =5.5.0`/`error-code =3.4.0` under scoped `BSL-1.0` with `BSL-1.0-LICENSE` bundled cleanly inside `lutara` & `lutara-platform` tarballs via `tools/verify-packages.py`), those profiles also unlock **experimental** Windows Win32/DX12/UIA/clipboard while macOS remains guarded on `dispatch 0.2.0` + Metal. The current `7`-crate workspace structure was formally evaluated post-`P5-E2` across **18 measured criteria (`P5-F`, retaining the `~12–15 s` incremental UI-edit split trigger)** and retained without speculative splits or merges rather than imposed as a fixed constraint. Continuous security & dependency checks live in [`docs/security.md`](security.md) and [`docs/dependency-policy.md`](dependency-policy.md). Qualification across Linux, Windows, and macOS separates six independent dimensions (implementation, technical checks, owner visual acceptance, physical platform runs, performance/energy, and licensing/production readiness).
+Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain `rustc 1.100.1` (`rust-version = "1.100.1"` in workspace manifests; older Edition 2024 toolchains `1.85+` have not been tested as a proven MSRV). Strict Cargo feature isolation ensures minimal profiles exclude heavy platform and GPU dependencies. In **historical `0.1.0-dev.2`**, native desktop profiles (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`) target Linux only (`2..211` external crates across `327` pins); on the **published `0.1.0-dev.4` baseline and prepared `0.1.0-dev.5`** (`329` external pins, `range-alloc =0.1.5` + `accesskit_windows =0.35.3` + `clipboard-win =5.5.0`/`error-code =3.4.0` under scoped `BSL-1.0` with `BSL-1.0-LICENSE` bundled cleanly inside `lutara` & `lutara-platform` tarballs via `tools/verify-packages.py`), those profiles also unlock **experimental** Windows Win32/DX12/UIA/clipboard while macOS remains guarded on `dispatch 0.2.0` + Metal. The current `7`-crate workspace structure was formally evaluated post-`P5-E2` across **18 measured criteria (`P5-F`, retaining the `~12–15 s` incremental UI-edit split trigger)** and retained without speculative splits or merges rather than imposed as a fixed constraint. Continuous security & dependency checks live in [`docs/security.md`](security.md) and [`docs/dependency-policy.md`](dependency-policy.md). Qualification across Linux, Windows, and macOS separates six independent dimensions (implementation, technical checks, owner visual acceptance, physical platform runs, performance/energy, and licensing/production readiness).
 
 ## Cargo Feature Profiles
 
@@ -9,12 +9,12 @@ Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain 
 | *(none)* | Default | Any | `taffy =0.15.1` (`std,flexbox`), `unicode-segmentation =1.14.0` | Logic, layout, dispatch, editing, virtualization, and semantics only. |
 | `editor` | Off | Any | `lutara-editor` (zero extra external crates; `2` external total) | Multitrack timeline, node graph, inspector, hierarchy, commands, gizmos, thumbnails, linked sessions. |
 | `visualization` | Off | Any | `editor`, existing text and tiny-skia via CPU canvas | Shared path preparation and chart/heatmap/editor helpers. Add `cpu-headless` for public CPU pixel output. |
-| `viewport-3d` | Off | Linux only | Existing `desktop-gpu`, optional core and GPU modules | Embedded Vulkan mesh, no CPU 3D dependency. |
+| `viewport-3d` | Off | Linux and experimental Windows | Existing `desktop-gpu`, optional core and GPU modules | Embedded GPU mesh, no CPU 3D dependency. |
 | `cpu-headless` | Off | Any | `+ cosmic-text =0.19.0`, `tiny-skia =0.12.0` | Headless pixel buffer rendering (`CpuSurface`). Zero GPU/window crates. |
-| `desktop-cpu` | Off | Linux only | `+ cpu-headless`, `winit =0.30.13`, `softbuffer =0.4.8` | Native Linux window using shared `CpuSurface`. Zero GPU/Vulkan crates. |
-| `desktop-gpu` | Off | Linux only | `+ cosmic-text =0.19.0`, `winit =0.30.13`, `wgpu =31.0.1` (`vulkan`) | Native Linux window using ordered instanced Vulkan pipeline via `lutara-render-gpu`. |
-| `native-clipboard` | Off | Optional (`arboard =3.7.0` on Linux) | `+ arboard =3.7.0` (defaults off) | Lazy X11 text clipboard. No Wayland data-control or image feature. |
-| `accessibility` | Off | Linux only | `+ accesskit =0.25.2`, `accesskit_unix =0.24.2` (`async-io`) | Strictly opt-in AT-SPI bridge. Never enabled in default builds. |
+| `desktop-cpu` | Off | Linux and experimental Windows | `+ cpu-headless`, `winit =0.30.13`, `softbuffer =0.4.8` | Native desktop window using shared `CpuSurface`. Zero GPU/Vulkan crates. |
+| `desktop-gpu` | Off | Linux and experimental Windows | `+ cosmic-text =0.19.0`, `winit =0.30.13`, `wgpu =31.0.1` (Vulkan or DX12) | Native window using the ordered instanced pipeline via `lutara-render-gpu`. |
+| `native-clipboard` | Off | Linux and experimental Windows | `+ arboard =3.7.0` (defaults off) | Lazy X11 or Win32 text clipboard. No Wayland data-control or image feature. |
+| `accessibility` | Off | Linux and experimental Windows | `+ accesskit =0.25.2`, `accesskit_unix =0.24.2` (`async-io`) or `accesskit_windows =0.35.3` | Strictly opt-in AT-SPI or UIA bridge. Never enabled in default builds. |
 
 ## Verified Active Package Counts
 
@@ -64,9 +64,9 @@ Use these reproducible commands once a target host and any required approvals ar
    - Requires Wayland session (`WAYLAND_DISPLAY` active, no XWayland fallback) and Vulkan ICD.
    - Run: same release command as above under native Wayland (note clipboard currently stays X11-only).
    - Verify: native Wayland presentation, `WindowDecorations::Native` CSD behavior on compositors lacking SSD (GNOME), integer/fractional scaling, IME preedit/commit, zero idle redraws, clean teardown.
-3. **Windows x86_64 MSVC (published `0.1.0-dev.2` vs unreleased `platform/windows-native` candidate):**
-   - Logic/CPU today (`0.1.0-dev.2`): `cargo test --locked --no-default-features --features cpu-headless --all-targets`
-   - Future native test after candidate merge/release (`platform/windows-native` Console Session `1+` qualification): `cargo run --locked --no-default-features --features desktop-gpu --release --example native_gallery -- --trace` (paired with the isolated interactive Session `1+` qualification harness `p5-p0-desktop-bench.ps1` for settled GPU memory & pacing checks)
+3. **Windows x86_64 MSVC (experimental in `0.1.0-dev.4`+):**
+   - Logic/CPU: `cargo test --locked --no-default-features --features cpu-headless --all-targets`
+   - Native test in an authorized matching Console Session `1+`: `cargo run --locked --no-default-features --features desktop-gpu --release --example native_gallery -- --trace` (paired with the isolated interactive Session `1+` qualification harness `p5-p0-desktop-bench.ps1` for settled GPU memory & pacing checks)
    - Verify: `backend=Dx12` on Console Session `1+`, `PerMonitorV2` DPI, minimize/restore, post-idle text retention, DXGI frame pacing vs `AutoVsync`, `Ctrl+A/C/X`, Narrator UIA, Windows IME + contextual queries, `60 s` idle, clean close (note: Session `0` non-interactive `CreateSwapChainForHwnd` returns `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` `0x887A0022` and does not qualify interactive swapchains).
 4. **macOS Apple Silicon (`aarch64-apple-darwin`, once `dispatch 0.2.0` notice closed and profile approved):**
    - Logic/CPU today: `cargo test --locked --no-default-features --features cpu-headless --all-targets`
@@ -84,3 +84,11 @@ The [accent, material, and glass builders](architecture.md#local-accents-and-mot
 ## Tracked Phase 5 Performance & Methodology Note
 
 For non-equivalence across Windows `WorkingSetPrivate` / `WorkingSetPeak` / `GPUProcessMemory`, Linux `PSS` / `VmRSS` / `VmHWM`, Session `0` offscreen limits (verified on `windows-native-compile-and-unit` CI & local Session `0` DX12) vs Console Session `1+` (currently `BLOCKED` by SID mismatch under zero-impersonation rules; narrow `InteractiveToken` SID-matched Task Scheduler policy), the hardware attribution ladder (`b0`–`b13`), and Phase 5 (`P5-P0`..`P5-I` + `P5-R`) provisional vs stretch targets, see [performance methodology](performance-methodology.md).
+
+## Phase 4F development (`0.1.0-dev.5` prepared)
+
+[4F compositions and chart widgets](component-catalog.md) use existing profiles (`0` new external crates; `329` locked pins unchanged). Diff rows and gradient controls use `editor`. Declarative and low-level chart marks use `visualization` (`cpu-headless` / `desktop-gpu` for pixels). Constructing groups does not enable native services. Windows and Linux graph checks do not qualify physical input, presentation or assistive technology.
+
+## Phase 4F picker contracts (`0.1.0-dev.5`)
+
+Calendar and search compositions use the default logic profile. Their child roles do not establish a native calendar accessibility bridge.

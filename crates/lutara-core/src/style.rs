@@ -429,6 +429,75 @@ impl Theme {
         }
     }
 
+    /// Clean neutral editorial light theme inspired by modern monochrome design systems
+    /// (`14px` body, `12px` caption, `8px`/`12px` radii, crisp hairline borders, WCAG AA verified).
+    pub const fn zinc() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(250, 250, 250),
+                surface: Color::rgb(255, 255, 255),
+                surface_elevated: Color::rgb(255, 255, 255),
+                foreground: Color::rgb(9, 9, 11),
+                primary: Color::rgb(24, 24, 27),
+                on_primary: Color::rgb(250, 250, 250),
+                secondary: Color::rgb(244, 244, 245),
+                accent: Color::rgb(37, 99, 235),
+                on_accent: Color::rgb(255, 255, 255),
+                muted: Color::rgb(99, 99, 107),
+                border: Color::rgb(142, 142, 152),
+                border_subtle: Color::rgb(228, 228, 231),
+                focus: Color::rgb(24, 24, 27),
+                success: Color::rgb(17, 114, 53),
+                warning: Color::rgb(161, 72, 8),
+                danger: Color::rgb(200, 30, 30),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            typography: Typography {
+                heading: 24,
+                subheading: 18,
+                body: 14,
+                small: 12,
+            },
+            spacing: Spacing {
+                gap: 8,
+                section: 16,
+                button_x: 14,
+                button_y: 8,
+                card_padding: Some(16),
+            },
+            button_radius: 8,
+            card_radius: 12,
+            overlay_radius: 12,
+        }
+    }
+
+    /// Clean neutral editorial dark theme with stepped zinc luminance, crisp subtle hairlines,
+    /// and high-contrast monochrome primary controls (WCAG AA verified).
+    pub const fn zinc_dark() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(9, 9, 11),
+                surface: Color::rgb(18, 18, 21),
+                surface_elevated: Color::rgb(28, 28, 33),
+                foreground: Color::rgb(250, 250, 250),
+                primary: Color::rgb(244, 244, 245),
+                on_primary: Color::rgb(9, 9, 11),
+                secondary: Color::rgb(39, 39, 42),
+                accent: Color::rgb(96, 165, 250),
+                on_accent: Color::rgb(9, 9, 11),
+                muted: Color::rgb(166, 166, 176),
+                border: Color::rgb(113, 113, 122),
+                border_subtle: Color::rgb(42, 42, 48),
+                focus: Color::rgb(212, 212, 216),
+                success: Color::rgb(74, 222, 128),
+                warning: Color::rgb(251, 191, 36),
+                danger: Color::rgb(220, 38, 38),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            ..Self::zinc()
+        }
+    }
+
     /// Supply a contrasting foreground for the primary and accent tokens together.
     pub const fn accent(mut self, fill: Color, foreground: Color) -> Self {
         self.colors.primary = fill;
@@ -575,6 +644,8 @@ pub struct ButtonStyle {
     pub disabled_border: Option<Color>,
     pub border_width: Option<u8>,
     pub shadow: Option<u8>,
+    pub shadow_color: Option<Color>,
+    pub shadow_offset: Option<(i8, i8)>,
 }
 
 impl ButtonStyle {
@@ -597,6 +668,8 @@ impl ButtonStyle {
             disabled_border: None,
             border_width: None,
             shadow: None,
+            shadow_color: None,
+            shadow_offset: None,
         }
     }
 
@@ -689,6 +762,27 @@ impl ButtonStyle {
         self.shadow = Some(if pixels > 32 { 32 } else { pixels });
         self
     }
+
+    /// Override the drop-shadow RGBA tint color (defaults to adaptive translucent black).
+    pub const fn shadow_color(mut self, color: Color) -> Self {
+        self.shadow_color = Some(color);
+        self
+    }
+
+    /// Override the drop-shadow `(dx, dy)` offset in logical pixels (`-32..=32`).
+    pub const fn shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        const fn clamp_offset(v: i8) -> i8 {
+            if v < -32 {
+                -32
+            } else if v > 32 {
+                32
+            } else {
+                v
+            }
+        }
+        self.shadow_offset = Some((clamp_offset(dx), clamp_offset(dy)));
+        self
+    }
 }
 
 /// Customizable scrollbar track and thumb visual tokens for `ScrollArea` and `List`.
@@ -767,14 +861,430 @@ impl ScrollbarStyle {
     }
 }
 
+/// Full visual customization for `Slider` and `RangeSlider` tracks and thumbs
+/// (zero hardcoded dimensions, shapes, colors, or shadows).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SliderStyle {
+    /// Track thickness in logical pixels (`2..=24`, default `4`).
+    pub track_height: Option<u8>,
+    /// Track corner radius in logical pixels (defaults to half of `track_height`; `0` is square).
+    pub track_radius: Option<u8>,
+    /// Inactive track background color (defaults to `border_subtle`).
+    pub track_color: Option<Color>,
+    /// Active filled track color (defaults to `accent`).
+    pub fill_color: Option<Color>,
+    /// Optional outline border around the track.
+    pub track_border: Option<Color>,
+    /// Track outline thickness in logical pixels (`1..=6`, default `1`).
+    pub track_border_width: Option<u8>,
+    /// Thumb `(width, height)` in logical pixels (`8..=48`, default `(18, 18)` circle;
+    /// e.g. `(28, 18)` horizontal capsule, `(10, 24)` vertical fader bar).
+    pub thumb_size: Option<(u8, u8)>,
+    /// Thumb corner radius in logical pixels (defaults to `min(w, h) / 2`; `0` is sharp square).
+    pub thumb_radius: Option<u8>,
+    /// Solid thumb interior fill color (defaults to adaptive `surface`/`foreground`).
+    pub thumb_fill: Option<Color>,
+    /// Thumb border/ring color (defaults to active accent on solid thumbs).
+    pub thumb_border: Option<Color>,
+    /// Thumb border thickness in logical pixels (`0..=6`; `0` disables the border).
+    pub thumb_border_width: Option<u8>,
+    /// Thumb drop-shadow blur softness (`0` disables, `1..=32` logical pixels).
+    pub thumb_shadow: Option<u8>,
+    /// Optional custom thumb shadow RGBA tint.
+    pub thumb_shadow_color: Option<Color>,
+    /// Optional custom thumb shadow `(dx, dy)` offset in logical pixels (`-32..=32`).
+    pub thumb_shadow_offset: Option<(i8, i8)>,
+    /// Optional `(width_pct, height_pct)` swell while dragging or pressed (`0..=60`).
+    /// Defaults to `(0, 0)` on solid thumbs and `(16, 28)` on `LiquidGlass` thumbs.
+    pub press_swell: Option<(u8, u8)>,
+}
+
+impl SliderStyle {
+    pub const fn new() -> Self {
+        Self {
+            track_height: None,
+            track_radius: None,
+            track_color: None,
+            fill_color: None,
+            track_border: None,
+            track_border_width: None,
+            thumb_size: None,
+            thumb_radius: None,
+            thumb_fill: None,
+            thumb_border: None,
+            thumb_border_width: None,
+            thumb_shadow: None,
+            thumb_shadow_color: None,
+            thumb_shadow_offset: None,
+            press_swell: None,
+        }
+    }
+
+    /// Track thickness in logical pixels (`2..=24`, default `4`).
+    pub const fn track_height(mut self, pixels: u8) -> Self {
+        self.track_height = Some(if pixels < 2 {
+            2
+        } else if pixels > 24 {
+            24
+        } else {
+            pixels
+        });
+        self
+    }
+
+    /// Track corner radius in logical pixels (`0` for crisp square ends).
+    pub const fn track_radius(mut self, pixels: u8) -> Self {
+        self.track_radius = Some(pixels);
+        self
+    }
+
+    /// Inactive track background color.
+    pub const fn track_color(mut self, color: Color) -> Self {
+        self.track_color = Some(color);
+        self
+    }
+
+    /// Active filled track color.
+    pub const fn fill_color(mut self, color: Color) -> Self {
+        self.fill_color = Some(color);
+        self
+    }
+
+    /// Optional border color drawn around the track.
+    pub const fn track_border(mut self, color: Color) -> Self {
+        self.track_border = Some(color);
+        self
+    }
+
+    /// Track border thickness in logical pixels (`1..=6`).
+    pub const fn track_border_width(mut self, pixels: u8) -> Self {
+        self.track_border_width = Some(if pixels < 1 {
+            1
+        } else if pixels > 6 {
+            6
+        } else {
+            pixels
+        });
+        self
+    }
+
+    /// Thumb `(width, height)` in logical pixels (`8..=48`).
+    pub const fn thumb_size(mut self, width: u8, height: u8) -> Self {
+        const fn clamp_dim(v: u8) -> u8 {
+            if v < 8 {
+                8
+            } else if v > 48 {
+                48
+            } else {
+                v
+            }
+        }
+        self.thumb_size = Some((clamp_dim(width), clamp_dim(height)));
+        self
+    }
+
+    /// Thumb corner radius in logical pixels (`0` = square, `4..=8` = rounded, `24` = full pill/circle).
+    pub const fn thumb_radius(mut self, pixels: u8) -> Self {
+        self.thumb_radius = Some(pixels);
+        self
+    }
+
+    /// Solid thumb interior fill color.
+    pub const fn thumb_fill(mut self, color: Color) -> Self {
+        self.thumb_fill = Some(color);
+        self
+    }
+
+    /// Thumb border/ring color (works over solid, `BackdropBlur`, and `LiquidGlass` thumbs).
+    pub const fn thumb_border(mut self, color: Color) -> Self {
+        self.thumb_border = Some(color);
+        self
+    }
+
+    /// Thumb border thickness (`0..=6`; `0` renders a borderless thumb).
+    pub const fn thumb_border_width(mut self, pixels: u8) -> Self {
+        self.thumb_border_width = Some(if pixels > 6 { 6 } else { pixels });
+        self
+    }
+
+    /// Thumb drop-shadow softness (`0` disables shadow, `1..=32` logical pixels).
+    pub const fn thumb_shadow(mut self, pixels: u8) -> Self {
+        self.thumb_shadow = Some(if pixels > 32 { 32 } else { pixels });
+        self
+    }
+
+    /// Custom thumb drop-shadow RGBA tint.
+    pub const fn thumb_shadow_color(mut self, color: Color) -> Self {
+        self.thumb_shadow_color = Some(color);
+        self
+    }
+
+    /// Custom thumb drop-shadow `(dx, dy)` offset (`-32..=32`).
+    pub const fn thumb_shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        const fn clamp_off(v: i8) -> i8 {
+            if v < -32 {
+                -32
+            } else if v > 32 {
+                32
+            } else {
+                v
+            }
+        }
+        self.thumb_shadow_offset = Some((clamp_off(dx), clamp_off(dy)));
+        self
+    }
+
+    /// Configure thumb `(width_pct, height_pct)` swell while pressed or dragging (`0..=60`).
+    /// Pass `(0, 0)` to keep the thumb size completely fixed while dragging.
+    pub const fn press_swell(mut self, width_pct: u8, height_pct: u8) -> Self {
+        self.press_swell = Some((
+            if width_pct > 60 { 60 } else { width_pct },
+            if height_pct > 60 { 60 } else { height_pct },
+        ));
+        self
+    }
+}
+
+/// Complete visual customization for `CircularSlider` (rotary dial or 360-degree ring slider).
+/// Every part (diameter, arc thickness, start/sweep angles, colors, center dial cap, radial ticks,
+/// thumb diameter/border/shadow, and press swell) is independently editable with `0 B` overhead
+/// when omitted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CircularSliderStyle {
+    /// Outer arc diameter in logical pixels (`48..=240`, default `104`).
+    pub diameter: Option<u16>,
+    /// Arc stroke thickness in logical pixels (`2..=24`, default `10`).
+    pub track_thickness: Option<u8>,
+    /// Start angle in screen degrees (`0` = 3 o'clock, `90` = 6 o'clock, `135` = bottom-left,
+    /// `270` = 12 o'clock; default `135`).
+    pub start_angle: Option<i16>,
+    /// Clockwise sweep angle in degrees (`30..=360`; default `270` for rotary dial, `360` for ring).
+    pub sweep_angle: Option<u16>,
+    /// Inactive background arc color.
+    pub track_color: Option<Color>,
+    /// Active filled arc color.
+    pub fill_color: Option<Color>,
+    /// Inner circular dial cap fill (`Color::TRANSPARENT` for an open hollow ring).
+    pub center_fill: Option<Color>,
+    /// Optional border color around the inner circular dial cap.
+    pub center_border: Option<Color>,
+    /// Inner dial cap border thickness (`0..=6`, default `1` when `center_border` is set).
+    pub center_border_width: Option<u8>,
+    /// Inner dial cap drop-shadow blur softness (`0..=32`).
+    pub center_shadow: Option<u8>,
+    /// Number of subtle radial tick marks around the perimeter (`0` disables, `2..=36`).
+    pub ticks: Option<u8>,
+    /// Color of the radial tick marks.
+    pub tick_color: Option<Color>,
+    /// Whether to draw the movable circular thumb along the arc (default `true`).
+    pub show_thumb: Option<bool>,
+    /// Movable circular thumb diameter in logical pixels (`8..=40`, default `18`).
+    pub thumb_size: Option<u8>,
+    /// Solid thumb interior fill color.
+    pub thumb_fill: Option<Color>,
+    /// Thumb border/ring color.
+    pub thumb_border: Option<Color>,
+    /// Thumb border thickness (`0..=6`; `0` renders a borderless thumb).
+    pub thumb_border_width: Option<u8>,
+    /// Thumb drop-shadow blur softness (`0` disables, `1..=32`).
+    pub thumb_shadow: Option<u8>,
+    /// Custom thumb drop-shadow RGBA tint.
+    pub thumb_shadow_color: Option<Color>,
+    /// Custom thumb drop-shadow `(dx, dy)` offset (`-32..=32`).
+    pub thumb_shadow_offset: Option<(i8, i8)>,
+    /// Thumb swell percentage while pressed/dragging (`0..=60`; default `0` solid, `24` LiquidGlass).
+    pub press_swell: Option<u8>,
+    /// Whether to render the centered numeric value readout inside the dial (default `true`).
+    pub show_value: Option<bool>,
+    /// Whether to render the centered caption label below the dial (default `true`).
+    pub show_label: Option<bool>,
+}
+
+impl CircularSliderStyle {
+    pub const fn new() -> Self {
+        Self {
+            diameter: None,
+            track_thickness: None,
+            start_angle: None,
+            sweep_angle: None,
+            track_color: None,
+            fill_color: None,
+            center_fill: None,
+            center_border: None,
+            center_border_width: None,
+            center_shadow: None,
+            ticks: None,
+            tick_color: None,
+            show_thumb: None,
+            thumb_size: None,
+            thumb_fill: None,
+            thumb_border: None,
+            thumb_border_width: None,
+            thumb_shadow: None,
+            thumb_shadow_color: None,
+            thumb_shadow_offset: None,
+            press_swell: None,
+            show_value: None,
+            show_label: None,
+        }
+    }
+
+    pub const fn diameter(mut self, pixels: u16) -> Self {
+        self.diameter = Some(if pixels < 48 {
+            48
+        } else if pixels > 240 {
+            240
+        } else {
+            pixels
+        });
+        self
+    }
+
+    pub const fn track_thickness(mut self, pixels: u8) -> Self {
+        self.track_thickness = Some(if pixels < 2 {
+            2
+        } else if pixels > 24 {
+            24
+        } else {
+            pixels
+        });
+        self
+    }
+
+    pub const fn arc_angles(mut self, start_deg: i16, sweep_deg: u16) -> Self {
+        self.start_angle = Some(start_deg.rem_euclid(360));
+        self.sweep_angle = Some(if sweep_deg < 30 {
+            30
+        } else if sweep_deg > 360 {
+            360
+        } else {
+            sweep_deg
+        });
+        self
+    }
+
+    pub const fn track_color(mut self, color: Color) -> Self {
+        self.track_color = Some(color);
+        self
+    }
+
+    pub const fn fill_color(mut self, color: Color) -> Self {
+        self.fill_color = Some(color);
+        self
+    }
+
+    pub const fn center_fill(mut self, color: Color) -> Self {
+        self.center_fill = Some(color);
+        self
+    }
+
+    pub const fn center_border(mut self, color: Color) -> Self {
+        self.center_border = Some(color);
+        self
+    }
+
+    pub const fn center_border_width(mut self, pixels: u8) -> Self {
+        self.center_border_width = Some(if pixels > 6 { 6 } else { pixels });
+        self
+    }
+
+    pub const fn center_shadow(mut self, pixels: u8) -> Self {
+        self.center_shadow = Some(if pixels > 32 { 32 } else { pixels });
+        self
+    }
+
+    pub const fn ticks(mut self, count: u8) -> Self {
+        self.ticks = Some(if count > 36 { 36 } else { count });
+        self
+    }
+
+    pub const fn tick_color(mut self, color: Color) -> Self {
+        self.tick_color = Some(color);
+        self
+    }
+
+    pub const fn show_thumb(mut self, show: bool) -> Self {
+        self.show_thumb = Some(show);
+        self
+    }
+
+    pub const fn thumb_size(mut self, pixels: u8) -> Self {
+        self.thumb_size = Some(if pixels < 8 {
+            8
+        } else if pixels > 40 {
+            40
+        } else {
+            pixels
+        });
+        self
+    }
+
+    pub const fn thumb_fill(mut self, color: Color) -> Self {
+        self.thumb_fill = Some(color);
+        self
+    }
+
+    pub const fn thumb_border(mut self, color: Color) -> Self {
+        self.thumb_border = Some(color);
+        self
+    }
+
+    pub const fn thumb_border_width(mut self, pixels: u8) -> Self {
+        self.thumb_border_width = Some(if pixels > 6 { 6 } else { pixels });
+        self
+    }
+
+    pub const fn thumb_shadow(mut self, pixels: u8) -> Self {
+        self.thumb_shadow = Some(if pixels > 32 { 32 } else { pixels });
+        self
+    }
+
+    pub const fn thumb_shadow_color(mut self, color: Color) -> Self {
+        self.thumb_shadow_color = Some(color);
+        self
+    }
+
+    pub const fn thumb_shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        const fn clamp_off(v: i8) -> i8 {
+            if v < -32 {
+                -32
+            } else if v > 32 {
+                32
+            } else {
+                v
+            }
+        }
+        self.thumb_shadow_offset = Some((clamp_off(dx), clamp_off(dy)));
+        self
+    }
+
+    pub const fn press_swell(mut self, pct: u8) -> Self {
+        self.press_swell = Some(if pct > 60 { 60 } else { pct });
+        self
+    }
+
+    pub const fn show_value(mut self, show: bool) -> Self {
+        self.show_value = Some(show);
+        self
+    }
+
+    pub const fn show_label(mut self, show: bool) -> Self {
+        self.show_label = Some(show);
+        self
+    }
+}
+
 /// Local surface overrides for a `Card`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CardStyle {
     pub fill: Option<Color>,
     pub border: Option<Color>,
+    pub border_width: Option<u8>,
     pub radius: Option<u8>,
     pub padding: Option<u8>,
     pub elevation: Option<u8>,
+    pub shadow_color: Option<Color>,
+    pub shadow_offset: Option<(i8, i8)>,
 }
 
 impl CardStyle {
@@ -782,9 +1292,12 @@ impl CardStyle {
         Self {
             fill: None,
             border: None,
+            border_width: None,
             radius: None,
             padding: None,
             elevation: None,
+            shadow_color: None,
+            shadow_offset: None,
         }
     }
 
@@ -795,6 +1308,18 @@ impl CardStyle {
 
     pub const fn border(mut self, color: Color) -> Self {
         self.border = Some(color);
+        self
+    }
+
+    /// Explicit border stroke thickness in logical pixels (`1..=6`).
+    pub const fn border_width(mut self, pixels: u8) -> Self {
+        self.border_width = Some(if pixels < 1 {
+            1
+        } else if pixels > 6 {
+            6
+        } else {
+            pixels
+        });
         self
     }
 
@@ -810,6 +1335,27 @@ impl CardStyle {
 
     pub const fn elevation(mut self, pixels: u8) -> Self {
         self.elevation = Some(pixels);
+        self
+    }
+
+    /// Override the drop-shadow RGBA tint color (defaults to adaptive translucent black).
+    pub const fn shadow_color(mut self, color: Color) -> Self {
+        self.shadow_color = Some(color);
+        self
+    }
+
+    /// Override the drop-shadow `(dx, dy)` offset in logical pixels (`-32..=32`).
+    pub const fn shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        const fn clamp_offset(v: i8) -> i8 {
+            if v < -32 {
+                -32
+            } else if v > 32 {
+                32
+            } else {
+                v
+            }
+        }
+        self.shadow_offset = Some((clamp_offset(dx), clamp_offset(dy)));
         self
     }
 }
@@ -887,11 +1433,14 @@ impl BadgeVariant {
 pub struct SurfaceStyle {
     pub fill: Option<Color>,
     pub border: Option<Color>,
+    pub border_width: Option<u8>,
     pub focus: Option<Color>,
     pub hover_fill: Option<Color>,
     pub pressed_fill: Option<Color>,
     pub radius: Option<u8>,
     pub elevation: Option<u8>,
+    pub shadow_color: Option<Color>,
+    pub shadow_offset: Option<(i8, i8)>,
 }
 
 impl SurfaceStyle {
@@ -899,11 +1448,14 @@ impl SurfaceStyle {
         Self {
             fill: None,
             border: None,
+            border_width: None,
             focus: None,
             hover_fill: None,
             pressed_fill: None,
             radius: None,
             elevation: None,
+            shadow_color: None,
+            shadow_offset: None,
         }
     }
 
@@ -914,6 +1466,18 @@ impl SurfaceStyle {
 
     pub const fn border(mut self, color: Color) -> Self {
         self.border = Some(color);
+        self
+    }
+
+    /// Explicit border stroke thickness in logical pixels (`1..=6`).
+    pub const fn border_width(mut self, pixels: u8) -> Self {
+        self.border_width = Some(if pixels < 1 {
+            1
+        } else if pixels > 6 {
+            6
+        } else {
+            pixels
+        });
         self
     }
 
@@ -935,6 +1499,25 @@ impl SurfaceStyle {
 
     pub const fn elevation(mut self, pixels: u8) -> Self {
         self.elevation = Some(if pixels > 32 { 32 } else { pixels });
+        self
+    }
+
+    pub const fn shadow_color(mut self, color: Color) -> Self {
+        self.shadow_color = Some(color);
+        self
+    }
+
+    pub const fn shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        const fn clamp_offset(v: i8) -> i8 {
+            if v < -32 {
+                -32
+            } else if v > 32 {
+                32
+            } else {
+                v
+            }
+        }
+        self.shadow_offset = Some((clamp_offset(dx), clamp_offset(dy)));
         self
     }
 }
@@ -973,6 +1556,8 @@ pub struct ButtonPaint {
     pub focus: Color,
     pub radius: u8,
     pub shadow: Option<u8>,
+    pub shadow_color: Option<Color>,
+    pub shadow_offset: Option<(i8, i8)>,
 }
 
 impl ButtonStyle {
@@ -1075,8 +1660,108 @@ impl ButtonStyle {
             focus: self.focus.unwrap_or(colors.focus),
             radius: self.radius.unwrap_or(theme.button_radius),
             shadow: self.shadow,
+            shadow_color: self.shadow_color,
+            shadow_offset: self.shadow_offset,
         }
     }
+}
+
+/// Zero-overhead curated neutral and semantic color scales (`const Color`, `0 B` runtime RAM)
+/// for rapid theme customization and consistent surface/ink contrast hierarchies.
+pub mod palette {
+    use crate::Color;
+
+    pub const ZINC_50: Color = Color::rgb(250, 250, 250);
+    pub const ZINC_100: Color = Color::rgb(244, 244, 245);
+    pub const ZINC_200: Color = Color::rgb(228, 228, 231);
+    pub const ZINC_300: Color = Color::rgb(212, 212, 216);
+    pub const ZINC_400: Color = Color::rgb(161, 161, 170);
+    pub const ZINC_500: Color = Color::rgb(113, 113, 122);
+    pub const ZINC_600: Color = Color::rgb(82, 82, 91);
+    pub const ZINC_700: Color = Color::rgb(63, 63, 70);
+    pub const ZINC_800: Color = Color::rgb(39, 39, 42);
+    pub const ZINC_900: Color = Color::rgb(24, 24, 27);
+    pub const ZINC_950: Color = Color::rgb(9, 9, 11);
+
+    pub const SLATE_50: Color = Color::rgb(248, 250, 252);
+    pub const SLATE_100: Color = Color::rgb(241, 245, 249);
+    pub const SLATE_200: Color = Color::rgb(226, 232, 240);
+    pub const SLATE_300: Color = Color::rgb(203, 213, 225);
+    pub const SLATE_400: Color = Color::rgb(148, 163, 184);
+    pub const SLATE_500: Color = Color::rgb(100, 116, 139);
+    pub const SLATE_600: Color = Color::rgb(71, 85, 105);
+    pub const SLATE_700: Color = Color::rgb(51, 65, 85);
+    pub const SLATE_800: Color = Color::rgb(30, 41, 59);
+    pub const SLATE_900: Color = Color::rgb(15, 23, 42);
+    pub const SLATE_950: Color = Color::rgb(2, 6, 23);
+
+    pub const BLUE_50: Color = Color::rgb(239, 246, 255);
+    pub const BLUE_100: Color = Color::rgb(219, 234, 254);
+    pub const BLUE_200: Color = Color::rgb(191, 219, 254);
+    pub const BLUE_300: Color = Color::rgb(147, 197, 253);
+    pub const BLUE_400: Color = Color::rgb(96, 165, 250);
+    pub const BLUE_500: Color = Color::rgb(59, 130, 246);
+    pub const BLUE_600: Color = Color::rgb(37, 99, 235);
+    pub const BLUE_700: Color = Color::rgb(29, 78, 216);
+    pub const BLUE_800: Color = Color::rgb(30, 64, 175);
+    pub const BLUE_900: Color = Color::rgb(30, 58, 138);
+    pub const BLUE_950: Color = Color::rgb(23, 37, 84);
+
+    pub const INDIGO_50: Color = Color::rgb(238, 242, 255);
+    pub const INDIGO_100: Color = Color::rgb(224, 231, 255);
+    pub const INDIGO_400: Color = Color::rgb(129, 140, 248);
+    pub const INDIGO_500: Color = Color::rgb(99, 102, 241);
+    pub const INDIGO_600: Color = Color::rgb(79, 70, 229);
+    pub const INDIGO_700: Color = Color::rgb(67, 56, 202);
+    pub const INDIGO_900: Color = Color::rgb(49, 46, 129);
+
+    pub const EMERALD_50: Color = Color::rgb(236, 253, 245);
+    pub const EMERALD_100: Color = Color::rgb(209, 250, 229);
+    pub const EMERALD_400: Color = Color::rgb(52, 211, 153);
+    pub const EMERALD_500: Color = Color::rgb(16, 185, 129);
+    pub const EMERALD_600: Color = Color::rgb(5, 150, 105);
+    pub const EMERALD_700: Color = Color::rgb(4, 120, 87);
+    pub const EMERALD_900: Color = Color::rgb(6, 78, 59);
+
+    pub const AMBER_50: Color = Color::rgb(255, 251, 235);
+    pub const AMBER_100: Color = Color::rgb(254, 243, 199);
+    pub const AMBER_400: Color = Color::rgb(251, 191, 36);
+    pub const AMBER_500: Color = Color::rgb(245, 158, 11);
+    pub const AMBER_600: Color = Color::rgb(217, 119, 6);
+    pub const AMBER_700: Color = Color::rgb(180, 83, 9);
+    pub const AMBER_900: Color = Color::rgb(120, 53, 15);
+
+    pub const ROSE_50: Color = Color::rgb(255, 241, 242);
+    pub const ROSE_100: Color = Color::rgb(255, 228, 230);
+    pub const ROSE_400: Color = Color::rgb(251, 113, 133);
+    pub const ROSE_500: Color = Color::rgb(244, 63, 94);
+    pub const ROSE_600: Color = Color::rgb(225, 29, 72);
+    pub const ROSE_700: Color = Color::rgb(190, 18, 60);
+    pub const ROSE_900: Color = Color::rgb(136, 19, 55);
+
+    pub const RED_50: Color = Color::rgb(254, 242, 242);
+    pub const RED_100: Color = Color::rgb(254, 226, 226);
+    pub const RED_400: Color = Color::rgb(248, 113, 113);
+    pub const RED_500: Color = Color::rgb(239, 68, 68);
+    pub const RED_600: Color = Color::rgb(220, 38, 38);
+    pub const RED_700: Color = Color::rgb(185, 28, 28);
+    pub const RED_900: Color = Color::rgb(127, 29, 29);
+
+    pub const CYAN_50: Color = Color::rgb(236, 254, 255);
+    pub const CYAN_100: Color = Color::rgb(207, 250, 254);
+    pub const CYAN_400: Color = Color::rgb(34, 211, 238);
+    pub const CYAN_500: Color = Color::rgb(6, 182, 212);
+    pub const CYAN_600: Color = Color::rgb(8, 145, 178);
+    pub const CYAN_700: Color = Color::rgb(14, 116, 144);
+    pub const CYAN_900: Color = Color::rgb(22, 78, 99);
+
+    pub const VIOLET_50: Color = Color::rgb(245, 243, 255);
+    pub const VIOLET_100: Color = Color::rgb(237, 233, 254);
+    pub const VIOLET_400: Color = Color::rgb(167, 139, 250);
+    pub const VIOLET_500: Color = Color::rgb(139, 92, 246);
+    pub const VIOLET_600: Color = Color::rgb(124, 58, 237);
+    pub const VIOLET_700: Color = Color::rgb(109, 40, 217);
+    pub const VIOLET_900: Color = Color::rgb(76, 29, 149);
 }
 
 #[cfg(test)]
@@ -1171,6 +1856,8 @@ mod tests {
             ("studio_light", Theme::studio_light()),
             ("obsidian", Theme::obsidian()),
             ("slate", Theme::slate()),
+            ("zinc", Theme::zinc()),
+            ("zinc_dark", Theme::zinc_dark()),
         ] {
             let c = theme.colors;
             for (pair, a, b, min) in [

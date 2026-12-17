@@ -32,3 +32,4 @@ jobs:
         run: |
           mkdir -p "$LUTARA_CAPTURE_DIR"
           cargo test --locked -p lutara --no-default-features --features desktop-gpu,viewport-3d --lib -- --ignored --test-threads=1
+          LUTARA_CAPTURE_DIR="$LUTARA_CAPTURE_DIR/compositions" cargo test --locked -p lutara --no-default-features --features cpu-headless,desktop-gpu --test component_pixels -- --ignored --test-threads=1

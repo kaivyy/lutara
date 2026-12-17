@@ -15,6 +15,7 @@ pub struct Label {
     style: Option<TextStyle>,
     tone: LabelTone,
     wrap: bool,
+    align: crate::TextAlign,
 }
 
 impl Label {
@@ -25,6 +26,7 @@ impl Label {
             style: Some(style),
             tone: LabelTone::Body,
             wrap: false,
+            align: crate::TextAlign::Start,
         }
     }
     pub fn themed(key: &'static str, text: impl Into<String>) -> Self {
@@ -34,6 +36,7 @@ impl Label {
             style: None,
             tone: LabelTone::Body,
             wrap: false,
+            align: crate::TextAlign::Start,
         }
     }
 
@@ -43,8 +46,35 @@ impl Label {
         self
     }
 
+    /// Align single-line text horizontally within the resolved label bounds (`Start`, `Center`, `End`).
+    pub fn align(mut self, align: crate::TextAlign) -> Self {
+        self.align = align;
+        self
+    }
+
     pub fn tone(mut self, tone: LabelTone) -> Self {
         self.tone = tone;
+        self
+    }
+
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        let mut s = self.style.unwrap_or_else(|| TextStyle::new(14, color));
+        s.color = color;
+        self.style = Some(s);
+        self
+    }
+
+    pub fn font_size(mut self, size: u8) -> Self {
+        let mut s = self
+            .style
+            .unwrap_or_else(|| TextStyle::new(size, Color::rgb(24, 24, 27)));
+        s.size = size;
+        self.style = Some(s);
         self
     }
 
@@ -59,14 +89,16 @@ impl Label {
 
     fn resolve(&self, theme: Theme) -> TextStyle {
         self.style.unwrap_or_else(|| {
-            let (size, color) = match self.tone {
-                LabelTone::Heading => (theme.typography.heading, theme.colors.foreground),
-                LabelTone::Subheading => (theme.typography.subheading, theme.colors.foreground),
-                LabelTone::Body => (theme.typography.body, theme.colors.foreground),
-                LabelTone::Muted => (theme.typography.body, theme.colors.muted),
-                LabelTone::Caption => (theme.typography.small, theme.colors.muted),
+            let (size, color, weight) = match self.tone {
+                LabelTone::Heading => (theme.typography.heading, theme.colors.foreground, 700),
+                LabelTone::Subheading => {
+                    (theme.typography.subheading, theme.colors.foreground, 600)
+                }
+                LabelTone::Body => (theme.typography.body, theme.colors.foreground, 400),
+                LabelTone::Muted => (theme.typography.body, theme.colors.muted, 400),
+                LabelTone::Caption => (theme.typography.small, theme.colors.muted, 400),
             };
-            TextStyle::new(size, color)
+            TextStyle::new(size, color).weight(weight)
         })
     }
 }
@@ -239,11 +271,23 @@ impl Button {
             if let Some(border) = surface.border {
                 style.border = Some(border);
             }
+            if let Some(bw) = surface.border_width {
+                style.border_width = Some(bw);
+            }
             if let Some(focus) = surface.focus {
                 style.focus = Some(focus);
             }
             if let Some(radius) = surface.radius {
                 style.radius = Some(radius);
+            }
+            if let Some(elev) = surface.elevation {
+                style.shadow = Some(elev);
+            }
+            if let Some(sc) = surface.shadow_color {
+                style.shadow_color = Some(sc);
+            }
+            if let Some(so) = surface.shadow_offset {
+                style.shadow_offset = Some(so);
             }
             if let (Some(h), Some(p)) = (surface.hover_fill, surface.pressed_fill) {
                 *states = Some([h, p]);
@@ -307,6 +351,40 @@ impl Button {
         {
             let prev = std::mem::replace(slot, IconSource::Builtin(super::IconKind::Spark));
             *slot = prev.with_style(style);
+        }
+        self
+    }
+
+    /// Replace the visible text label on this button at any time.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        self.label = self.label.text(text);
+        self
+    }
+
+    /// Render this button (or active tab capsule) as a real optical [`crate::LiquidGlass`] lens
+    /// refracting and magnifying whatever sits behind it. Zero overhead on ordinary buttons.
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Ghost).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { accents, .. } = &mut self.appearance {
+            accents
+                .get_or_insert_with(Default::default)
+                .set_glass(glass);
+        }
+        self
+    }
+
+    /// Render this button (or active tab capsule) with a plain frosted [`crate::BackdropBlur`]
+    /// (without optical glass refraction). Zero overhead on ordinary buttons.
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Ghost).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { accents, .. } = &mut self.appearance {
+            accents
+                .get_or_insert_with(Default::default)
+                .set_backdrop(blur);
         }
         self
     }
@@ -399,8 +477,10 @@ pub(super) enum Appearance {
     Visual(Visual),
     Slider {
         state: SliderState,
+        range: Option<super::slider::RangeTrack>,
         #[cfg_attr(not(feature = "text"), allow(dead_code))]
         accent: Option<Color>,
+        visual: Option<Box<super::slider::SliderVisual>>,
     },
     Button(ButtonAppearance, bool),
     Checkbox {
@@ -413,6 +493,8 @@ pub(super) enum Appearance {
     },
     Label {
         wrap: bool,
+        #[cfg_attr(not(feature = "text"), allow(dead_code))]
+        align: crate::TextAlign,
     },
     TextInput(Field),
     Switch {
@@ -524,13 +606,16 @@ impl Leaf {
                 slider.label,
                 Appearance::Slider {
                     state: slider.state,
+                    range: slider.range,
                     accent: slider.accent,
+                    visual: slider.visual,
                 },
                 slider.disabled,
             ),
             Self::Label(label) => {
                 let wrap = label.wrap;
-                (Role::Label, label, Appearance::Label { wrap }, false)
+                let align = label.align;
+                (Role::Label, label, Appearance::Label { wrap, align }, false)
             }
             Self::Switch(switch) => (
                 Role::Switch,
@@ -640,7 +725,13 @@ impl LeafNode {
     pub(super) fn intrinsic(&self, measure: &mut dyn FnMut(&str, TextStyle) -> i32) -> i32 {
         let extra = match &self.appearance {
             Appearance::Visual(Visual::Image(image)) => return image.dimensions().0 as i32,
-            Appearance::Visual(Visual::Badge { width, .. }) => return i32::from(*width),
+            Appearance::Visual(Visual::RingProgress { size, .. }) => return i32::from(*size),
+            Appearance::Visual(Visual::Badge { width: Some(w), .. }) => return i32::from(*w),
+            Appearance::Visual(Visual::Badge { width: None, .. }) => {
+                return measure(&self.text, self.text_style)
+                    .saturating_add(20)
+                    .clamp(28, 360);
+            }
             Appearance::Button(
                 ButtonAppearance::Themed {
                     size, style, icon, ..
@@ -659,6 +750,19 @@ impl LeafNode {
             }
             Appearance::Button(..) => 20,
             Appearance::Label { .. } => 0,
+            Appearance::Slider {
+                visual: Some(v), ..
+            } if v.circular.is_some() => {
+                let circ = v.circular.as_ref().unwrap();
+                let dial_box = super::slider::CircularGeom::dial_box_for(circ, v.thumb_fx);
+                let show_lbl = circ.style.show_label.unwrap_or(true) && !self.text.is_empty();
+                let lbl_w = if show_lbl {
+                    measure(&self.text, self.text_style).saturating_add(8)
+                } else {
+                    0
+                };
+                return dial_box.max(lbl_w);
+            }
             Appearance::DataGrid(_) | Appearance::HexView(_) => return 320,
             Appearance::Custom(custom) => return i32::from(custom.width),
             _ => 48,
@@ -684,10 +788,27 @@ impl LeafNode {
             Appearance::Checkbox { .. } => line_height.max(CHECKBOX_SIZE) + 8,
             Appearance::Label { .. } | Appearance::RadioCaption { .. } => line_height,
             Appearance::Switch { .. } | Appearance::RadioOption { .. } => line_height.max(20) + 4,
-            Appearance::TextInput(ref field) => {
-                Field::height(self.text_style) + field.kind.extra_lines() * line_height
+            Appearance::TextInput(ref field) => field.height_for(self.text_style),
+            Appearance::Slider {
+                range: Some(_),
+                ref visual,
+                ..
+            } => super::slider::SliderVisual::row_height(visual.as_deref()),
+            Appearance::Slider {
+                range: None,
+                ref visual,
+                ..
+            } => {
+                if let Some(v) = visual.as_deref()
+                    && let Some(circ) = &v.circular
+                {
+                    let dial_box = super::slider::CircularGeom::dial_box_for(circ, v.thumb_fx);
+                    let show_lbl = circ.style.show_label.unwrap_or(true) && !self.text.is_empty();
+                    dial_box + if show_lbl { 4 + line_height } else { 0 }
+                } else {
+                    line_height + super::slider::SliderVisual::row_height(visual.as_deref())
+                }
             }
-            Appearance::Slider { .. } => line_height + Slider::TRACK_HEIGHT,
             Appearance::DataGrid(ref grid) => i32::from(grid.height),
             Appearance::HexView(ref hex) => i32::from(hex.height),
             Appearance::Custom(ref custom) => i32::from(custom.height),
@@ -737,6 +858,20 @@ impl LeafNode {
     pub(super) fn slider(&self) -> Option<SliderState> {
         match self.appearance {
             Appearance::Slider { state, .. } => Some(state),
+            _ => None,
+        }
+    }
+
+    pub(super) fn slider_range(&self) -> Option<super::slider::RangeTrack> {
+        match self.appearance {
+            Appearance::Slider { range, .. } => range,
+            _ => None,
+        }
+    }
+
+    pub(super) fn slider_visual(&self) -> Option<&super::slider::SliderVisual> {
+        match &self.appearance {
+            Appearance::Slider { visual, .. } => visual.as_deref(),
             _ => None,
         }
     }

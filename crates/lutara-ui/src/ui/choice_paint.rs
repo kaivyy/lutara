@@ -53,26 +53,27 @@ impl ChoicePaint {
         self,
         scene: &mut Scene,
         height: i32,
-        selected: bool,
+        progress: f32,
         accent: Option<Color>,
     ) -> Rect {
         let mark = self.mark(18, 18);
         let colors = self.theme.colors;
+        let t = progress.clamp(0.0, 1.0);
+        let selected = t > 0.02;
         self.focus(scene, mark, 9);
         let ink = if self.disabled {
             colors.muted
         } else {
             accent.unwrap_or(colors.accent)
         };
-        let border = if selected {
-            ink
-        } else if self.disabled {
+        let rest_border = if self.disabled {
             colors.border_subtle
         } else if self.state.hovered {
             colors.border.mix(colors.foreground, 72)
         } else {
             colors.border
         };
+        let border = rest_border.mix(ink, (t * 255.0).round() as u8);
         let fill = if self.disabled {
             colors.secondary
         } else {
@@ -81,7 +82,12 @@ impl ChoicePaint {
         scene.rounded_rect(mark, self.clip, 9, border);
         scene.rounded_rect(mark.inset(1), self.clip, 8, fill);
         if selected {
-            scene.rounded_rect(mark.inset(5), self.clip, 4, ink);
+            // Smooth spring scale-in for the centered inner dot (inset 8 -> 5 as t: 0 -> 1).
+            let inset = (8.0 - 3.0 * t).round().clamp(5.0, 8.0) as i32;
+            let dot = mark.inset(inset);
+            let r = ((18 - 2 * inset) / 2).max(1) as u8;
+            let alpha = (t * 255.0).round() as u8;
+            scene.rounded_rect(dot, self.clip, r, ink.opacity(alpha));
         }
         self.label(mark, height)
     }

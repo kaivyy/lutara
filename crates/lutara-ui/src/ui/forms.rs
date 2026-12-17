@@ -108,6 +108,18 @@ impl PasswordInput {
         self.0 = self.0.read_only(read_only);
         self
     }
+    pub fn hide_label(mut self, hide: bool) -> Self {
+        self.0 = self.0.hide_label(hide);
+        self
+    }
+    pub fn text_align(mut self, align: crate::TextAlign) -> Self {
+        self.0 = self.0.text_align(align);
+        self
+    }
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.0 = self.0.placeholder(text);
+        self
+    }
 }
 impl NumericInput {
     /// The application keeps a draft separately from the committed integer.
@@ -155,6 +167,14 @@ impl NumericInput {
     }
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.0 = self.0.read_only(read_only);
+        self
+    }
+    pub fn hide_label(mut self, hide: bool) -> Self {
+        self.0 = self.0.hide_label(hide);
+        self
+    }
+    pub fn text_align(mut self, align: crate::TextAlign) -> Self {
+        self.0 = self.0.text_align(align);
         self
     }
 }

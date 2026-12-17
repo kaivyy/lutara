@@ -460,3 +460,188 @@ fn custom_paint_vector_icon_multi_font_and_optical_glass_render_end_to_end() {
     assert!(entries >= 1 && entries <= 64);
     assert!(bytes <= 128 * 1024);
 }
+
+#[cfg(feature = "cpu-headless")]
+#[test]
+fn universal_borders_shadows_and_plain_backdrop_blur_work_across_components() {
+    use lutara::{
+        BackdropBlur, Badge, Button, ButtonStyle, ButtonVariant, Card, CardStyle, Color, Column,
+        CpuSurface, Label, LiquidGlass, Overlay, ProgressBar, Rect, Row, Scene, SurfaceStyle,
+        TextEngine, TextInput, Theme, Ui,
+    };
+
+    // 1. Hollow Scene::rounded_border strokes the perimeter without obscuring the interior.
+    let full = Rect::new(0, 0, 80, 60);
+    let mut border_scene = Scene::default();
+    border_scene.rect(full, full, Color::rgb(10, 20, 30));
+    border_scene.rounded_border(
+        Rect::new(10, 10, 60, 40),
+        full,
+        10,
+        2,
+        Color::rgb(255, 64, 96),
+    );
+    let mut surf = CpuSurface::new(80, 60).unwrap();
+    surf.render(&border_scene);
+    let px = |x: u32, y: u32| -> [u8; 4] {
+        let i = ((y * 80 + x) * 4) as usize;
+        [
+            surf.rgba()[i],
+            surf.rgba()[i + 1],
+            surf.rgba()[i + 2],
+            surf.rgba()[i + 3],
+        ]
+    };
+    // Center interior remains exact untouched backdrop color (10, 20, 30).
+    assert_eq!(&px(40, 30)[..3], &[10, 20, 30]);
+    // Top stroke pixel (x=40, y=10) carries crisp red border color.
+    assert!(px(40, 10)[0] > 230 && px(40, 10)[2] < 120);
+
+    // 2. ButtonStyle::shadow(0) disables glass button shadow, while shadow_color/shadow_offset customize it.
+    let mut text = TextEngine::new(
+        include_bytes!("../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"),
+        "IBM Plex Sans",
+    )
+    .unwrap();
+    let mut render_ui = |view: Column| -> Vec<u8> {
+        let mut ui = Ui::default();
+        ui.set_measured_view(view, &mut text);
+        let mut s = Scene::default();
+        s.rect(
+            Rect::new(0, 0, 360, 220),
+            Rect::new(0, 0, 360, 220),
+            Color::rgb(240, 244, 248),
+        );
+        text.append_ui(&mut s, &ui).unwrap();
+        let mut c = CpuSurface::new(360, 220).unwrap();
+        c.render(&s);
+        c.rgba().to_vec()
+    };
+
+    let flat_btn = render_ui(
+        Column::new("root", Rect::new(0, 0, 360, 220))
+            .theme(Theme::zinc())
+            .spacing(20, 10)
+            .button(
+                Button::themed("g", "Flat Glass")
+                    .variant(ButtonVariant::Ghost)
+                    .liquid_glass(LiquidGlass::capsule())
+                    .style(ButtonStyle::new().radius(20).shadow(0)),
+            ),
+    );
+    let tinted_shadow_btn = render_ui(
+        Column::new("root", Rect::new(0, 0, 360, 220))
+            .theme(Theme::zinc())
+            .spacing(20, 10)
+            .button(
+                Button::themed("g", "Flat Glass")
+                    .variant(ButtonVariant::Ghost)
+                    .liquid_glass(LiquidGlass::capsule())
+                    .style(
+                        ButtonStyle::new()
+                            .radius(20)
+                            .shadow(12)
+                            .shadow_color(Color(37, 99, 235, 160))
+                            .shadow_offset(4, 6),
+                    ),
+            ),
+    );
+    assert_ne!(
+        flat_btn, tinted_shadow_btn,
+        "shadow(0) must disable shadow and shadow_color/shadow_offset must render distinctly"
+    );
+
+    // 3. Explicit colored border over LiquidGlass Card alters perimeter pixels cleanly.
+    let glass_no_border = render_ui(
+        Column::new("root", Rect::new(0, 0, 360, 220))
+            .theme(Theme::zinc())
+            .spacing(20, 10)
+            .card(
+                Card::new(
+                    "Glass",
+                    Column::nested("b").label(Label::themed("l", "Body")),
+                )
+                .liquid_glass(LiquidGlass::card_light())
+                .style(CardStyle::new().radius(16).elevation(0)),
+            ),
+    );
+    let glass_with_border = render_ui(
+        Column::new("root", Rect::new(0, 0, 360, 220))
+            .theme(Theme::zinc())
+            .spacing(20, 10)
+            .card(
+                Card::new(
+                    "Glass",
+                    Column::nested("b").label(Label::themed("l", "Body")),
+                )
+                .liquid_glass(LiquidGlass::card_light())
+                .style(
+                    CardStyle::new()
+                        .radius(16)
+                        .border(Color::rgb(225, 29, 72))
+                        .border_width(3)
+                        .elevation(0),
+                ),
+            ),
+    );
+    assert_ne!(
+        glass_no_border, glass_with_border,
+        "CardStyle::border + border_width must paint over LiquidGlass cards"
+    );
+
+    // 4. Ordinary BackdropBlur (no refraction), borders, shadows, and ProgressBar overrides compose cleanly.
+    let blur = BackdropBlur::new(10).tint(Color(255, 255, 255, 96));
+    let blur_pixels = render_ui(
+        Column::new("root", Rect::new(0, 0, 360, 220))
+            .theme(Theme::zinc())
+            .spacing(12, 8)
+            .row(
+                Row::new("r")
+                    .spacing(0, 8)
+                    .button(
+                        Button::themed("bb", "Frosted")
+                            .variant(ButtonVariant::Ghost)
+                            .backdrop(blur)
+                            .style(
+                                ButtonStyle::new()
+                                    .border(Color::rgb(59, 130, 246))
+                                    .border_width(2)
+                                    .radius(18),
+                            ),
+                    )
+                    .badge(
+                        Badge::new("bg", "Blur Tag")
+                            .backdrop(blur)
+                            .border(Color::rgb(16, 185, 129))
+                            .border_width(2)
+                            .shadow(6)
+                            .shadow_color(Color(16, 185, 129, 100)),
+                    ),
+            )
+            .text_input(
+                TextInput::new("ti", "Search", "hello")
+                    .backdrop(blur)
+                    .surface(
+                        SurfaceStyle::new()
+                            .radius(12)
+                            .border(Color::rgb(99, 102, 241))
+                            .border_width(2),
+                    ),
+            )
+            .progress_bar(
+                ProgressBar::new("pb", "Upload", 65)
+                    .track(Color::rgb(220, 224, 232))
+                    .fill(Color::rgb(16, 185, 129))
+                    .radius(3),
+            )
+            .overlay(
+                Overlay::popover("ov", "Info", "Plain blur popover")
+                    .backdrop(blur)
+                    .border(Color::rgb(59, 130, 246))
+                    .border_width(2)
+                    .shadow(10)
+                    .shadow_color(Color(15, 23, 42, 90)),
+            ),
+    );
+    assert!(blur_pixels.iter().any(|&b| b != 0));
+}

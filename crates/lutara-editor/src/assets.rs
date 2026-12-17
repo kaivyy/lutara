@@ -162,14 +162,20 @@ pub struct AssetBrowserState {
 
 impl AssetBrowserState {
     pub fn visible<'a>(&self, assets: &'a [AssetMeta]) -> Vec<&'a AssetMeta> {
+        self.matches(assets).collect()
+    }
+
+    /// Stream matches without allocating an index of the whole collection.
+    /// Apply skip/take for a viewport. Searching still scans preceding records.
+    pub fn matches<'a>(
+        &self,
+        assets: &'a [AssetMeta],
+    ) -> impl Iterator<Item = &'a AssetMeta> + use<'a> {
+        let kind = self.filter_kind;
         let q = self.query.trim().to_lowercase();
-        assets
-            .iter()
-            .filter(|a| {
-                self.filter_kind.is_none_or(|k| a.kind == k)
-                    && (q.is_empty() || a.name.to_lowercase().contains(&q))
-            })
-            .collect()
+        assets.iter().filter(move |a| {
+            kind.is_none_or(|k| a.kind == k) && (q.is_empty() || a.name.to_lowercase().contains(&q))
+        })
     }
 }
 

@@ -356,7 +356,7 @@ impl Ui {
                     return self.resize_pointer(x, y, false);
                 }
                 if self.dragging_slider() {
-                    return self.slide(x, false);
+                    return self.slide(x, y, false);
                 }
             }
             Input::PointerLeave => {
@@ -380,7 +380,7 @@ impl Ui {
                     return self.resize_pointer(x, y, true);
                 }
                 if self.dragging_slider() {
-                    return self.slide(x, true);
+                    return self.slide(x, y, true);
                 }
                 if let Some(id) = self.pointer.filter(|id| id.editing()) {
                     self.point_caret(id, x, y, false);
@@ -400,7 +400,7 @@ impl Ui {
                     return change;
                 }
                 if self.dragging_slider() {
-                    let change = self.slide(x, false);
+                    let change = self.slide(x, y, false);
                     self.pointer = None;
                     return change;
                 }

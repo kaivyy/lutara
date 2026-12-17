@@ -40,6 +40,20 @@ impl Card {
             content,
         }
     }
+    /// Construct a card with a visible heading label above the caller's content column.
+    pub fn titled(scope: &'static str, title: impl Into<String>, content: Column) -> Self {
+        let heading = title.into();
+        let wrapper = Column::nested(scope)
+            .spacing(16, 10)
+            .label(Label::themed("card_title", heading.clone()).tone(LabelTone::Subheading))
+            .column(content);
+        Self::new(heading, wrapper)
+    }
+    /// Replace the card's accessible label at any time.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
     /// Filter this card and its mounted children as an isolated foreground blur layer,
     /// capped at 32 logical pixels. Zero disables foreground blur.
     pub fn foreground_blur(mut self, radius: u8) -> Self {
@@ -59,12 +73,21 @@ impl Card {
         if let Some(border) = surface.border {
             self.style.border = Some(border);
         }
+        if let Some(bw) = surface.border_width {
+            self.style.border_width = Some(bw);
+        }
         if let Some(radius) = surface.radius {
             self.style.radius = Some(radius);
         }
         if let Some(elev) = surface.elevation {
             self.style.elevation = Some(elev);
             self.elevation = elev;
+        }
+        if let Some(sc) = surface.shadow_color {
+            self.style.shadow_color = Some(sc);
+        }
+        if let Some(so) = surface.shadow_offset {
+            self.style.shadow_offset = Some(so);
         }
         self
     }
@@ -113,27 +136,66 @@ impl Card {
 /// A compact status label. Use variants for semantic status or accent emphasis.
 pub struct Badge {
     label: Label,
-    width: u16,
+    width: Option<u16>,
+    fallback_width: u16,
     variant: BadgeVariant,
+    fill: Option<crate::Color>,
+    foreground: Option<crate::Color>,
+    border: Option<crate::Color>,
+    border_width: Option<u8>,
+    radius: Option<u8>,
+    shadow: Option<u8>,
+    shadow_color: Option<crate::Color>,
+    shadow_offset: Option<(i8, i8)>,
+    blur: Option<crate::BackdropBlur>,
+    glass: Option<crate::LiquidGlass>,
 }
 
 impl Badge {
     pub fn new(key: &'static str, text: impl Into<String>) -> Self {
         let text: String = text.into();
-        let width = (text.chars().count() as u16)
+        let fallback_width = (text.chars().count() as u16)
             .saturating_mul(8)
-            .saturating_add(24)
-            .clamp(96, 360);
+            .saturating_add(20)
+            .clamp(38, 360);
         Self {
             label: Label::themed(key, text).tone(LabelTone::Caption),
-            width,
+            width: None,
+            fallback_width,
             variant: BadgeVariant::Neutral,
+            fill: None,
+            foreground: None,
+            border: None,
+            border_width: None,
+            radius: None,
+            shadow: None,
+            shadow_color: None,
+            shadow_offset: None,
+            blur: None,
+            glass: None,
         }
+    }
+
+    /// Replace the visible text on this badge and recompute its fallback width.
+    pub fn text(mut self, text: impl Into<String>) -> Self {
+        let text: String = text.into();
+        self.fallback_width = (text.chars().count() as u16)
+            .saturating_mul(8)
+            .saturating_add(20)
+            .clamp(38, 360);
+        self.label = self.label.text(text);
+        self
+    }
+
+    /// Override the text style (font, size, color, weight) on this badge.
+    pub fn text_style(mut self, style: crate::TextStyle) -> Self {
+        self.label = self.label.text_style(style);
+        self
     }
 
     /// Reserve a fixed width in logical pixels. Excess text clips.
     pub fn width(mut self, width: u16) -> Self {
-        self.width = width;
+        self.width = Some(width);
         self
     }
 
@@ -151,12 +213,85 @@ impl Badge {
         self
     }
 
+    /// Override the badge background fill color.
+    pub fn fill(mut self, color: crate::Color) -> Self {
+        self.fill = Some(color);
+        self
+    }
+
+    /// Override the badge text ink color.
+    pub fn foreground(mut self, color: crate::Color) -> Self {
+        self.foreground = Some(color);
+        self
+    }
+
+    /// Override the badge hairline border color (also applies over `backdrop` / `liquid_glass`).
+    pub fn border(mut self, color: crate::Color) -> Self {
+        self.border = Some(color);
+        self
+    }
+
+    /// Override the badge border stroke thickness in logical pixels (`1..=6`).
+    pub fn border_width(mut self, pixels: u8) -> Self {
+        self.border_width = Some(pixels.clamp(1, 6));
+        self
+    }
+
+    /// Override the badge corner radius in logical pixels (defaults to full pill).
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.radius = Some(pixels);
+        self
+    }
+
+    /// Add an optional drop-shadow softness (`0` disables, `1..=32` logical pixels).
+    pub fn shadow(mut self, pixels: u8) -> Self {
+        self.shadow = Some(pixels.min(32));
+        self
+    }
+
+    /// Override the badge drop-shadow RGBA tint color.
+    pub fn shadow_color(mut self, color: crate::Color) -> Self {
+        self.shadow_color = Some(color);
+        self
+    }
+
+    /// Override the badge drop-shadow `(dx, dy)` offset in logical pixels (`-32..=32`).
+    pub fn shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        self.shadow_offset = Some((dx.clamp(-32, 32), dy.clamp(-32, 32)));
+        self
+    }
+
+    /// Render this badge with a plain frosted [`crate::BackdropBlur`] surface (no refraction).
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
+    /// Render this badge as a real optical [`crate::LiquidGlass`] pill/chip.
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
     pub(super) fn parts(self) -> (Label, Visual) {
         (
             self.label,
             Visual::Badge {
                 width: self.width,
+                fallback_width: self.fallback_width,
                 variant: self.variant,
+                fill: self.fill,
+                foreground: self.foreground,
+                border: self.border,
+                border_width: self.border_width.unwrap_or(1),
+                radius: self.radius,
+                shadow: self.shadow,
+                shadow_color: self.shadow_color,
+                shadow_offset: self.shadow_offset,
+                blur: self.blur,
+                glass: self.glass,
             },
         )
     }
@@ -184,7 +319,20 @@ impl Separator {
 )]
 pub(super) enum Visual {
     Region(Role),
-    Progress(u8),
+    Progress {
+        percent: u8,
+        fill: Option<crate::Color>,
+        track: Option<crate::Color>,
+        radius: Option<u8>,
+    },
+    RingProgress {
+        percent: u8,
+        size: u16,
+        thickness: u8,
+        fill: Option<crate::Color>,
+        track: Option<crate::Color>,
+        show_percent: bool,
+    },
     Skeleton(u16),
     Loading,
     Image(crate::RgbaImage),
@@ -200,8 +348,19 @@ pub(super) enum Visual {
     },
     Spinner(bool),
     Badge {
-        width: u16,
+        width: Option<u16>,
+        fallback_width: u16,
         variant: BadgeVariant,
+        fill: Option<crate::Color>,
+        foreground: Option<crate::Color>,
+        border: Option<crate::Color>,
+        border_width: u8,
+        radius: Option<u8>,
+        shadow: Option<u8>,
+        shadow_color: Option<crate::Color>,
+        shadow_offset: Option<(i8, i8)>,
+        blur: Option<crate::BackdropBlur>,
+        glass: Option<crate::LiquidGlass>,
     },
     Separator,
 }
@@ -210,7 +369,7 @@ impl Visual {
     pub(super) fn role(&self) -> Role {
         match self {
             Self::Region(role) => *role,
-            Self::Progress(_) => Role::ProgressBar,
+            Self::Progress { .. } | Self::RingProgress { .. } => Role::ProgressBar,
             Self::Skeleton(_) => Role::Skeleton,
             Self::Loading => Role::LoadingIndicator,
             Self::Image(_) => Role::Image,
@@ -225,7 +384,11 @@ impl Visual {
 
     pub(super) fn size(&self, available: i32, line: i32) -> (i32, i32) {
         match self {
-            Self::Progress(_) => (available, line + 16),
+            Self::Progress { .. } => (available, line + 16),
+            Self::RingProgress { size, .. } => {
+                let d = i32::from(*size);
+                (available.min(d), d)
+            }
             Self::Skeleton(height) => (available, i32::from(*height)),
             Self::Loading | Self::Spinner(_) => (available, line.max(20)),
             Self::Image(image) => {
@@ -238,7 +401,17 @@ impl Visual {
                 (available, line.max(side))
             }
             Self::Card { .. } | Self::Region(_) => unreachable!("uses group bounds"),
-            Self::Badge { width, .. } => (available.min(i32::from(*width)), line + 4),
+            Self::Badge {
+                width,
+                fallback_width,
+                ..
+            } => {
+                let w = match width {
+                    Some(explicit) => available.min(i32::from(*explicit)),
+                    None => available.min(i32::from(*fallback_width).max(available)),
+                };
+                (w, line + 4)
+            }
             Self::Separator => (available, 1),
         }
     }
@@ -323,12 +496,33 @@ pub enum IconKind {
     Check,
     ChevronDown,
     ChevronRight,
+    ChevronLeft,
+    ChevronUp,
     Reset,
     Move,
     Rotate,
     Scale,
     Magnet,
     Spark,
+    Star,
+    StarOutline,
+    Copy,
+    Info,
+    CheckCircle,
+    AlertTriangle,
+    AlertCircle,
+    Calendar,
+    Trash,
+    Settings,
+    Sun,
+    Moon,
+    Bell,
+    User,
+    Home,
+    ArrowLeft,
+    ArrowRight,
+    MoreHorizontal,
+    ExternalLink,
 }
 
 /// Universal icon source supporting built-in geometric symbols, application-owned
@@ -336,6 +530,7 @@ pub enum IconKind {
 #[derive(Clone, Debug)]
 pub enum IconSource {
     Builtin(IconKind),
+    BuiltinStyled(IconKind, IconStyle),
     Vector(Arc<VectorIcon>, IconStyle),
     Image(crate::RgbaImage),
 }
@@ -351,15 +546,26 @@ impl IconSource {
 
     pub fn with_style(self, style: IconStyle) -> Self {
         match self {
+            Self::Builtin(kind) | Self::BuiltinStyled(kind, _) => Self::BuiltinStyled(kind, style),
             Self::Vector(icon, _) => Self::Vector(icon, style),
             other => other,
+        }
+    }
+
+    fn style_mut(&mut self) -> Option<&mut IconStyle> {
+        if let Self::Builtin(kind) = *self {
+            *self = Self::BuiltinStyled(kind, IconStyle::default());
+        }
+        match self {
+            Self::BuiltinStyled(_, style) | Self::Vector(_, style) => Some(style),
+            _ => None,
         }
     }
 
     pub(super) fn preferred_size(&self, default: i32) -> i32 {
         match self {
             Self::Builtin(_) => default,
-            Self::Vector(_, style) => {
+            Self::BuiltinStyled(_, style) | Self::Vector(_, style) => {
                 if style.size > 0 {
                     i32::from(style.size)
                 } else {
@@ -429,6 +635,14 @@ impl Icon {
         Some(Self::vector(key, caption, icon))
     }
 
+    /// Construct an icon from any [`IconSource`] (built-in, styled built-in, custom vector, or bitmap).
+    pub fn from_source(key: &'static str, caption: impl Into<String>, source: IconSource) -> Self {
+        Self {
+            label: Label::themed(key, caption),
+            source,
+        }
+    }
+
     /// Construct an icon from a caller-provided RGBA bitmap.
     pub fn image(key: &'static str, caption: impl Into<String>, image: crate::RgbaImage) -> Self {
         Self {
@@ -444,28 +658,28 @@ impl Icon {
     }
 
     pub fn size(mut self, pixels: u16) -> Self {
-        if let IconSource::Vector(_, ref mut style) = self.source {
+        if let Some(style) = self.source.style_mut() {
             style.size = pixels;
         }
         self
     }
 
     pub fn color(mut self, color: crate::Color) -> Self {
-        if let IconSource::Vector(_, ref mut style) = self.source {
+        if let Some(style) = self.source.style_mut() {
             style.color = Some(color);
         }
         self
     }
 
     pub fn stroke_width(mut self, width: f32) -> Self {
-        if let IconSource::Vector(_, ref mut style) = self.source {
+        if let Some(style) = self.source.style_mut() {
             *style = style.stroke_width(width);
         }
         self
     }
 
     pub fn rotation(mut self, degrees: f32) -> Self {
-        if let IconSource::Vector(_, ref mut style) = self.source {
+        if let Some(style) = self.source.style_mut() {
             *style = style.rotation(degrees);
         }
         self
@@ -476,6 +690,9 @@ impl Icon {
 pub struct ProgressBar {
     pub(super) label: Label,
     pub(super) percent: u8,
+    pub(super) fill: Option<crate::Color>,
+    pub(super) track: Option<crate::Color>,
+    pub(super) radius: Option<u8>,
 }
 
 impl ProgressBar {
@@ -484,7 +701,38 @@ impl ProgressBar {
         Self {
             label: Label::themed(key, label),
             percent: percent.clamp(0, 100) as u8,
+            fill: None,
+            track: None,
+            radius: None,
         }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = self.label.text(label);
+        self
+    }
+
+    pub fn text_style(mut self, style: crate::TextStyle) -> Self {
+        self.label = self.label.text_style(style);
+        self
+    }
+
+    /// Override the filled progress bar color.
+    pub fn fill(mut self, color: crate::Color) -> Self {
+        self.fill = Some(color);
+        self
+    }
+
+    /// Override the background track color.
+    pub fn track(mut self, color: crate::Color) -> Self {
+        self.track = Some(color);
+        self
+    }
+
+    /// Override the bar corner radius in logical pixels (default `3`).
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.radius = Some(pixels);
+        self
     }
 }
 

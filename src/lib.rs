@@ -9,6 +9,16 @@ pub use lutara_editor as editor;
 pub use lutara_render_cpu::canvas::*;
 pub use lutara_ui::plot;
 pub use lutara_ui::workspace;
+pub use lutara_ui::{
+    ActionBar, AlertDialog, AreaChart, AspectRatioContainer, Banner, BarChart, BarMode,
+    BarOrientation, Breadcrumb, Callout, CalloutTone, ChartLegend, ChartSeries, ChartSlice,
+    ChartStyle, CircularProgress, ComboBox, CopyButton, DEFAULT_CHART_PALETTE, Date, DateChange,
+    DatePicker, DateRange, Dialog, DonutChart, Drawer, DrawerSide, EmptyState, FieldGroup,
+    FunnelChart, HeatmapChart, HoverCard, InputGroup, Kbd, KeyValue, LineChart, MaskedInput,
+    MultiSelect, NumberInput, OtpInput, Pagination, PropertyList, RadarChart, RadialBarChart,
+    RangeSlider, Rating, SearchInput, SectionHeader, Select, SelectOption, SettingsGroup, Sheet,
+    Sparkline, SplitButton, StatCard, Stepper, Submenu, Tabs, TagInput, Toast, ToggleGroup,
+};
 #[cfg(feature = "visualization")]
 pub mod visual;
 
@@ -34,14 +44,15 @@ compile_error!("The accessibility profile is approved for Linux and Windows only
 
 pub use lutara_core::{
     Accent, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
-    ChromeCapabilities, Color, ColorSpace, ControlsSide, CursorIcon, CustomMaterial,
-    EffectDiagnostic, EffectLimit, EffectOutcome, Electric, ExternalSurface, FillRule, FlutedGlass,
-    Glow, Gradient, IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus, LabelTone,
-    Light, LineCap, LiquidGlass, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material, Mesh, MultiGradient,
-    Palette, Ramp, Rect, ResizeEdge, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec,
-    ShaderUniforms, Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign,
-    TextStyle, Theme, Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome,
-    WindowDecorations,
+    ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide, CursorIcon,
+    CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, Electric, ExternalSurface,
+    FillRule, FlutedGlass, Glow, Gradient, IconProvider, IconRegistry, IconStyle, Interaction,
+    InteropStatus, LabelTone, Light, LineCap, LiquidGlass, LiquidMotion, MAX_SVG_PATH_BYTES,
+    MAX_VECTOR_OPS, Material, Mesh, MultiGradient, Palette, Ramp, Rect, ResizeEdge, RgbaImage,
+    Ripple, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms, SliderStyle, Spacing,
+    SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
+    Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
+    color, palette,
 };
 #[cfg(any(
     feature = "visualization",
@@ -54,18 +65,18 @@ pub use lutara_core::{
 pub use lutara_ui::CustomPaint;
 pub use lutara_ui::{
     Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
-    CellCoord, CellRange, CellTone, Checkbox, CollectionItem, CollectionNavigation, CollectionStep,
-    Column, Custom, CustomLayout, DataGrid, DataGridSource, Drawing, DrawingItem, DrawingTarget,
-    Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS,
-    GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights, GridSemantic, GridStyle,
-    HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection,
-    HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource, Image, Input, Justify,
-    Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange, MenuItem, NumericInput,
-    Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState, ProgressBar, RadioChange,
-    RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode,
-    SemanticTree, SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState,
-    SortDirection, Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target,
-    TextArea, TextChange, TextInput, Ui, Width,
+    CellCoord, CellRange, CellTone, Checkbox, CircularSlider, CollectionItem, CollectionNavigation,
+    CollectionStep, Column, Custom, CustomLayout, DataGrid, DataGridSource, Drawing, DrawingItem,
+    DrawingTarget, Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES,
+    GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights,
+    GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
+    HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
+    Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
+    MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
+    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
+    Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
 #[cfg(all(
@@ -102,15 +113,27 @@ pub mod prelude {
     pub use crate::visual;
     pub use crate::{
         Accent, Action, Align, BackdropBlur, Badge, BadgeVariant, Button, ButtonSize, ButtonStyle,
-        ButtonVariant, Card, CardStyle, Checkbox, ChromeCapabilities, Color, Column, ControlsSide,
-        CursorIcon, Custom, CustomLayout, Easing, ElementId, FillRule, FlutedGlass, Gradient, Icon,
-        IconKind, IconProvider, IconRegistry, IconSource, IconStyle, Input, Interaction, Justify,
-        Key, KeyState, Label, LabelTone, LineCap, LiquidGlass, Material, MultiGradient,
-        NumericInput, Overlay, Palette, ProgressBar, RadioGroup, RadioOption, Ramp, Rect,
-        ResizeEdge, Role, Row, Scene, ScrollArea, ScrollbarStyle, Separator, Slider, Spacing,
-        Spinner, SplitPane, Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea, TextInput,
-        TextStyle, Theme, Typography, Ui, VectorIcon, VectorOp, VectorPaint, Width, WindowAction,
-        WindowChrome, WindowDecorations,
+        ButtonVariant, Card, CardStyle, Checkbox, ChromeCapabilities, CircularSlider,
+        CircularSliderStyle, Color, Column, ControlsSide, CursorIcon, Custom, CustomLayout, Easing,
+        ElementId, FillRule, FlutedGlass, Gradient, Icon, IconKind, IconProvider, IconRegistry,
+        IconSource, IconStyle, Input, Interaction, Justify, Key, KeyState, Label, LabelTone,
+        LineCap, LiquidGlass, LiquidMotion, Material, MultiGradient, NumericInput, Overlay,
+        Palette, ProgressBar, RadioGroup, RadioOption, Ramp, Rect, ResizeEdge, Role, Row, Scene,
+        ScrollArea, ScrollbarStyle, Separator, Slider, SliderStyle, Spacing, Spinner, SplitPane,
+        Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea, TextInput, TextStyle, Theme,
+        Typography, Ui, VectorIcon, VectorOp, VectorPaint, Width, WindowAction, WindowChrome,
+        WindowDecorations, color, palette,
+    };
+    pub use crate::{
+        ActionBar, AlertDialog, AreaChart, AspectRatioContainer, Banner, BarChart, BarMode,
+        BarOrientation, Breadcrumb, Callout, CalloutTone, ChartLegend, ChartSeries, ChartSlice,
+        ChartStyle, CircularProgress, ComboBox, CopyButton, DEFAULT_CHART_PALETTE, Date,
+        DateChange, DatePicker, DateRange, Dialog, DonutChart, Drawer, DrawerSide, EmptyState,
+        FieldGroup, FunnelChart, HeatmapChart, HoverCard, InputGroup, Kbd, KeyValue, LineChart,
+        List, MaskedInput, MenuItem, MultiSelect, NumberInput, OtpInput, Pagination, PasswordInput,
+        PropertyList, RadarChart, RadialBarChart, RangeSlider, Rating, SearchInput, SectionHeader,
+        Select, SelectOption, SettingsGroup, Sheet, Sparkline, SplitButton, StatCard, Stepper,
+        Submenu, Tabs, TagInput, Toast, ToggleGroup,
     };
     #[cfg(any(
         feature = "visualization",

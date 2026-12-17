@@ -50,3 +50,10 @@ Currently resolved transitive `unmaintained` notices (non-CVE status warnings tr
 ## 5. Provenance Ledger
 
 Machine-verified provenance and SHA-256 package/notice ledgers live in `research/provenance/license-provenance.tsv` and `research/provenance/verified-archives.tsv`, and are checked on every commit by `tools/security/generate-provenance.py`.
+
+## Phase 4F development
+
+No 4F dependency additions. `tools/workspace.py` derives dependency order
+from Cargo metadata. Review each future package independently before changing
+`tools/release-packages.txt`. Verify naming, ownership, Trusted Publishing,
+licenses and keyword limits before any publish request.

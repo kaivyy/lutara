@@ -6,7 +6,11 @@
 
 pub mod assets;
 pub mod commands;
+mod diff;
+pub use diff::{DiffRow, diff_view};
 pub mod gizmo;
+mod gradient;
+pub use gradient::gradient_editor;
 pub mod hierarchy;
 pub mod inspector;
 pub mod linked;

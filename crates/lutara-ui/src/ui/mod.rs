@@ -1,11 +1,12 @@
 //! Application view replacement, scoped identity and redraw invalidation.
 mod drawing;
 pub use drawing::{Drawing, DrawingItem, DrawingTarget, Subject};
-mod accents;
+pub(crate) mod accents;
 #[cfg(feature = "text")]
 mod choice_paint;
 mod choices;
 mod components;
+mod composites;
 mod custom;
 pub use custom::Custom;
 #[cfg(feature = "text")]
@@ -48,7 +49,7 @@ pub use scroll::{
     CollectionItem, CollectionNavigation, CollectionStep, List, ScrollArea, ScrollState, SplitPane,
     SplitState,
 };
-mod slider;
+pub(crate) mod slider;
 pub use forms::{NumericInput, PasswordInput, TextArea};
 mod text_input;
 mod visual;
@@ -65,7 +66,7 @@ pub use choices::{RadioChange, RadioGroup, RadioOption, RadioState, Switch};
 pub use components::{Button, Checkbox, Label};
 pub use input::{Input, Key, KeyState, PenPhase};
 pub use layout::{Column, CustomLayout, LayoutGroup, Row, Stack};
-pub use slider::{Slider, SliderState};
+pub use slider::{CircularSlider, Slider, SliderState};
 pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
 
 use crate::Rect;
@@ -416,7 +417,7 @@ impl Ui {
         style: TextStyle,
         text: &mut crate::TextEngine,
     ) {
-        let content = text_input::Field::content(bounds, style);
+        let content = field.content_for(bounds, style);
         let width = content.right().saturating_sub(content.left()).max(1);
         let value = field.display();
         let points = text.positions(

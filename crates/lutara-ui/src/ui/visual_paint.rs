@@ -13,6 +13,7 @@ impl TextEngine {
     pub(super) fn paint_visual(
         &mut self,
         scene: &mut Scene,
+        ui: &super::Ui,
         node: &Node,
         clip: Rect,
         visual: &Visual,
@@ -35,7 +36,13 @@ impl TextEngine {
                     );
                 }
             }
-            Visual::Progress(percent) => {
+            Visual::Progress {
+                percent,
+                fill: custom_fill,
+                track: custom_track,
+                radius: custom_radius,
+            } => {
+                let frac = ui.progress_value(node.leaf.id, *percent);
                 let mut caption = bounds;
                 caption.set_bottom(caption.top().saturating_add(style.line_height()));
                 let left =
@@ -43,16 +50,80 @@ impl TextEngine {
                 caption.set_right(left.saturating_sub(i32::from(theme.spacing.gap)));
                 self.append_text(scene, &node.leaf.text, style, caption, clip)?;
                 let width = bounds.right().saturating_sub(bounds.left());
-                let filled = ((i64::from(width) * i64::from(*percent) + 50) / 100) as i32;
+                let filled = (width as f32 * frac).round() as i32;
                 let track = Rect::new(bounds.left(), bounds.bottom().saturating_sub(7), width, 6);
-                scene.rounded_rect(track, clip, 3, colors.secondary);
+                let r = custom_radius.unwrap_or(3).min(3);
+                scene.rounded_rect(track, clip, r, custom_track.unwrap_or(colors.secondary));
                 if filled > 0 {
                     scene.rounded_rect(
                         Rect::new(track.left(), track.top(), filled.max(6).min(width), 6),
                         clip,
-                        3,
-                        colors.accent,
+                        r,
+                        custom_fill.unwrap_or(colors.accent),
                     );
+                }
+            }
+            Visual::RingProgress {
+                percent,
+                size,
+                thickness,
+                fill: custom_fill,
+                track: custom_track,
+                show_percent,
+            } => {
+                let frac = ui.progress_value(node.leaf.id, *percent);
+                let bw = bounds.right().saturating_sub(bounds.left()).max(1);
+                let bh = bounds.bottom().saturating_sub(bounds.top()).max(1);
+                let d = i32::from(*size).min(bw).min(bh).max(16);
+                let ox = bounds.left().saturating_add((bw - d) / 2);
+                let oy = bounds.top().saturating_add((bh - d) / 2);
+                let ring_rect = Rect::new(ox, oy, d, d);
+                if ring_rect.intersect(clip).is_some() {
+                    let scale = self.scale();
+                    let px = ((d as f32 * scale).round() as u16).clamp(16, 256);
+                    let stroke_px = (f32::from((*thickness).clamp(2, 16)) * scale).max(2.0);
+                    let stroke_q = (stroke_px * 10.0).round() as u16;
+                    let track_mask = self.cached_ring_mask(px, stroke_q, 3600);
+                    let side = i32::from(px);
+                    let emit_mask = |scene: &mut Scene, ink: crate::Color, cov: Arc<[u8]>| {
+                        if (scale - 1.0).abs() > f32::EPSILON {
+                            let left = (ox as f32 * scale).round() as i32;
+                            let top = (oy as f32 * scale).round() as i32;
+                            scene.scaled_mask(
+                                Rect::new(left, top, side, side),
+                                clip,
+                                scale,
+                                ink,
+                                cov,
+                            );
+                        } else {
+                            scene.mask(Rect::new(ox, oy, side, side), clip, ink, cov);
+                        }
+                    };
+                    let track_col = custom_track.unwrap_or(colors.border_subtle);
+                    emit_mask(scene, track_col, track_mask);
+                    if frac > 0.002 {
+                        let deg10 = (frac.clamp(0.0, 1.0) * 3600.0).round() as u16;
+                        let arc_mask = self.cached_ring_mask(px, stroke_q, deg10.max(1));
+                        let fill_col = custom_fill.unwrap_or(colors.accent);
+                        emit_mask(scene, fill_col, arc_mask);
+                    }
+                    if *show_percent && d >= 36 {
+                        let mut pct_style = style;
+                        pct_style.size = ((d / 4).clamp(10, 18)) as u8;
+                        pct_style.weight = 600;
+                        pct_style.color = colors.foreground;
+                        let lh = pct_style.line_height();
+                        let ty = oy.saturating_add((d - lh) / 2);
+                        let inner = Rect::new(ox, ty, d, lh.max(1));
+                        self.append_centered(
+                            scene,
+                            &format!("{percent}%"),
+                            pct_style,
+                            inner,
+                            clip,
+                        )?;
+                    }
                 }
             }
             Visual::Skeleton(_) => {
@@ -148,20 +219,76 @@ impl TextEngine {
                 if elev > 0
                     && let Some(outer) = ancestor
                 {
-                    let offset = (i32::from(elev) / 3).max(1);
-                    let shadow = crate::core::rect_from_edges(
-                        bounds.left(),
-                        bounds.top().saturating_add(offset),
-                        bounds.right(),
-                        bounds.bottom().saturating_add(offset),
-                    );
-                    let alpha = if colors.background.luminance() > 0.4 {
-                        28
-                    } else {
-                        80
+                    let is_liquid = matches!(fill, Some(super::visual::Fill::Liquid(_)));
+                    let (dx, default_dy) = match local.shadow_offset {
+                        Some((ox, oy)) => (i32::from(ox), i32::from(oy)),
+                        None => (
+                            0,
+                            if is_liquid {
+                                (i32::from(elev) / 2).max(2)
+                            } else {
+                                (i32::from(elev) / 3).max(1)
+                            },
+                        ),
                     };
-                    scene.shadow(shadow, *outer, radius, elev, crate::Color(0, 0, 0, alpha));
+                    if is_liquid && local.shadow_color.is_none() && local.shadow_offset.is_none() {
+                        // Dual contact + ambient elevation shadow for floating liquid-glass cards.
+                        let amb_rect = crate::core::rect_from_edges(
+                            bounds.left().saturating_add(dx),
+                            bounds.top().saturating_add(default_dy),
+                            bounds.right().saturating_add(dx),
+                            bounds.bottom().saturating_add(default_dy),
+                        );
+                        let amb_alpha = if colors.background.luminance() > 0.4 {
+                            22
+                        } else {
+                            64
+                        };
+                        scene.shadow(
+                            amb_rect,
+                            *outer,
+                            radius,
+                            elev,
+                            crate::Color(0, 0, 0, amb_alpha),
+                        );
+                        let con_blur = (elev / 3).max(4);
+                        let con_rect = crate::core::rect_from_edges(
+                            bounds.left(),
+                            bounds.top().saturating_add(2),
+                            bounds.right(),
+                            bounds.bottom().saturating_add(2),
+                        );
+                        let con_alpha = if colors.background.luminance() > 0.4 {
+                            16
+                        } else {
+                            46
+                        };
+                        scene.shadow(
+                            con_rect,
+                            *outer,
+                            radius,
+                            con_blur,
+                            crate::Color(0, 0, 0, con_alpha),
+                        );
+                    } else {
+                        let shadow = crate::core::rect_from_edges(
+                            bounds.left().saturating_add(dx),
+                            bounds.top().saturating_add(default_dy),
+                            bounds.right().saturating_add(dx),
+                            bounds.bottom().saturating_add(default_dy),
+                        );
+                        let shadow_col = local.shadow_color.unwrap_or_else(|| {
+                            let alpha = if colors.background.luminance() > 0.4 {
+                                28
+                            } else {
+                                80
+                            };
+                            crate::Color(0, 0, 0, alpha)
+                        });
+                        scene.shadow(shadow, *outer, radius, elev, shadow_col);
+                    }
                 }
+                let bw = local.border_width.unwrap_or(1).clamp(1, 6);
                 if let Some(fill) = fill {
                     use super::visual::Fill;
                     match fill {
@@ -187,24 +314,87 @@ impl TextEngine {
                             scene.external_surface(bounds, clip, radius, (**s).clone());
                         }
                     }
+                    if let Some(border) = local.border {
+                        scene.rounded_border(bounds, clip, radius, bw, border);
+                    }
                     return Ok(());
                 }
                 let border = local.border.unwrap_or(colors.border_subtle);
                 let surface = local.fill.unwrap_or(colors.surface);
                 scene.rounded_rect(bounds, clip, radius, border);
-                scene.rounded_rect(bounds.inset(1), clip, radius.saturating_sub(1), surface);
+                scene.rounded_rect(
+                    bounds.inset(i32::from(bw)),
+                    clip,
+                    radius.saturating_sub(bw),
+                    surface,
+                );
             }
-            Visual::Badge { variant, .. } => {
-                let (fill, ink, border) = crate::core::resolve_badge(*variant, theme);
+            Visual::Badge {
+                variant,
+                fill: custom_fill,
+                foreground: custom_fg,
+                border: custom_border,
+                border_width,
+                radius: custom_radius,
+                shadow: custom_shadow,
+                shadow_color,
+                shadow_offset,
+                blur,
+                glass,
+                ..
+            } => {
+                let (default_fill, default_ink, default_border) =
+                    crate::core::resolve_badge(*variant, theme);
                 let bh = bounds.bottom().saturating_sub(bounds.top());
-                let pill = (bh / 2).clamp(4, 24) as u8;
-                if let Some(border) = border {
-                    scene.rounded_rect(bounds, clip, pill, border);
-                    scene.rounded_rect(bounds.inset(1), clip, pill.saturating_sub(1), fill);
-                } else {
-                    scene.rounded_rect(bounds, clip, pill, fill);
+                let max_pill = (bh / 2).clamp(1, 255) as u8;
+                let pill = custom_radius
+                    .unwrap_or_else(|| (bh / 2).clamp(4, 24) as u8)
+                    .min(max_pill);
+                if let Some(sb) = custom_shadow.filter(|&s| s > 0) {
+                    let (dx, dy) = shadow_offset
+                        .map_or((0, (i32::from(sb) / 3).max(1)), |(x, y)| {
+                            (i32::from(x), i32::from(y))
+                        });
+                    let drop = crate::core::rect_from_edges(
+                        bounds.left().saturating_add(dx),
+                        bounds.top().saturating_add(dy),
+                        bounds.right().saturating_add(dx),
+                        bounds.bottom().saturating_add(dy),
+                    );
+                    let scol = shadow_color.unwrap_or_else(|| {
+                        crate::Color(0, 0, 0, if colors.is_light() { 22 } else { 52 })
+                    });
+                    scene.shadow(drop, clip, pill, sb, scol);
                 }
-                style.color = ink;
+                let bw = (*border_width).clamp(1, 6);
+                if let Some(glass) = glass {
+                    scene.liquid_glass(bounds, clip, pill, *glass);
+                    if let Some(border) = custom_border {
+                        scene.rounded_border(bounds, clip, pill, bw, *border);
+                    }
+                    style.color = custom_fg.unwrap_or(colors.foreground);
+                } else if let Some(blur) = blur {
+                    scene.backdrop(bounds, clip, pill, *blur);
+                    if let Some(border) = custom_border {
+                        scene.rounded_border(bounds, clip, pill, bw, *border);
+                    }
+                    style.color = custom_fg.unwrap_or(colors.foreground);
+                } else {
+                    let fill = custom_fill.unwrap_or(default_fill);
+                    let border = custom_border.or(default_border);
+                    if let Some(border) = border {
+                        scene.rounded_rect(bounds, clip, pill, border);
+                        scene.rounded_rect(
+                            bounds.inset(i32::from(bw)),
+                            clip,
+                            pill.saturating_sub(bw),
+                            fill,
+                        );
+                    } else {
+                        scene.rounded_rect(bounds, clip, pill, fill);
+                    }
+                    style.color = custom_fg.unwrap_or(default_ink);
+                }
                 let lh = style.line_height();
                 let top = bounds.top().saturating_add((bh - lh) / 2);
                 let bw = bounds.right().saturating_sub(bounds.left());
@@ -274,6 +464,10 @@ impl TextEngine {
         match source {
             IconSource::Builtin(kind) => {
                 self.paint_icon(scene, mark, clip, *kind, fallback_ink);
+                Ok(())
+            }
+            IconSource::BuiltinStyled(kind, style) => {
+                self.paint_styled_builtin_icon(scene, mark, clip, *kind, *style, fallback_ink);
                 Ok(())
             }
             IconSource::Vector(icon, style) => {
@@ -350,6 +544,195 @@ impl TextEngine {
             scene.scaled_mask(Rect::new(left, top, side, side), clip, scale, ink, coverage);
         } else {
             scene.mask(Rect::new(ox, oy, side, side), clip, ink, coverage);
+        }
+    }
+
+    fn paint_styled_builtin_icon(
+        &mut self,
+        scene: &mut Scene,
+        mark: Rect,
+        clip: Rect,
+        kind: IconKind,
+        style: IconStyle,
+        fallback_ink: crate::Color,
+    ) {
+        if mark.intersect(clip).is_none() {
+            return;
+        }
+        let ink = style.color.unwrap_or(fallback_ink);
+        let mw = mark.right().saturating_sub(mark.left()).max(1);
+        let mh = mark.bottom().saturating_sub(mark.top()).max(1);
+        let logical = if style.size > 0 {
+            i32::from(style.size)
+        } else {
+            mw.min(mh).max(1)
+        };
+        let has_transform = style.stroke_width.is_some()
+            || style.rotation_deg.abs() > 1e-3
+            || (style.scale - 1.0).abs() > 1e-3;
+        if !has_transform {
+            let ox = mark.left().saturating_add((mw - logical) / 2);
+            let oy = mark.top().saturating_add((mh - logical) / 2);
+            self.paint_icon(scene, Rect::new(ox, oy, logical, logical), clip, kind, ink);
+            return;
+        }
+        let scale = self.scale();
+        let px = ((logical as f32 * scale).round() as u16).clamp(1, 128);
+        let stroke_q = style
+            .stroke_width
+            .map_or(u16::MAX, |w| (w.clamp(0.25, 12.0) * 100.0).round() as u16);
+        let rot_q = (style.rotation_deg.rem_euclid(360.0) * 10.0).round() as u16;
+        let scale_q = (style.scale.clamp(0.25, 2.0) * 100.0).round() as u16;
+        let key = (
+            0x4249_434F_0000_0000_u64 | (kind as u64),
+            px,
+            stroke_q,
+            rot_q,
+            scale_q,
+        );
+        let coverage = if let Some(cached) = self.vector_icons.get(&key) {
+            Arc::clone(cached)
+        } else {
+            let mask: Arc<[u8]> = rasterize_icon_styled(kind, style, usize::from(px)).into();
+            self.insert_cached_mask(key, Arc::clone(&mask));
+            mask
+        };
+        let ox = mark.left().saturating_add((mw - logical) / 2);
+        let oy = mark.top().saturating_add((mh - logical) / 2);
+        let side = i32::from(px);
+        if (scale - 1.0).abs() > f32::EPSILON {
+            let left = (ox as f32 * scale).round() as i32;
+            let top = (oy as f32 * scale).round() as i32;
+            scene.scaled_mask(Rect::new(left, top, side, side), clip, scale, ink, coverage);
+        } else {
+            scene.mask(Rect::new(ox, oy, side, side), clip, ink, coverage);
+        }
+    }
+
+    fn cached_ring_mask(&mut self, px: u16, stroke_q: u16, deg10: u16) -> Arc<[u8]> {
+        self.cached_arc_mask(px, stroke_q, 2700, deg10, false)
+    }
+
+    pub(super) fn cached_arc_mask(
+        &mut self,
+        px: u16,
+        stroke_q: u16,
+        start_deg10: u16,
+        sweep_deg10: u16,
+        padded_1px: bool,
+    ) -> Arc<[u8]> {
+        let start_norm = start_deg10 % 3600;
+        let sweep_norm = sweep_deg10.min(3600);
+        let tag = 0x5249_4E47_0000_0000_u64
+            | (u64::from(start_norm) << 1)
+            | u64::from(u8::from(padded_1px));
+        let key = (tag, px, stroke_q, sweep_norm, 0);
+        if let Some(cached) = self.vector_icons.get(&key) {
+            return Arc::clone(cached);
+        }
+        let side = usize::from(px);
+        let stroke = (f32::from(stroke_q) / 10.0).clamp(1.5, side as f32 * 0.45);
+        let half_w = stroke * 0.5;
+        let c = (side as f32 * 0.5, side as f32 * 0.5);
+        let pad = if padded_1px { 1.0 } else { 1.0 };
+        let radius = (side as f32 * 0.5 - half_w - pad).max(2.0);
+        let full = sweep_norm >= 3599;
+        let a0 = (f32::from(start_norm) * 0.1).to_radians();
+        let sweep = (f32::from(sweep_norm) / 3600.0).clamp(0.0, 1.0) * TAU;
+        let a1 = a0 + sweep;
+        let mut out = vec![0_u8; side * side];
+        for row in 0..side {
+            let y = row as f32 + 0.5;
+            for col in 0..side {
+                let x = col as f32 + 0.5;
+                let d = if full {
+                    sd_ring((x, y), c, radius, half_w)
+                } else {
+                    sd_arc((x, y), c, radius, a0, a1) - half_w
+                };
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+            }
+        }
+        let mask: Arc<[u8]> = out.into();
+        self.insert_cached_mask(key, Arc::clone(&mask));
+        mask
+    }
+
+    pub(super) fn cached_ticks_mask(
+        &mut self,
+        px: u16,
+        r_inner_q: u16,
+        r_outer_q: u16,
+        start_deg10: u16,
+        sweep_deg10: u16,
+        count: u8,
+    ) -> Arc<[u8]> {
+        let start_norm = start_deg10 % 3600;
+        let sweep_norm = sweep_deg10.min(3600);
+        let count = count.clamp(2, 36);
+        let tag = 0x5449_434B_0000_0000_u64 | (u64::from(start_norm) << 8) | u64::from(count);
+        let key = (tag, px, r_inner_q, r_outer_q, sweep_norm);
+        if let Some(cached) = self.vector_icons.get(&key) {
+            return Arc::clone(cached);
+        }
+        let side = usize::from(px);
+        let c = (side as f32 * 0.5, side as f32 * 0.5);
+        let r_in = f32::from(r_inner_q) * 0.1;
+        let r_out = f32::from(r_outer_q) * 0.1;
+        let half_w = 0.75_f32;
+        let closed = sweep_norm >= 3599;
+        let denom = if closed {
+            f32::from(count)
+        } else {
+            f32::from(count.saturating_sub(1).max(1))
+        };
+        let a0 = (f32::from(start_norm) * 0.1).to_radians();
+        let sweep = (f32::from(sweep_norm) / 3600.0).clamp(0.0, 1.0) * TAU;
+        let mut segs = Vec::with_capacity(usize::from(count));
+        for i in 0..count {
+            let theta = a0 + (f32::from(i) / denom) * sweep;
+            let (ca, sa) = (theta.cos(), theta.sin());
+            segs.push((
+                (c.0 + r_in * ca, c.1 + r_in * sa),
+                (c.0 + r_out * ca, c.1 + r_out * sa),
+            ));
+        }
+        let mut out = vec![0_u8; side * side];
+        for row in 0..side {
+            let y = row as f32 + 0.5;
+            for col in 0..side {
+                let x = col as f32 + 0.5;
+                let dist_c = (x - c.0).hypot(y - c.1);
+                if dist_c < r_in - 2.0 || dist_c > r_out + 2.0 {
+                    continue;
+                }
+                let mut d = f32::INFINITY;
+                for &(a, b) in &segs {
+                    d = d.min(sd_seg((x, y), a, b) - half_w);
+                }
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+        let mask: Arc<[u8]> = out.into();
+        self.insert_cached_mask(key, Arc::clone(&mask));
+        mask
+    }
+
+    fn insert_cached_mask(&mut self, key: (u64, u16, u16, u16, u16), mask: Arc<[u8]>) {
+        let bytes = mask.len();
+        if bytes <= crate::text::VECTOR_ICON_MAX_BYTES {
+            if self.vector_icons.len() >= crate::text::VECTOR_ICON_CACHE_CAP
+                || self.vector_icon_bytes + bytes > crate::text::VECTOR_ICON_MAX_BYTES
+            {
+                self.vector_icons.clear();
+                self.vector_icon_bytes = 0;
+            }
+            self.vector_icons.insert(key, mask);
+            self.vector_icon_bytes += bytes;
         }
     }
 }
@@ -798,6 +1181,54 @@ fn rasterize_icon(kind: IconKind, side: usize) -> Vec<u8> {
     out
 }
 
+fn rasterize_icon_styled(kind: IconKind, style: IconStyle, side: usize) -> Vec<u8> {
+    let mut out = vec![0_u8; side * side];
+    let step = 24.0 / side as f32;
+    let inv_scale = 1.0 / style.scale.clamp(0.25, 2.0);
+    let to_px = side as f32 / (24.0 * inv_scale);
+    let (sin_r, cos_r) = (-style.rotation_deg.to_radians()).sin_cos();
+    let stroke_delta = style
+        .stroke_width
+        .map_or(0.0, |w| (w.clamp(0.5, 6.0) - 2.3) * 0.5);
+    for row in 0..side {
+        let dy = ((row as f32 + 0.5) * step - 12.0) * inv_scale;
+        for col in 0..side {
+            let dx = ((col as f32 + 0.5) * step - 12.0) * inv_scale;
+            let u = 12.0 + dx * cos_r - dy * sin_r;
+            let v = 12.0 + dx * sin_r + dy * cos_r;
+            let d_vb = icon_sdf(kind, (u, v)) - stroke_delta;
+            let cov = (0.5 - d_vb * to_px).clamp(0.0, 1.0);
+            out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+        }
+    }
+    out
+}
+
+fn sd_star5(p: (f32, f32), c: (f32, f32), outer_r: f32, inner_r: f32) -> f32 {
+    let mut verts = [(0.0_f32, 0.0_f32); 10];
+    for (i, v) in verts.iter_mut().enumerate() {
+        let ang = -FRAC_PI_2 + (i as f32) * (TAU / 10.0);
+        let r = if i % 2 == 0 { outer_r } else { inner_r };
+        *v = (c.0 + r * ang.cos(), c.1 + r * ang.sin());
+    }
+    let mut min_d = f32::INFINITY;
+    let mut inside = false;
+    for i in 0..10 {
+        let a = verts[i];
+        let b = verts[(i + 1) % 10];
+        min_d = min_d.min(sd_seg(p, a, b));
+        let cond_a = a.1 <= p.1;
+        let cond_b = b.1 <= p.1;
+        if cond_a != cond_b {
+            let ix = a.0 + (p.1 - a.1) * (b.0 - a.0) / (b.1 - a.1);
+            if p.0 < ix {
+                inside = !inside;
+            }
+        }
+    }
+    if inside { -min_d } else { min_d }
+}
+
 #[inline]
 fn sd_seg(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -924,6 +1355,12 @@ fn icon_sdf(kind: IconKind, p: (f32, f32)) -> f32 {
         }
         IconKind::ChevronRight => {
             sd_seg(p, (9.0, 5.5), (15.5, 12.0)).min(sd_seg(p, (15.5, 12.0), (9.0, 18.5))) - 1.35
+        }
+        IconKind::ChevronLeft => {
+            sd_seg(p, (15.0, 5.5), (8.5, 12.0)).min(sd_seg(p, (8.5, 12.0), (15.0, 18.5))) - 1.35
+        }
+        IconKind::ChevronUp => {
+            sd_seg(p, (5.5, 15.0), (12.0, 8.5)).min(sd_seg(p, (12.0, 8.5), (18.5, 15.0))) - 1.35
         }
         IconKind::Play => sd_tri(p, (7.4, 5.4), (18.8, 12.0), (7.4, 18.6)) - 0.9,
         IconKind::Pause => {
@@ -1073,6 +1510,165 @@ fn icon_sdf(kind: IconKind, p: (f32, f32)) -> f32 {
                 .min(sd_circle(p, n3, 2.7));
             let edges = (sd_seg(p, n1, n3).min(sd_seg(p, n2, n3)) - 1.1).max(-inside_nodes);
             c1.min(c2).min(c3).min(edges)
+        }
+        IconKind::Star => sd_star5(p, (12.0, 12.35), 8.2, 3.65) - 0.55,
+        IconKind::StarOutline => sd_star5(p, (12.0, 12.35), 8.0, 3.55).abs() - 1.05,
+        IconKind::Copy => {
+            let front_fill = sd_rbox(p, (14.2, 14.2), (4.6, 5.0), 1.6);
+            let front = front_fill.abs() - 1.12;
+            let back =
+                (sd_rbox(p, (9.8, 9.8), (4.6, 5.0), 1.6).abs() - 1.12).max(-(front_fill - 1.12));
+            front.min(back)
+        }
+        IconKind::Info => {
+            let ring = sd_ring(p, (12.0, 12.0), 8.4, 1.15);
+            let stem = sd_seg(p, (12.0, 11.3), (12.0, 16.0)) - 1.15;
+            let dot = sd_circle(p, (12.0, 8.1), 1.18);
+            ring.min(stem).min(dot)
+        }
+        IconKind::CheckCircle => {
+            let ring = sd_ring(p, (12.0, 12.0), 8.4, 1.15);
+            let chk =
+                sd_seg(p, (8.3, 12.2), (10.8, 14.7)).min(sd_seg(p, (10.8, 14.7), (15.8, 9.4)))
+                    - 1.15;
+            ring.min(chk)
+        }
+        IconKind::AlertTriangle => {
+            let tri = (sd_tri(p, (12.0, 4.6), (20.0, 18.6), (4.0, 18.6)) - 1.0).abs() - 1.1;
+            let stem = sd_seg(p, (12.0, 9.6), (12.0, 13.4)) - 1.05;
+            let dot = sd_circle(p, (12.0, 16.0), 1.05);
+            tri.min(stem).min(dot)
+        }
+        IconKind::AlertCircle => {
+            let ring = sd_ring(p, (12.0, 12.0), 8.4, 1.15);
+            let stem = sd_seg(p, (12.0, 7.8), (12.0, 12.6)) - 1.12;
+            let dot = sd_circle(p, (12.0, 15.8), 1.12);
+            ring.min(stem).min(dot)
+        }
+        IconKind::Calendar => {
+            let frame = sd_rbox(p, (12.0, 13.2), (7.6, 6.5), 1.8).abs() - 1.12;
+            let bar = sd_seg(p, (4.4, 10.6), (19.6, 10.6)) - 1.05;
+            let pins =
+                sd_seg(p, (8.4, 4.4), (8.4, 7.2)).min(sd_seg(p, (15.6, 4.4), (15.6, 7.2))) - 1.12;
+            frame.min(bar).min(pins)
+        }
+        IconKind::Trash => {
+            let lid = sd_seg(p, (4.6, 6.8), (19.4, 6.8));
+            let handle = sd_poly(
+                p,
+                &[(9.2, 6.8), (9.2, 4.6), (14.8, 4.6), (14.8, 6.8)],
+                false,
+            );
+            let can = sd_poly(
+                p,
+                &[(6.4, 6.8), (7.4, 19.2), (16.6, 19.2), (17.6, 6.8)],
+                false,
+            );
+            let ribs =
+                sd_seg(p, (10.2, 10.2), (10.2, 15.8)).min(sd_seg(p, (13.8, 10.2), (13.8, 15.8)));
+            lid.min(handle).min(can).min(ribs) - 1.12
+        }
+        IconKind::Settings => {
+            let outer = sd_ring(p, (12.0, 12.0), 5.4, 1.18);
+            let hole = sd_ring(p, (12.0, 12.0), 2.3, 1.05);
+            let mut teeth = f32::INFINITY;
+            for k in 0..6 {
+                let ang = (k as f32) * (TAU / 6.0);
+                let (s, c) = ang.sin_cos();
+                teeth = teeth.min(
+                    sd_seg(
+                        p,
+                        (12.0 + 5.8 * c, 12.0 + 5.8 * s),
+                        (12.0 + 8.4 * c, 12.0 + 8.4 * s),
+                    ) - 1.32,
+                );
+            }
+            outer.min(hole).min(teeth)
+        }
+        IconKind::Sun => {
+            let core = sd_ring(p, (12.0, 12.0), 3.9, 1.15);
+            let mut rays = f32::INFINITY;
+            for k in 0..8 {
+                let ang = (k as f32) * (TAU / 8.0);
+                let (s, c) = ang.sin_cos();
+                rays = rays.min(
+                    sd_seg(
+                        p,
+                        (12.0 + 6.7 * c, 12.0 + 6.7 * s),
+                        (12.0 + 8.9 * c, 12.0 + 8.9 * s),
+                    ) - 1.08,
+                );
+            }
+            core.min(rays)
+        }
+        IconKind::Moon => {
+            let cres = sd_circle(p, (12.0, 12.2), 7.4).max(-sd_circle(p, (15.5, 9.2), 6.0));
+            cres.abs() - 1.08
+        }
+        IconKind::Bell => {
+            let dome = sd_arc(p, (12.0, 10.0), 5.2, -PI, 0.0);
+            let body = sd_poly(
+                p,
+                &[
+                    (6.8, 10.0),
+                    (6.8, 14.3),
+                    (4.8, 16.5),
+                    (19.2, 16.5),
+                    (17.2, 14.3),
+                    (17.2, 10.0),
+                ],
+                false,
+            );
+            let clapper = sd_arc(p, (12.0, 17.2), 2.1, 0.25, PI - 0.25);
+            dome.min(body).min(clapper) - 1.12
+        }
+        IconKind::User => {
+            let head = sd_ring(p, (12.0, 8.2), 3.4, 1.15);
+            let shoulders = sd_arc(p, (12.0, 20.6), 6.8, -PI + 0.36, -0.36) - 1.15;
+            head.min(shoulders)
+        }
+        IconKind::Home => {
+            let roof = sd_poly(p, &[(4.2, 11.4), (12.0, 4.4), (19.8, 11.4)], false);
+            let walls = sd_poly(
+                p,
+                &[(6.2, 9.8), (6.2, 19.2), (17.8, 19.2), (17.8, 9.8)],
+                false,
+            );
+            let door = sd_poly(
+                p,
+                &[(10.0, 19.2), (10.0, 14.2), (14.0, 14.2), (14.0, 19.2)],
+                false,
+            );
+            roof.min(walls).min(door) - 1.12
+        }
+        IconKind::ArrowLeft => {
+            let shaft = sd_seg(p, (5.2, 12.0), (18.8, 12.0));
+            let head = sd_poly(p, &[(10.6, 6.6), (5.2, 12.0), (10.6, 17.4)], false);
+            shaft.min(head) - 1.28
+        }
+        IconKind::ArrowRight => {
+            let shaft = sd_seg(p, (5.2, 12.0), (18.8, 12.0));
+            let head = sd_poly(p, &[(13.4, 6.6), (18.8, 12.0), (13.4, 17.4)], false);
+            shaft.min(head) - 1.28
+        }
+        IconKind::MoreHorizontal => sd_circle(p, (6.2, 12.0), 1.6)
+            .min(sd_circle(p, (12.0, 12.0), 1.6))
+            .min(sd_circle(p, (17.8, 12.0), 1.6)),
+        IconKind::ExternalLink => {
+            let box_l = sd_poly(
+                p,
+                &[
+                    (11.4, 5.8),
+                    (5.6, 5.8),
+                    (5.6, 18.4),
+                    (18.2, 18.4),
+                    (18.2, 12.6),
+                ],
+                false,
+            );
+            let shaft = sd_seg(p, (11.2, 12.8), (18.4, 5.6));
+            let head = sd_poly(p, &[(13.8, 5.6), (18.4, 5.6), (18.4, 10.2)], false);
+            box_l.min(shaft).min(head) - 1.15
         }
     }
 }

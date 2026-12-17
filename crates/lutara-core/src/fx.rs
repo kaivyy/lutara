@@ -36,6 +36,98 @@ impl BackdropBlur {
     }
 }
 
+/// Motion and morph physics for sliding [`LiquidGlass`] capsules/tabs when
+/// `Ui::set_transitions(true)` is active. Defaults to [`Self::bubble`] (Apple iOS 26 /
+/// Rune-inspired proportional swell). Use [`Self::contained`] to keep capsules strictly
+/// flush inside the tab bar height, or customize each parameter independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiquidMotion {
+    /// Horizontal bubble swell while traveling, in percent (`0..=30`, default `12`).
+    pub swell_x: u8,
+    /// Vertical bubble swell while traveling, in percent (`0..=50`, default `30`).
+    /// Set `0` to stay strictly inside the bar height.
+    pub swell_y: u8,
+    /// Max trailing smooth-minimum (`smin`) liquid droplet lag in logical pixels (`0..=32`, `0` disables).
+    pub droplet_tail: u8,
+    /// Landing elastic jelly wobble strength in percent (`0..=150`, `0` disables).
+    pub jelly: u8,
+}
+
+impl Default for LiquidMotion {
+    fn default() -> Self {
+        Self::bubble()
+    }
+}
+
+impl LiquidMotion {
+    /// Proportional iOS-style floating bubble (`+12% W`, `+30% H`, subtle `12px` liquid pinch, `85%` landing jelly).
+    pub const fn bubble() -> Self {
+        Self {
+            swell_x: 12,
+            swell_y: 30,
+            droplet_tail: 12,
+            jelly: 85,
+        }
+    }
+
+    /// Stays strictly flush inside the tab bar height (`0%` vertical overflow, `0px` droplet tail).
+    pub const fn contained() -> Self {
+        Self {
+            swell_x: 4,
+            swell_y: 0,
+            droplet_tail: 0,
+            jelly: 40,
+        }
+    }
+
+    /// Expressive fluid droplet stretch with stronger swell and trailing `smin` water drop.
+    pub const fn fluid() -> Self {
+        Self {
+            swell_x: 16,
+            swell_y: 34,
+            droplet_tail: 24,
+            jelly: 115,
+        }
+    }
+
+    /// Smooth spring glide with no swell, no droplet tail, and no landing wobble.
+    pub const fn none() -> Self {
+        Self {
+            swell_x: 0,
+            swell_y: 0,
+            droplet_tail: 0,
+            jelly: 0,
+        }
+    }
+
+    /// Override horizontal (`0..=30%`) and vertical (`0..=50%`) travel swell percentages.
+    pub const fn swell(mut self, width_percent: u8, height_percent: u8) -> Self {
+        self.swell_x = if width_percent > 30 {
+            30
+        } else {
+            width_percent
+        };
+        self.swell_y = if height_percent > 50 {
+            50
+        } else {
+            height_percent
+        };
+        self
+    }
+
+    /// Override maximum trailing `smin` droplet tail reach in logical pixels (`0..=32`, `0` disables).
+    pub const fn droplet_tail(mut self, max_pixels: u8) -> Self {
+        self.droplet_tail = if max_pixels > 32 { 32 } else { max_pixels };
+        self
+    }
+
+    /// Override out-of-phase landing jelly wobble strength in percent (`0..=150`, `0` disables).
+    pub const fn jelly(mut self, percent: u8) -> Self {
+        self.jelly = if percent > 150 { 150 } else { percent };
+        self
+    }
+}
+
 /// A thin optical surface with smooth superellipse bevel refraction, optional
 /// subtle magnification, symmetric RGB dispersion, and directional Fresnel rim lighting.
 /// CPU renders the frosted backdrop and rim lighting without optical refraction.
@@ -43,6 +135,7 @@ impl BackdropBlur {
 pub struct LiquidGlass {
     pub(crate) frost: BackdropBlur,
     pub(crate) optics: Optics,
+    pub(crate) motion: LiquidMotion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +152,12 @@ pub struct Optics {
     pub edge_absorption: u8,
     /// Rim highlight thickness in hundredths of a logical pixel (`0..=250`, default `115` = `1.15px`).
     pub rim_width: u8,
+    /// Optional trailing liquid-droplet horizontal offset in logical pixels (`-64..=64`, default `0`).
+    pub tail_x: i8,
+    /// Optional trailing liquid-droplet vertical offset in logical pixels (`-64..=64`, default `0`).
+    pub tail_y: i8,
+    /// Smooth-minimum (`smin`) liquid-neck blend radius in logical pixels (`0..=48`, `0` disables).
+    pub tail_blend: u8,
 }
 
 /// Ribbed cylindrical optical glass sharing the bounded backdrop compositor.
@@ -99,7 +198,11 @@ impl Default for LiquidGlass {
                 specular: 100,
                 edge_absorption: 100,
                 rim_width: 115,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
             },
+            motion: LiquidMotion::bubble(),
         }
     }
 }
@@ -121,7 +224,11 @@ impl LiquidGlass {
                 specular: 100,
                 edge_absorption: 100,
                 rim_width: 115,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
             },
+            motion: LiquidMotion::bubble(),
         }
     }
 
@@ -142,7 +249,11 @@ impl LiquidGlass {
                 specular: 100,
                 edge_absorption: 100,
                 rim_width: 115,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
             },
+            motion: LiquidMotion::bubble(),
         }
     }
 
@@ -158,11 +269,119 @@ impl LiquidGlass {
                 dispersion: 14,
                 magnification: 108,
                 ior: 154,
-                rim_light: 110,
-                specular: 100,
+                rim_light: 80,
+                specular: 105,
                 edge_absorption: 100,
-                rim_width: 115,
+                rim_width: 100,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
             },
+            motion: LiquidMotion::bubble(),
+        }
+    }
+
+    /// Floating liquid-glass pill preset tuned for navigation bars, floating controls, and hero chips
+    /// with a whisper-thin directional crystal rim, 7-tap spectral prism dispersion, and vibrant tint.
+    pub const fn pill() -> Self {
+        Self {
+            frost: BackdropBlur::new(2)
+                .tint(Color(250, 252, 255, 24))
+                .saturation(136)
+                .contrast(104),
+            optics: Optics {
+                bevel: 16,
+                displacement: 18,
+                dispersion: 9,
+                magnification: 106,
+                ior: 154,
+                rim_light: 72,
+                specular: 105,
+                edge_absorption: 112,
+                rim_width: 95,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
+            },
+            motion: LiquidMotion::bubble(),
+        }
+    }
+
+    /// Sculpted liquid-glass capsule preset tuned for active tab lenses and floating glass buttons
+    /// with convex bezel bending, lens magnification, crisp directional hairline rim, and prism edges.
+    pub const fn capsule() -> Self {
+        Self {
+            frost: BackdropBlur::new(1)
+                .tint(Color(255, 255, 255, 22))
+                .saturation(138)
+                .contrast(105),
+            optics: Optics {
+                bevel: 16,
+                displacement: 22,
+                dispersion: 12,
+                magnification: 112,
+                ior: 156,
+                rim_light: 82,
+                specular: 115,
+                edge_absorption: 118,
+                rim_width: 100,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
+            },
+            motion: LiquidMotion::bubble(),
+        }
+    }
+
+    /// Readable light-mode architectural liquid glass card (bright white frost with vibrant backdrop
+    /// saturation, convex bezel edge bend, and whisper-thin daylight edge definition).
+    pub const fn card_light() -> Self {
+        Self {
+            frost: BackdropBlur::new(5)
+                .tint(Color(255, 255, 255, 168))
+                .saturation(145)
+                .contrast(102),
+            optics: Optics {
+                bevel: 18,
+                displacement: 18,
+                dispersion: 6,
+                magnification: 102,
+                ior: 150,
+                rim_light: 42,
+                specular: 75,
+                edge_absorption: 95,
+                rim_width: 90,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
+            },
+            motion: LiquidMotion::bubble(),
+        }
+    }
+
+    /// Readable dark-mode architectural liquid glass card (smoked charcoal frost with vibrant backdrop
+    /// saturation, convex bezel edge bend, and crisp 0.95px directional rim highlight).
+    pub const fn card_dark() -> Self {
+        Self {
+            frost: BackdropBlur::new(6)
+                .tint(Color(26, 28, 34, 140))
+                .saturation(148)
+                .contrast(102),
+            optics: Optics {
+                bevel: 18,
+                displacement: 18,
+                dispersion: 7,
+                magnification: 102,
+                ior: 150,
+                rim_light: 62,
+                specular: 95,
+                edge_absorption: 110,
+                rim_width: 95,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
+            },
+            motion: LiquidMotion::bubble(),
         }
     }
 
@@ -179,11 +398,15 @@ impl LiquidGlass {
                 dispersion: 16,
                 magnification: 107,
                 ior: 162,
-                rim_light: 120,
-                specular: 150,
-                edge_absorption: 155,
-                rim_width: 190,
+                rim_light: 88,
+                specular: 120,
+                edge_absorption: 145,
+                rim_width: 130,
+                tail_x: 0,
+                tail_y: 0,
+                tail_blend: 0,
             },
+            motion: LiquidMotion::bubble(),
         }
     }
 
@@ -247,6 +470,24 @@ impl LiquidGlass {
     pub fn rim_width(mut self, hundredths_px: u8) -> Self {
         self.optics.rim_width = hundredths_px.min(250);
         self
+    }
+    /// Optional trailing liquid droplet smoothly blended (`smin`) into the glass silhouette
+    /// when sliding or morphing. `(dx, dy)` are logical-pixel offsets from the glass center
+    /// (`-64..=64`), and `blend` is the smooth-minimum neck radius (`0..=48`, `0` disables).
+    pub fn droplet_tail(mut self, dx: i8, dy: i8, blend: u8) -> Self {
+        self.optics.tail_x = dx.clamp(-64, 64);
+        self.optics.tail_y = dy.clamp(-64, 64);
+        self.optics.tail_blend = blend.min(48);
+        self
+    }
+    /// Configure sliding bubble swell, droplet tail, and landing jelly physics when used on tabs.
+    pub const fn motion(mut self, motion: LiquidMotion) -> Self {
+        self.motion = motion;
+        self
+    }
+    /// Read the active sliding [`LiquidMotion`] configuration.
+    pub const fn motion_config(&self) -> LiquidMotion {
+        self.motion
     }
 }
 
