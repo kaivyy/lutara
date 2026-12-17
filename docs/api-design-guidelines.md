@@ -115,9 +115,17 @@ snapshot. Keep decorative marks out of the focus chain.
 | SectionHeader::new | Title, optional subtitle, trailing action | Activate optional action button | Two labels plus optional button |
 | FieldGroup::new | Label, description, control, inline error | Delegates focus/input to wrapped control | Wrapper column |
 | KeyValue::new | Aligned key and value Labels | Display only | Two labels |
-| visual::Chart::pie | Canvas drawing | Caller handles polar pie_hit_test | Up to 64 slices |
-| visual::Chart::donut | Canvas drawing with inner hole | Caller handles polar pie_hit_test | Up to 64 slices |
-| visual::Chart::radar | Multi-axis polar grid and polygon series | Display only, normalized 0–1 values | 3–16 axes, up to 16 series |
+| CircularSlider::new | 270-degree dial (`::new`) or 360-degree ring (`::ring`) Slider semantics | Polar arc drag, vertical knob drag, arrows, Home/End, slider_change | Bounded ticks + radial strokes (`0 B` heap when default) |
+| DonutChart::pie | Canvas drawing + optional legend Labels (`hit_test` helper) | Display + app hover/select hit-test (also `visual::Chart::pie`) | Up to 64 slices |
+| DonutChart::new | Canvas drawing with center readout + optional LiquidGlass hub | Display + app hover/select hit-test (also `visual::Chart::donut` / `donut_styled`) | Up to 64 slices |
+| RadialBarChart::new | Concentric multi-ring Canvas drawing + optional legend Labels | Display only, normalized percent rings (`0..=100%`) | Up to 24 rings |
+| RadarChart::new | Multi-axis polar Canvas drawing + optional legend Labels | Display only, normalized 0–1 values (also `visual::Chart::radar`) | 3–16 axes, up to 16 series |
+| FunnelChart::new | Stage trapezoid Canvas drawing with contrast-safe labels | Display only, conversion rates from stage totals | Up to 16 stages |
+| BarChart::new | Grouped/stacked vertical or horizontal Canvas bars + legend | Display + active crosshair/tooltip sample (also `visual::Chart::bar`) | Caller-supplied bars |
+| LineChart::new | Multi-series spline/linear/stepped Canvas drawing + legend | Display + active crosshair/tooltip sample (also `visual::Chart::trace`) | Caller-supplied series |
+| AreaChart::new | Gradient/stacked smooth area Canvas drawing + legend | Display + active crosshair/tooltip sample (also `visual::Chart::band`) | Caller-supplied series |
+| HeatmapChart::new | Bounded 2D matrix Canvas cells with optional color scale | Display only with auto WCAG cell contrast (also `visual::Heatmap::new`) | Caller-supplied cells |
+| Sparkline::line | Compact Canvas trend (`::line`, `::area`, `::bars`) | Display only, zero axes chrome | Caller-supplied samples |
 
 Use `lutara::prelude::*` for these development APIs. Retain `Row::date_picker`,
 `Row::time_picker` and `List::checklist` for numeric entry and large sources.

@@ -42,12 +42,33 @@ pub struct Overlay {
     pub(super) disabled: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(
+    not(feature = "text"),
+    allow(
+        dead_code,
+        reason = "overlay surface paint overrides are consumed only by render profiles"
+    )
+)]
+pub(super) struct OverlaySurface {
+    pub fill: Option<crate::Color>,
+    pub border: Option<crate::Color>,
+    pub border_width: Option<u8>,
+    pub radius: Option<u8>,
+    pub shadow: Option<u8>,
+    pub shadow_color: Option<crate::Color>,
+    pub shadow_offset: Option<(i8, i8)>,
+    pub blur: Option<crate::BackdropBlur>,
+    pub glass: Option<crate::LiquidGlass>,
+}
+
 pub(super) struct Spec {
     pub role: Role,
     pub selected: Option<u64>,
     pub items: Vec<MenuItem>,
     body: Option<String>,
     content: Option<Box<dyn Fn() -> Column>>,
+    pub surface: OverlaySurface,
 }
 
 impl Overlay {
@@ -60,6 +81,7 @@ impl Overlay {
                 items: Vec::new(),
                 body: None,
                 content: None,
+                surface: OverlaySurface::default(),
             },
             disabled: false,
         }
@@ -127,6 +149,54 @@ impl Overlay {
         self.spec.body = Some(body.into());
         self
     }
+    /// Override the open overlay panel background fill color.
+    pub fn fill(mut self, color: crate::Color) -> Self {
+        self.spec.surface.fill = Some(color);
+        self
+    }
+    /// Override the open overlay panel border color (also applies over `backdrop` / `liquid_glass`).
+    pub fn border(mut self, color: crate::Color) -> Self {
+        self.spec.surface.border = Some(color);
+        self
+    }
+    /// Override the open overlay panel border width in logical pixels (`1..=6`).
+    pub fn border_width(mut self, pixels: u8) -> Self {
+        self.spec.surface.border_width = Some(pixels.clamp(1, 6));
+        self
+    }
+    /// Override the open overlay panel corner radius in logical pixels.
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.spec.surface.radius = Some(pixels);
+        self
+    }
+    /// Override the open overlay drop-shadow softness (`0` disables, `1..=32` logical pixels).
+    pub fn shadow(mut self, pixels: u8) -> Self {
+        self.spec.surface.shadow = Some(pixels.min(32));
+        self
+    }
+    /// Override the open overlay drop-shadow RGBA tint color.
+    pub fn shadow_color(mut self, color: crate::Color) -> Self {
+        self.spec.surface.shadow_color = Some(color);
+        self
+    }
+    /// Override the open overlay drop-shadow `(dx, dy)` offset in logical pixels (`-32..=32`).
+    pub fn shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        self.spec.surface.shadow_offset = Some((dx.clamp(-32, 32), dy.clamp(-32, 32)));
+        self
+    }
+    /// Render the open overlay panel with a plain frosted [`crate::BackdropBlur`] surface.
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.spec.surface.blur = Some(blur);
+        self.spec.surface.glass = None;
+        self
+    }
+    /// Render the open overlay panel (menu, popover, select, dialog, drawer, sheet)
+    /// as a real optical [`crate::LiquidGlass`] surface.
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.spec.surface.glass = Some(glass);
+        self.spec.surface.blur = None;
+        self
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -173,6 +243,14 @@ pub(super) struct Open {
     pub step: i32,
     pub items_first: usize,
     pub rich: bool,
+    #[cfg_attr(
+        not(feature = "text"),
+        allow(
+            dead_code,
+            reason = "overlay surface paint overrides are consumed only by render profiles"
+        )
+    )]
+    pub surface: OverlaySurface,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -492,6 +570,7 @@ impl Ui {
         // Extract immutable description/item specs before mutating self.layout.
         let body_text = spec.body.clone();
         let selected_key = spec.selected;
+        let surface = spec.surface;
         let items: Vec<(u64, String, bool)> = spec
             .items
             .iter()
@@ -624,6 +703,7 @@ impl Ui {
             step,
             items_first,
             rich: has_rich,
+            surface,
         };
         let stack_idx = self.open.len();
         self.open.push(open);

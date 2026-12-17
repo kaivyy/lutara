@@ -227,7 +227,7 @@ impl Plan {
     pub fn leaf(&mut self, i: usize, index: usize, node: &Node, intrinsic: bool) {
         let s = &mut self.slots[i];
         s.target = Target::Leaf(index);
-        let wrap = matches!(node.leaf.appearance, Appearance::Label { wrap: true });
+        let wrap = matches!(node.leaf.appearance, Appearance::Label { wrap: true, .. });
         if !wrap {
             s.style.size.height = length(node.leaf.size(0).1 as f32);
         }
@@ -388,7 +388,7 @@ impl LayoutPartialTree for Solver<'_, '_> {
                         height: h,
                     };
                 };
-                let wrap = matches!(leaf.appearance, Appearance::Label { wrap: true });
+                let wrap = matches!(leaf.appearance, Appearance::Label { wrap: true, .. });
                 let width = wrap.then(|| {
                     input
                         .known_dimensions

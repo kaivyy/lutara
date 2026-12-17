@@ -1,7 +1,7 @@
 //! Bounded calendar and time controls. The caller commits changes.
 use crate::{
-    Align, Button, ButtonSize, ButtonVariant, Column, ElementId, Label, LabelTone, MenuItem,
-    Overlay, Row, Width,
+    Align, Button, ButtonSize, ButtonStyle, ButtonVariant, Column, ElementId, IconKind, Label,
+    LabelTone, MenuItem, Overlay, Row, TextAlign, Width,
 };
 
 const MONTHS: [&str; 12] = [
@@ -80,6 +80,7 @@ pub struct DatePicker {
     end: Date,
     prev_label: String,
     next_label: String,
+    custom_nav: bool,
     months: [&'static str; 12],
     weekdays: [&'static str; 7],
     day_variant: ButtonVariant,
@@ -96,6 +97,7 @@ impl DatePicker {
             end: selected,
             prev_label: "Previous".to_owned(),
             next_label: "Next".to_owned(),
+            custom_nav: false,
             months: MONTHS,
             weekdays: DAYS,
             day_variant: ButtonVariant::Ghost,
@@ -118,6 +120,7 @@ impl DatePicker {
     pub fn nav_labels(mut self, prev: impl Into<String>, next: impl Into<String>) -> Self {
         self.prev_label = prev.into();
         self.next_label = next.into();
+        self.custom_nav = true;
         self
     }
     /// Override the 12 month display names (January..December).
@@ -167,44 +170,53 @@ impl DatePicker {
         let date = self.visible;
         let (year, month, _) = date.parts();
         let mut calendar = Column::nested(self.scope).keyed(0).spacing(0, self.gap);
-        let nav = |key, label: &str, delta| {
-            Button::themed(key, label)
+        let nav = |key, label: &str, icon: IconKind, delta| {
+            let mut b = Button::themed(key, if self.custom_nav { label } else { "" })
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Compact)
-                .disabled(date.shift(delta).is_none())
+                .disabled(date.shift(delta).is_none());
+            if !self.custom_nav {
+                b = b
+                    .icon(icon)
+                    .style(ButtonStyle::new().padding(6, 5).radius(8));
+            }
+            b
         };
         calendar = calendar.row(
             Row::new(self.scope)
                 .keyed(1)
                 .align(Align::Center)
                 .spacing(0, 8)
-                .button(nav("previous_month", &self.prev_label, -1))
+                .button(nav(
+                    "previous_month",
+                    &self.prev_label,
+                    IconKind::ChevronLeft,
+                    -1,
+                ))
                 .width(Width::Content)
-                .column(
-                    Column::nested("caption")
-                        .spacing(0, 0)
-                        .align(Align::Center)
-                        .label(
-                            Label::themed(
-                                "month",
-                                format!("{} {year}", self.months[month as usize - 1]),
-                            )
-                            .tone(LabelTone::Subheading),
-                        )
-                        .width(Width::Content),
+                .label(
+                    Label::themed(
+                        "month",
+                        format!("{} {year}", self.months[month as usize - 1]),
+                    )
+                    .tone(LabelTone::Subheading)
+                    .align(TextAlign::Center),
                 )
-                .button(nav("next_month", &self.next_label, 1))
+                .button(nav(
+                    "next_month",
+                    &self.next_label,
+                    IconKind::ChevronRight,
+                    1,
+                ))
                 .width(Width::Content),
         );
         let mut names = Row::new("weekdays").keyed(2).spacing(0, 4);
         for (idx, day) in DAYS.iter().enumerate() {
-            names = names.column(
-                Column::nested(day)
-                    .spacing(0, 0)
-                    .align(Align::Center)
-                    .label(Label::themed(day, self.weekdays[idx]).tone(LabelTone::Muted))
-                    .width(Width::Content),
-            )
+            names = names.label(
+                Label::themed(day, self.weekdays[idx])
+                    .tone(LabelTone::Caption)
+                    .align(TextAlign::Center),
+            );
         }
         calendar = calendar.row(names);
         let offset = date.monday_offset();
@@ -231,7 +243,8 @@ impl DatePicker {
                             .button(
                                 Button::themed("day", d.2.to_string())
                                     .size(ButtonSize::Compact)
-                                    .variant(variant),
+                                    .variant(variant)
+                                    .style(ButtonStyle::new().padding(4, 4).radius(8)),
                             ),
                     )
                 };

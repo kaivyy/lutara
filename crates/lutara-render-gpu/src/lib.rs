@@ -1430,6 +1430,9 @@ impl Batch {
                                 [offset, 0, 5 + gradient_kind(g) as u32]
                             }
                             Effect::Shadow(blur) => [(f32::from(*blur) * scale).to_bits(), 0, 4],
+                            Effect::Border(width) => {
+                                [(f32::from(*width) * scale).max(0.5).to_bits(), 0, 9]
+                            }
                             Effect::Gradient(g) => {
                                 let (kind, Color(r, g, b, a)) = match *g {
                                     Gradient::Horizontal(_, c) => (1, c),

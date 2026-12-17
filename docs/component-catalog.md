@@ -24,38 +24,39 @@ Keyboard actions on composites apply to their individual children.
 
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
-| Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost and destructive skins |
+| Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost, destructive skins, `ButtonStyle` (including `border_width`, `shadow`, `shadow_color`, `shadow_offset`), plus optional `.backdrop(BackdropBlur)` and `.liquid_glass(...)` |
 | IconButton | Button::icon | composed | Keep an accessible text label. Icon-only hiding is not implied |
 | ToggleButton | Checkbox::new | composed | Boolean proposal with Space, checkbox semantics |
 | SplitButton | SplitButton::new | new | Primary button and labelled menu have separate focus (`Row::split_button` also supported). Supply distinct keys |
 | ButtonGroup | Row::toolbar | composed | Group commands without sharing pressed state |
-| ToggleGroup | ToggleGroup::new | new | Single- or multi-choice toggle bar with customizable active/inactive variants |
-| CopyButton | CopyButton::new | new | Stateful copy trigger with customizable idle/copied text and button style |
-| Label | Label::themed | existing | Heading, subheading, body, muted or caption tone with `.text()`, `.color()`, `.font_size()`, `.text_style()` |
-| TextInput | TextInput::new | existing | Editable single line, selection and app-approved text changes |
+| ToggleGroup | ToggleGroup::new | new | Single- or multi-choice toggle bar with customizable active/inactive variants, `ButtonStyle`, and optional `.liquid_glass(...)` |
+| CopyButton | CopyButton::new | new | Stateful copy trigger with crisp `Copy`/`Check` icons (`.icons(...)` / `.no_icon()`), customizable idle/copied text and button style |
+| Label | Label::themed | existing | Heading (700), subheading (600), body, muted or caption tone with `.text()`, `.color()`, `.font_size()`, `.text_style()`, and `.align(TextAlign)` |
+| TextInput | TextInput::new | existing | Editable single line, selection, app-approved text changes, `.hide_label(bool)`, `.text_align(TextAlign)`, `.backdrop(...)`, and `.liquid_glass(...)` |
 | TextArea | TextArea::new | existing | Form-sized multiline editing, no large document model |
 | PasswordInput | PasswordInput::new | existing | Redacted semantics, no secure erasure guarantee |
 | NumberInput | NumericInput::new | existing | Integer draft (`NumberInput` alias exported in `prelude`), read numeric_change on commit |
 | SearchInput | SearchInput::new | new | Customizable placeholder and clear label (`Row::search_field` also supported), caller filters |
 | InputGroup | InputGroup::new | new | Prefix/suffix badges and trailing action grouped with a `TextInput` |
 | MaskedInput | MaskedInput::new | new | Deterministic `#`/`A`/`*` slot formatting and raw extraction (`format_masked`/`extract_raw`) with customizable placeholder/error |
-| OTPInput | OtpInput::new | new | Bounded 4–8 slot passcode input with paste sanitization (`sanitize_paste`) and optional `PasswordInput` masking |
+| OTPInput | OtpInput::new | new | Bounded 4–8 centered square passcode slots (`.slot_width()`, `.show_labels()`) with paste sanitization (`sanitize_paste`) and optional `PasswordInput` masking |
 | Checkbox | Checkbox::new | existing | Space and pointer propose checked state |
 | RadioButton | RadioOption::new | existing | Labelled group option, no separate standalone selection model |
 | RadioGroup | RadioGroup::new | existing | Arrows navigate eligible options, app owns selection |
 | Switch | Switch::new | existing | Space toggles a boolean proposal |
-| Slider | Slider::new | existing | Positive step, Home and End, arrow or pointer changes |
-| RangeSlider | RangeSlider::new | new | Shared interval indicator bar plus independently accessible lower/upper thumbs with customizable labels/step (`Column::range_slider` preserved) |
+| Slider | Slider::new | existing | Positive step, Home/End, arrow/pointer input, plus zero-hardcoded `SliderStyle` track/thumb overrides (`track_height`, `track_radius`, `track_border`, `thumb_size`, `thumb_radius`, `thumb_border_width(0)`, `thumb_shadow`, `press_swell`) and optional `thumb_backdrop` / `thumb_liquid_glass` / `liquid_thumb()` (`0 B` heap when default) |
+| RangeSlider | RangeSlider::new | new | Unified single-track dual-thumb range slider with highlighted interval, midpoint hit-testing, spring motion, independently accessible lower/upper thumbs, and full `SliderStyle` + `thumb_backdrop` / `thumb_liquid_glass` / `liquid_thumb()` customization (`Column::range_slider` preserved) |
+| CircularSlider | CircularSlider::new | new | Interactive 270-degree rotary dial (`::new`) and 360-degree ring (`::ring`) sharing `Role::Slider`, keyboard navigation, and `Ui::slider_change`, with direct polar arc dragging, vertical center-knob dragging, radial ticks, `CircularSliderStyle`, and optional `LiquidGlass` / `BackdropBlur` center domes and arc thumbs |
 | Select | Select::new | new | Beginner-friendly builder over `Overlay::select` with customizable trigger label and `text_style` |
 | MultiSelect | MultiSelect::new | new | Search, selection summary and removable checks up to 128 unique IDs (`SelectOption`, localized labels); use `List::checklist` for larger sources |
 | ComboBox | ComboBox::new | new | Searchable `TextInput` paired with filtered `Overlay::select` menu up to 128 options, customizable placeholder/trigger |
 | Autocomplete | Row::suggestions | composed | Local query and explicit results menu, no asynchronous completion or inline IME candidate list |
-| DatePicker | DatePicker::new | new | Monday-first Gregorian month (years 1–9999) with customizable nav/month/weekday labels and variants; `Row::date_picker` preserved |
+| DatePicker | DatePicker::new | new | Monday-first Gregorian month (years 1–9999) with crisp chevron nav icons (overridable via `.nav_labels()`), centered headers, and customizable month/weekday/variant styles; `Row::date_picker` preserved |
 | DateFields | Row::date_picker | composed | Direct Gregorian numeric entry |
 | TimeFields | Row::time_picker | composed | Direct 24-hour numeric entry |
 | DateRangePicker | DateRange::picker | composed | Anchor and second date in either order. App commits proposals |
 | TimePicker | Row::time_choices | new | 24-hour numeric fields plus one to six presets. No time zone conversion |
-| Rating | Rating::new | new | Discrete 1–10 interactive rating buttons with customizable filled/empty symbols |
+| Rating | Rating::new | new | Discrete 1–10 interactive rating bar using centered vector star icons by default with customizable `.icons(...)`, `.active_color()`, `.empty_color()`, `.icon_size()`, or text `.symbols(...)` |
 | TagInput | TagInput::new | new | Up to 16 removable tag chips plus add input with customizable placeholder and labels |
 | ColorPicker | workspace::color_editor | existing | RGBA channels, HSV alternative via hsv_editor |
 | FilePicker | Button::themed | composed | App opens authorized OS adapter, no built-in file access |
@@ -67,7 +68,7 @@ Keyboard actions on composites apply to their individual children.
 
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
-| Tabs | Tabs::new | new | Selected key and arrow traversal (`Row::tabs` preserved) |
+| Tabs | Tabs::new | new | Selected key, arrow traversal, `.tab_style(...)`, `.glass_pill()`, `.liquid_glass(...)`, `.backdrop(...)`, `.liquid_motion(LiquidMotion)`, `.track(...)`, `.glass_bar(...)`, `.blur_bar(...)`, `.size(...)`, `.padding(...)`, `.gap(...)`, and universal sliding spring indicators under `Ui::set_transitions(true)` (`Row::tabs` preserved) |
 | SegmentedControl | Row::tabs | composed | Use only for page switching, use radio options for values |
 | Sidebar | Column::sidebar | existing | Navigation item proposals |
 | NavigationRail | Column::sidebar | composed | Narrow labelled navigation |
@@ -93,10 +94,10 @@ Keyboard actions on composites apply to their individual children.
 | HoverCard | HoverCard::new | new | Rich preview popover with customizable trigger, body, and lazy content |
 | Toast | Toast::new | new | App dismissal with customizable dismiss label (`Row::toast` preserved) |
 | NotificationCenter | List::items | composed | App owns retained notifications and read state |
-| Alert | Callout::new | new | Tone-styled callout card (`CalloutTone`) with customizable tag, title, body, and surface |
-| Banner | Banner::new | new | Full-width status banner with tone badge, optional action, and customizable dismiss label |
-| ProgressBar | ProgressBar::new | existing | Committed percent |
-| CircularProgress | CircularProgress::new | new | Determinate 0–100% progress with customizable label and percentage badge readout |
+| Alert | Callout::new | new | Tone-styled callout card (`CalloutTone`) with semantic icon (`.icon()` / `.no_icon()`), tight badge, customizable title, body, and surface |
+| Banner | Banner::new | new | Full-width status banner with semantic icon (`.icon()` / `.no_icon()`), tone badge, optional action, and customizable dismiss label |
+| ProgressBar | ProgressBar::new | existing | Committed percent with spring transitions under `Ui::set_transitions(true)` and `.fill()`, `.track()`, `.radius()` overrides |
+| CircularProgress | CircularProgress::new | new | Determinate 0–100% analytic anti-aliased radial ring with rounded caps, centered readout, spring transitions, and `.size()`, `.thickness()`, `.fill()`, `.track()` customization |
 | Spinner | Spinner::new | existing | Active-only motion |
 | Skeleton | Skeleton::new | existing | Static placeholder |
 | EmptyState | EmptyState::new | new | Optional icon, customizable heading/detail typography and action (`Column::empty_state` preserved) |
@@ -107,7 +108,7 @@ Keyboard actions on composites apply to their individual children.
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
 | Card | Card::new | existing | Nested column, opt-in material |
-| Badge | Badge::new | existing | Compact status label |
+| Badge | Badge::new | existing | Auto-measured compact status pill with `BadgeVariant` plus `.width()`, `.fill()`, `.foreground()`, `.border()`, `.border_width()`, `.radius()`, `.shadow()`, `.shadow_color()`, `.shadow_offset()`, `.backdrop()`, and `.liquid_glass(...)` |
 | Chip | Checkbox::new | composed | Use checkboxes for selection, no token removal implied |
 | Tag | Badge::new | composed | Label only |
 | Avatar | Avatar::new | existing | Name or supplied pixels |
@@ -138,7 +139,7 @@ Keyboard actions on composites apply to their individual children.
 | Row | Row::new | existing | Horizontal keyed group |
 | Stack | Stack::new | existing | Ordered layers |
 | ScrollArea | ScrollArea::new | existing | Wheel and scrollbar proposals |
-| Icon | Icon::vector | existing | Caller vectors, bounded paths |
+| Icon | Icon::vector | existing | 47 centered built-in analytic SDF icons + caller `VectorIcon` SVG paths and `IconProvider`, all supporting `.size()`, `.color()`, `.stroke_width()`, and `.rotation()` |
 | LoadingIndicator | LoadingIndicator::new | existing | Labelled feedback |
 | Custom | Custom::new | existing | Application-defined behavior and semantics |
 
@@ -150,19 +151,21 @@ Keyboard actions on composites apply to their individual children.
 | HexView | HexView::new | existing | Bounded byte windows and application changes |
 | Canvas | Canvas | existing | CPU drawing with bounded masks |
 | Waveform | plot::Stream | existing | Bounded ring and peak-preserving envelope |
-| Heatmap | visual::Heatmap::new | existing | Viewport cells and hit testing |
-| LineChart | visual::Chart::trace | existing | Trace breaks on missing samples |
-| AreaChart | visual::Chart::band | existing | Explicit lower and upper bounds |
-| BarChart | visual::Chart::bar | existing | Data-space rectangles |
+| Heatmap | HeatmapChart::new | enhanced | Declarative 2D matrix with rounded cells, custom multi-stop color ramp, auto WCAG contrast values, and scale bar, plus low-level `visual::Heatmap` viewport cells |
+| LineChart | LineChart::new | enhanced | Declarative smooth monotone cubic spline / straight / stepped multi-series line chart with crosshair + tooltip, plus low-level `visual::Chart::trace` |
+| AreaChart | AreaChart::new | enhanced | Declarative smooth vertical-gradient and stacked area chart, plus low-level `visual::Chart::band` |
+| BarChart | BarChart::new | enhanced | Declarative vertical/horizontal, grouped/stacked rounded bar chart with active tooltip and legend, plus low-level `visual::Chart::bar` |
 | ScatterPlot | visual::Chart::scatter | existing | Caller supplies points |
-| PieChart | visual::Chart::pie | new | Bounded up to 64 slices with polar `pie_hit_test` and customizable slice colors |
-| DonutChart | visual::Chart::donut | new | Bounded ring chart (`inner_ratio` `0.0..0.92`) with center-hole exclusion in `pie_hit_test` |
+| PieChart | DonutChart::pie | enhanced | Declarative analytic anti-aliased pie chart with radial slice gaps, active explode, `hit_test`, and legend, plus low-level `visual::Chart::pie` |
+| DonutChart | DonutChart::new | enhanced | Declarative analytic anti-aliased donut chart with `pad_angle`, `rounded_caps`, active explode, center KPI label, optional `LiquidGlass`/`BackdropBlur` hub, and `hit_test` / `visual::Chart::donut_styled` |
+| RadialBarChart | RadialBarChart::new | new | Declarative concentric multi-ring KPI / Activity progress chart with rounded analytic arcs, centered readout, and legend |
+| FunnelChart | FunnelChart::new | new | Declarative conversion pipeline funnel with analytic anti-aliased rounded trapezoids and contrast-safe conversion rates |
 | Histogram | visual::Chart::histogram_bins | enhanced | Finite ordered edges, 1–256 bins, saturating counts |
 | CandlestickChart | visual::Chart::candle | new | One OHLC proposal per call, caller selects visible data and color |
-| Sparkline | visual::Chart::trace | composed | Compact trace without axes |
-| Gauge | ProgressBar::new | composed | Linear percentage only |
-| RadarChart | visual::Chart::radar | new | Bounded 3–16 radial axes, 1–8 grid rings, and normalized polygon series with fill/stroke |
-| StackedCharts | visual::Chart::bar | composed | Supply adjacent intervals |
+| Sparkline | Sparkline::line | enhanced | Declarative inline trend sparkline (`Sparkline::line` spline, `Sparkline::area` gradient fill, or `Sparkline::bars` mini bars) for KPI cards and dense tables |
+| Gauge | CircularSlider::new | composed | Interactive 270-degree/360-degree circular dial & ring gauge (pair with `CircularProgress::new` for read-only telemetry gauges) |
+| RadarChart | RadarChart::new | enhanced | Declarative analytic anti-aliased spider/circular radar chart with translucent series polygons, ringed dots, perimeter axis labels, and legend, plus low-level `visual::Chart::radar` |
+| StackedCharts | BarChart::mode | composed | First-class stacked bar (`BarChart::mode(BarMode::Stacked)`) and stacked smooth area (`AreaChart::stacked(true)`) chart modes |
 | Legend | Label::themed | composed | App supplies series labels and visibility |
 | Crosshair | visual::View::crosshair | existing | Local clipping |
 | TooltipValue | visual::Chart::tooltip | existing | Caller supplies sample |

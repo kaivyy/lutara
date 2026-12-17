@@ -98,7 +98,7 @@ impl Plan {
         let [l, t, rgt, btm] = physical(b).edges().map(|x| x as f32);
         let hx = (rgt - l) * 0.5;
         let hy = (btm - t) * 0.5;
-        let (mode, p0, p1, p2, p3, p4, p5, p6, margin) = match optics {
+        let (mode, p0, p1, p2, p3, p4, p5, p6, p7, margin) = match optics {
             None => (
                 0u32,
                 0.0f32,
@@ -108,6 +108,7 @@ impl Plan {
                 1.48f32,
                 0.0f32,
                 u32::from_le_bytes([100, 100, 115, 0]),
+                0u32,
                 0.0f32,
             ),
             Some(BackdropOptics::Liquid(g)) => {
@@ -120,6 +121,9 @@ impl Plan {
                 };
                 let max_shift =
                     (disp + mag_margin).min(64.0) * (1. + f32::from(g.dispersion) * 0.01);
+                let tx = (f32::from(g.tail_x) * scale).round().clamp(-127.0, 127.0) as i8;
+                let ty = (f32::from(g.tail_y) * scale).round().clamp(-127.0, 127.0) as i8;
+                let tb = (f32::from(g.tail_blend) * scale).round().clamp(0.0, 120.0) as u8;
                 (
                     1u32,
                     g.bevel as f32 * scale,
@@ -129,6 +133,7 @@ impl Plan {
                     g.ior as f32 * 0.01,
                     g.rim_light as f32 * 0.01,
                     u32::from_le_bytes([g.specular, g.edge_absorption, g.rim_width, 0]),
+                    u32::from_le_bytes([tx as u8, ty as u8, tb, 0]),
                     max_shift,
                 )
             }
@@ -144,6 +149,7 @@ impl Plan {
                     f.highlight as f32 * 0.01,
                     f32::from(f.depth) * 0.01,
                     u32::from_le_bytes([100, 100, 115, 0]),
+                    0u32,
                     shift_px * (1. + f32::from(f.dispersion) * 0.01),
                 )
             }
@@ -193,6 +199,7 @@ impl Plan {
             p4.to_bits(),
             p5.to_bits(),
             p6,
+            p7,
         ];
         if stream.len() + words.len() * 4 > MAX_UPLOAD {
             return Err("backdrop parameters exceed scene upload budget".into());

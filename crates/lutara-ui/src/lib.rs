@@ -1,9 +1,15 @@
 //! Lutara widget builders, Taffy flex resolution, input dispatch, motion, and semantics.
 #![forbid(unsafe_code)]
 
+pub mod charts;
 mod components_ext;
 mod core;
 mod pickers;
+pub use charts::{
+    AreaChart, BarChart, BarMode, BarOrientation, ChartLegend, ChartSeries, ChartSlice, ChartStyle,
+    DEFAULT_CHART_PALETTE, DonutChart, FunnelChart, HeatmapChart, LineChart, RadarChart,
+    RadialBarChart, Sparkline,
+};
 pub use components_ext::{
     ActionBar, AlertDialog, AspectRatioContainer, Banner, Breadcrumb, Callout, CalloutTone,
     CircularProgress, ComboBox, CopyButton, Dialog, Drawer, DrawerSide, EmptyState, FieldGroup,
@@ -20,13 +26,14 @@ pub mod workspace;
 
 pub use lutara_core::{
     BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
-    ChromeCapabilities, Color, ColorSpace, ControlsSide, CursorIcon, CustomMaterial,
-    EffectDiagnostic, EffectLimit, EffectOutcome, ExternalSurface, FillRule, FlutedGlass, Gradient,
-    IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus, LabelTone, LineCap,
-    LiquidGlass, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material, MultiGradient, Palette, Ramp, Rect,
-    ResizeEdge, RgbaImage, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms, Spacing,
-    SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
-    Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
+    ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide, CursorIcon,
+    CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, ExternalSurface, FillRule,
+    FlutedGlass, Gradient, IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus,
+    LabelTone, LineCap, LiquidGlass, LiquidMotion, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material,
+    MultiGradient, Palette, Ramp, Rect, ResizeEdge, RgbaImage, Scene, ScrollbarStyle, ShaderSpec,
+    ShaderUniforms, SliderStyle, Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle,
+    TabStyle, TextAlign, TextStyle, Theme, Typography, VectorIcon, VectorOp, VectorPaint,
+    WindowAction, WindowChrome, WindowDecorations, color, palette,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
@@ -34,18 +41,18 @@ pub use text::TextEngine;
 pub use ui::CustomPaint;
 pub use ui::{
     Accordion, Action, Align, Avatar, Badge, Button, BytesHexSource, Card, CellAlign, CellContent,
-    CellCoord, CellRange, CellTone, Checkbox, CollectionItem, CollectionNavigation, CollectionStep,
-    Column, Custom, CustomLayout, DataGrid, DataGridSource, Drawing, DrawingItem, DrawingTarget,
-    Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES, GRID_CLIPBOARD_MAX_CELLS,
-    GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights, GridSemantic, GridStyle,
-    HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane, HexSelection,
-    HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource, Image, Input, Justify,
-    Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange, MenuItem, NumericInput,
-    Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState, ProgressBar, RadioChange,
-    RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea, ScrollState, SemanticNode,
-    SemanticTree, SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState,
-    SortDirection, Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target,
-    TextArea, TextChange, TextInput, Ui, Width,
+    CellCoord, CellRange, CellTone, Checkbox, CircularSlider, CollectionItem, CollectionNavigation,
+    CollectionStep, Column, Custom, CustomLayout, DataGrid, DataGridSource, Drawing, DrawingItem,
+    DrawingTarget, Easing, EditableText, ElementId, GRID_CLIPBOARD_MAX_BYTES,
+    GRID_CLIPBOARD_MAX_CELLS, GRID_MAX_SELECTION_RANGES, GridColumn, GridEvent, GridRowHeights,
+    GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
+    HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
+    Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
+    MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
+    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
+    Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
 };
 
 #[doc(hidden)]

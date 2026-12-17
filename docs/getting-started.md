@@ -108,7 +108,7 @@ use lutara::{
     Column, Electric, FlutedGlass, Label, LabelTone, LiquidGlass, Material, Rect, Row, Theme,
 };
 
-let brand = Theme::dark()
+let brand = Theme::zinc_dark()
     .accent(Color::rgb(56, 189, 248))
     .radii(10, 16, 14);
 
@@ -122,9 +122,15 @@ let view = Column::new("studio", Rect::new(0, 0, 640, 400))
             .button(
                 Button::themed("pill", "Custom")
                     .variant(ButtonVariant::Outline)
-                    .style(ButtonStyle::new().radius(16).padding(18, 8)),
+                    .style(ButtonStyle::new().radius(24).padding(18, 8)),
             )
-            .badge(Badge::new("ok", "Ready").variant(BadgeVariant::Success)),
+            .button(
+                Button::themed("glass_btn", "Liquid Action")
+                    .variant(ButtonVariant::Ghost)
+                    .liquid_glass(LiquidGlass::capsule().tint(Color(37, 99, 235, 110))),
+            )
+            .badge(Badge::new("ok", "Ready").variant(BadgeVariant::Success))
+            .badge(Badge::new("fx", "Glass").liquid_glass(LiquidGlass::capsule())),
     )
     .card(
         Card::new("Glass", Column::nested("g").label(Label::themed("l", "Optics")))

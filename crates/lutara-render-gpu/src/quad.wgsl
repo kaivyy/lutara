@@ -42,12 +42,16 @@ fn ramp(base:u32,kind:u32,point:vec2f,extent:vec2f)->vec4f{
         let radius = vertex.corner.z;
         let delta = abs(vertex.mask_position) - vertex.corner.xy + radius;
         let distance = length(max(delta, vec2f(0))) + min(max(delta.x, delta.y), 0.0) - radius;
-        if vertex.mask.z >= 5u {
+        if vertex.mask.z == 9u {
+            let w = max(bitcast<f32>(vertex.mask.x), 0.5);
+            let outer = clamp(0.5 - distance, 0.0, 1.0);
+            let inner = clamp(0.5 - (distance + w), 0.0, 1.0);
+            alpha *= max(outer - inner, 0.0);
+        } else if vertex.mask.z >= 5u {
             let ink=ramp(vertex.mask.x,vertex.mask.z,vertex.position.xy,vertex.corner.xy);
             alpha=ink.a*clamp(0.5-distance,0.,1.);
             return vec4f(ink.rgb*alpha,alpha);
-        }
-        if vertex.mask.z == 4u {
+        } else if vertex.mask.z == 4u {
             let t = clamp(0.5 - 0.5 * distance / bitcast<f32>(vertex.mask.x), 0.0, 1.0);
             let contact = clamp(3.*t-1.,0.,1.);
             alpha *= 0.55*t*t*(3.-2.*t)+0.45*contact*contact*(3.-2.*contact);

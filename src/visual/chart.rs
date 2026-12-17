@@ -489,37 +489,79 @@ impl Chart {
         slices: &[PieSlice],
         inner_ratio: f64,
     ) -> DrawResult<usize> {
+        self.donut_styled(canvas, slices, inner_ratio, PieStyle::default())
+    }
+
+    /// Render a styled pie/donut chart with optional angular slice padding (`pad_angle_deg`),
+    /// custom `start_angle_deg`, and active-slice radial explode pull-out.
+    pub fn donut_styled(
+        self,
+        canvas: &mut Canvas<'_>,
+        slices: &[PieSlice],
+        inner_ratio: f64,
+        style: PieStyle,
+    ) -> DrawResult<usize> {
         if slices.is_empty() || slices.len() > 64 || !inner_ratio.is_finite() {
             return Err(DrawError::Invalid);
         }
         let inner_ratio = inner_ratio.clamp(0.0, 0.92);
         let mut total = 0.0f64;
+        let mut non_zero = 0usize;
         for s in slices {
             if !s.value.is_finite() || s.value < 0.0 {
                 return Err(DrawError::Invalid);
+            }
+            if s.value > 0.0 {
+                non_zero += 1;
             }
             total += s.value;
         }
         if total <= 0.0 || !total.is_finite() {
             return Err(DrawError::Invalid);
         }
+        let explode_pad = if style.explode_index.is_some() {
+            style.explode_px.clamp(0.0, 24.0)
+        } else {
+            0.0
+        };
         let cx = self.view.l as f64 + self.view.w as f64 * 0.5;
         let cy = self.view.t as f64 + self.view.h as f64 * 0.5;
-        let outer_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 4.0).max(2.0);
+        let outer_r = (self.view.w.min(self.view.h) as f64 * 0.5 - 4.0 - explode_pad).max(2.0);
         let inner_r = outer_r * inner_ratio;
-        let mut start = -std::f64::consts::FRAC_PI_2;
+        let pad_rad = if non_zero > 1 && style.pad_angle_deg.is_finite() {
+            style.pad_angle_deg.clamp(0.0, 12.0).to_radians()
+        } else {
+            0.0
+        };
+        let mut start = if style.start_angle_deg.is_finite() {
+            style.start_angle_deg.to_radians()
+        } else {
+            -std::f64::consts::FRAC_PI_2
+        };
         let mut drawn = 0usize;
-        for s in slices {
+        for (idx, s) in slices.iter().enumerate() {
             if s.value == 0.0 {
                 continue;
             }
-            let sweep = (s.value / total) * std::f64::consts::TAU;
-            let end = start + sweep;
-            let steps = ((sweep * 24.0).ceil() as usize).clamp(4, 96);
+            let raw_sweep = (s.value / total) * std::f64::consts::TAU;
+            let end_raw = start + raw_sweep;
+            let half_pad = (pad_rad * 0.5).min(raw_sweep * 0.28);
+            let a0 = start + half_pad;
+            let a1 = end_raw - half_pad;
+            let sweep = (a1 - a0).max(1e-4);
+            let mid = (a0 + a1) * 0.5;
+            let shift = if style.explode_index == Some(idx) {
+                explode_pad
+            } else {
+                0.0
+            };
+            let scx = cx + shift * mid.cos();
+            let scy = cy + shift * mid.sin();
+            let steps = ((sweep * 28.0).ceil() as usize).clamp(4, 128);
             let mut path = Path::new();
             for i in 0..=steps {
-                let a = start + sweep * (i as f64 / steps as f64);
-                let pt = [cx + outer_r * a.cos(), cy + outer_r * a.sin()];
+                let a = a0 + sweep * (i as f64 / steps as f64);
+                let pt = [scx + outer_r * a.cos(), scy + outer_r * a.sin()];
                 if i == 0 {
                     path.move_to(pt);
                 } else {
@@ -528,16 +570,16 @@ impl Chart {
             }
             if inner_r > 0.5 {
                 for i in (0..=steps).rev() {
-                    let a = start + sweep * (i as f64 / steps as f64);
-                    path.line_to([cx + inner_r * a.cos(), cy + inner_r * a.sin()]);
+                    let a = a0 + sweep * (i as f64 / steps as f64);
+                    path.line_to([scx + inner_r * a.cos(), scy + inner_r * a.sin()]);
                 }
             } else {
-                path.line_to([cx, cy]);
+                path.line_to([scx, scy]);
             }
             canvas.scoped(Affine::default(), self.view.rect, 255, |c| {
                 c.draw(path.close(), Ink::Fill, s.color)
             })?;
-            start = end;
+            start = end_raw;
             drawn += 1;
         }
         Ok(drawn)
@@ -656,6 +698,30 @@ impl Chart {
             drawn += 1;
         }
         Ok(drawn)
+    }
+}
+
+/// Styling options for [`Chart::donut_styled`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieStyle {
+    /// Angular gap between neighboring slices in degrees (`0.0..=12.0`).
+    pub pad_angle_deg: f64,
+    /// Starting angle in degrees (`-90.0` = 12 o'clock).
+    pub start_angle_deg: f64,
+    /// Optional slice index pulled radially outward.
+    pub explode_index: Option<usize>,
+    /// Radial pull-out distance in logical pixels (`0.0..=24.0`).
+    pub explode_px: f64,
+}
+
+impl Default for PieStyle {
+    fn default() -> Self {
+        Self {
+            pad_angle_deg: 0.0,
+            start_angle_deg: -90.0,
+            explode_index: None,
+            explode_px: 0.0,
+        }
     }
 }
 

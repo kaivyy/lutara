@@ -345,7 +345,12 @@ macro_rules! visual_children {
         pub fn progress_bar(mut self, bar: ProgressBar) -> Self {
             self.$group.children.push(Child::Leaf(Leaf::Visual(
                 bar.label,
-                Visual::Progress(bar.percent),
+                Visual::Progress {
+                    percent: bar.percent,
+                    fill: bar.fill,
+                    track: bar.track,
+                    radius: bar.radius,
+                },
             )));
             self
         }
@@ -514,6 +519,11 @@ impl Column {
         self
     }
 
+    /// Add an interactive circular / rotary knob slider.
+    pub fn circular_slider(self, slider: super::CircularSlider) -> Self {
+        self.slider(slider.into_slider())
+    }
+
     pub fn column(mut self, column: Column) -> Self {
         self.group
             .children
@@ -565,6 +575,31 @@ impl Row {
 
     collection_helpers!(0);
     visual_children!(0);
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn ring_progress(
+        mut self,
+        label: Label,
+        percent: u8,
+        size: u16,
+        thickness: u8,
+        fill: Option<crate::Color>,
+        track: Option<crate::Color>,
+        show_percent: bool,
+    ) -> Self {
+        self.0.children.push(Child::Leaf(Leaf::Visual(
+            label,
+            Visual::RingProgress {
+                percent,
+                size,
+                thickness,
+                fill,
+                track,
+                show_percent,
+            },
+        )));
+        self
+    }
 
     pub fn label(mut self, label: Label) -> Self {
         self.0.children.push(Child::Leaf(Leaf::Label(label)));
@@ -625,6 +660,11 @@ impl Row {
     pub fn slider(mut self, slider: Slider) -> Self {
         self.0.children.push(Child::Leaf(Leaf::Slider(slider)));
         self
+    }
+
+    /// Add an interactive circular / rotary knob slider.
+    pub fn circular_slider(self, slider: super::CircularSlider) -> Self {
+        self.slider(slider.into_slider())
     }
 
     pub fn column(mut self, column: Column) -> Self {
@@ -696,6 +736,11 @@ impl Stack {
     pub fn slider(mut self, slider: Slider) -> Self {
         self.0.children.push(Child::Leaf(Leaf::Slider(slider)));
         self
+    }
+
+    /// Add an interactive circular / rotary knob slider.
+    pub fn circular_slider(self, slider: super::CircularSlider) -> Self {
+        self.slider(slider.into_slider())
     }
 
     pub fn column(mut self, column: Column) -> Self {
@@ -774,6 +819,11 @@ impl CustomLayout {
         self
     }
 
+    /// Add an interactive circular / rotary knob slider.
+    pub fn circular_slider(self, slider: super::CircularSlider) -> Self {
+        self.slider(slider.into_slider())
+    }
+
     pub fn column(mut self, column: Column) -> Self {
         self.0
             .children
@@ -806,6 +856,9 @@ impl GroupNode {
             && self.geometry.item == id.item
             && self.lineage == id.lineage
     }
+    pub(super) fn key(&self) -> (&'static str, Option<u64>, u64) {
+        (self.geometry.scope, self.geometry.item, self.lineage)
+    }
 }
 pub(super) struct Node {
     pub(super) leaf: LeafNode,
@@ -825,21 +878,49 @@ impl Node {
                 return None;
             }
         }
-        if self.leaf.slider().is_some() {
-            area.set_top(
-                area.top().max(
-                    self.bounds
-                        .top()
-                        .saturating_add(self.leaf.text_style.line_height()),
-                ),
-            );
-            if area.bottom()
-                <= self
-                    .bounds
-                    .bottom()
-                    .saturating_sub(Slider::TRACK_HEIGHT / 2)
-            {
-                return None;
+        if let Some(state) = self.leaf.slider() {
+            let visual = self.leaf.slider_visual();
+            if let Some(r) = self.leaf.slider_range() {
+                let thumb_x = state.thumb_with(self.bounds, Some(r), visual);
+                let peer_x = super::SliderState::peer_thumb(self.bounds, r, visual);
+                let mid = (i64::from(thumb_x) + i64::from(peer_x)) / 2;
+                let mid = mid as i32;
+                if r.upper {
+                    area.set_left(area.left().max(mid));
+                } else {
+                    area.set_right(
+                        area.right()
+                            .min(mid.max(self.bounds.left().saturating_add(1))),
+                    );
+                }
+                if area.left() >= area.right() {
+                    return None;
+                }
+            } else if super::slider::SliderVisual::is_circular(visual) {
+                let v = visual.unwrap();
+                let dial_box = super::slider::CircularGeom::dial_box_for(
+                    v.circular.as_ref().unwrap(),
+                    v.thumb_fx,
+                );
+                area.set_bottom(
+                    area.bottom()
+                        .min(self.bounds.top().saturating_add(dial_box)),
+                );
+                if area.top() >= area.bottom() {
+                    return None;
+                }
+            } else {
+                area.set_top(
+                    area.top().max(
+                        self.bounds
+                            .top()
+                            .saturating_add(self.leaf.text_style.line_height()),
+                    ),
+                );
+                let row_h = super::slider::SliderVisual::row_height(visual);
+                if area.bottom() <= self.bounds.bottom().saturating_sub(row_h / 2) {
+                    return None;
+                }
             }
         }
         Some(area)
@@ -877,6 +958,22 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    /// Nearest enclosing scroll-viewport or root visible clip for floating lenses
+    /// that intentionally swell slightly past their immediate compact track padding.
+    #[cfg(feature = "text")]
+    pub(super) fn floating_clip(&self, mut group: usize) -> Option<Rect> {
+        loop {
+            let g = &self.groups[group];
+            if g.internal {
+                return g.geometry.visible_bounds;
+            }
+            match g.parent {
+                Some(parent) => group = parent,
+                None => return g.geometry.visible_bounds,
+            }
+        }
+    }
+
     pub(super) fn radio_selected(&self, group: usize) -> Option<&'static str> {
         let radio = self.groups[group].radio.as_ref()?;
         let Appearance::RadioCaption { selected } = self.nodes[radio.caption].leaf.appearance

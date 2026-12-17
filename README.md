@@ -27,12 +27,21 @@ Built in Indonesia. Developed by **KaivyLabs**.
 The public preview remains `0.1.0-dev.4`. On `dev`, the unreleased Phase 4F
 [component catalog](docs/component-catalog.md) reaches **158 indexed terms**
 (**122** distinct components/APIs + **35** reusable recipes, only `RichTextEditor`
-deferred) with universal runtime text/label/style customization and canonical
-`lutara::prelude::*` builders (`0` new external crates). In this checkout run
-`cargo run --example schedule`, `cargo run --example report_queue`, or
-`cargo run --example review_dates` for renderer-free examples. See the
-[API guide](docs/api-design-guidelines.md). Phase 5 follows review, ahead of the
-separate Gallery and Lab.
+deferred) with universal runtime text/label/style customization, canonical
+`lutara::prelude::*` builders, WCAG AA `Theme::zinc()` / `Theme::zinc_dark()`
+editorial palettes, enhanced optical `LiquidGlass` (`pill`, `capsule`, `card_light`,
+`card_dark`, `droplet_tail`, G2 continuous squircle SDF, 7-tap spectral prism
+dispersion, 4x bevel supersampling, `0/255` Intel UHD 630 vs Lavapipe parity),
+optional `.liquid_glass(...)` and per-property styling across `Card`, `Button`,
+`Badge`, `Tabs`, `Overlay` (`Dialog`, `AlertDialog`, `Select`, `Drawer`, `Sheet`,
+`HoverCard`), `ToggleGroup`, `StatCard`, `Callout`, `ActionBar`, and `Banner`,
+plus universal spring sliding tab indicators (swollen crystal droplet + `smin`
+trailing water drop for Liquid Glass tabs, and clean sliding pills/underlines for
+ordinary tabs, all settling deterministically to `0` idle redraws) — with `0` new
+external crates (`329` locked pins). In this checkout run `cargo run --example schedule`,
+`cargo run --example report_queue`, or `cargo run --example review_dates` for
+renderer-free examples. See the [API guide](docs/api-design-guidelines.md).
+Phase 5 follows review, ahead of the separate Gallery and Lab.
 
 ## Visual Showcase
 
@@ -114,7 +123,7 @@ Good defaults should never force every application to look the same. Without for
 - **Custom composition and layout:** `Stack` handles Z-ordered layering with topmost-first hit-testing; `CustomLayout` accepts a caller `LayoutSolver` executed during layout and dropped immediately after solving.
 - **Application-owned vector icons:** `VectorIcon::from_svg_path` parses standard SVG path commands (`M/L/H/V/Q/T/C/S/A/Z`, capped at `256` ops) in pure Rust with zero external dependencies, paired with `IconProvider`, `IconRegistry`, `IconStyle`, and a bounded analytic raster cache (`64` entries / `128 KiB`).
 - **Custom typography and state styling:** `TextStyle` (`family`, `weight`, `italic`, `line_height_px`), `TextEngine::load_font`, per-state `ButtonStyle`, `ScrollbarStyle`, and `SurfaceStyle` style every component consistently without CSS parsing.
-- **Window decorations and optical controls:** `WindowDecorations::{Native, Borderless, Custom(WindowChrome)}`, `WindowAction`, and `ChromeCapabilities::for_target_os()` handle custom titlebars, drag regions, and 8-direction resize hit-testing honestly per OS. `LiquidGlass` exposes independent `specular`, `edge_absorption`, and `rim_width` parameters, and `CustomMaterial` supports bounded WGSL fragment shaders with deterministic CPU fallback.
+- **Window decorations and optical controls:** `WindowDecorations::{Native, Borderless, Custom(WindowChrome)}`, `WindowAction`, and `ChromeCapabilities::for_target_os()` handle custom titlebars, drag regions, and 8-direction resize hit-testing honestly per OS. `LiquidGlass` exposes independent `specular`, `edge_absorption`, `rim_width`, `rim_light` (set to `0` for borderless pure glass), and `LiquidMotion::{bubble, contained, fluid, none}` slide profiles, while `CustomMaterial` supports bounded WGSL fragment shaders with deterministic CPU fallback.
 
 ---
 

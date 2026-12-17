@@ -422,6 +422,16 @@ impl CpuSurface {
                                     };
                                     (gradient_sample(g, t), cov)
                                 }
+                                Effect::Border(width) => {
+                                    let w_px = (f32::from(*width) * scale).max(0.5);
+                                    let outer = (0.5 - distance).clamp(0.0, 1.0);
+                                    let inner = (0.5 - (distance + w_px)).clamp(0.0, 1.0);
+                                    let cov = (outer - inner).max(0.0);
+                                    if cov <= 0.0 {
+                                        continue;
+                                    }
+                                    (*color, cov)
+                                }
                                 Effect::Shadow(blur) => {
                                     let b_px = (f32::from(*blur) * scale).max(0.5);
                                     if distance <= -b_px {

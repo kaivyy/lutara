@@ -42,7 +42,6 @@ pub struct TextEngine {
     scale: f32,
     masks: Masks,
     pub(crate) checkmark: Option<Arc<[u8]>>,
-    pub(crate) chevron: Option<Arc<[u8]>>,
     pub(crate) icons: HashMap<(crate::IconKind, u16), Arc<[u8]>>,
     pub(crate) vector_icons: HashMap<(u64, u16, u16, u16, u16), Arc<[u8]>>,
     pub(crate) vector_icon_bytes: usize,
@@ -52,7 +51,10 @@ enum LineKind {
     Label,
     Readout,
     Centered,
-    Field(Option<(usize, Color)>),
+    Field {
+        caret: Option<(usize, Color)>,
+        align: crate::TextAlign,
+    },
 }
 
 impl TextEngine {
@@ -395,7 +397,6 @@ impl TextEngine {
             buffer: Buffer::new_empty(Metrics::new(16.0, 24.0)),
             scale: 1.0,
             checkmark: None,
-            chevron: None,
             icons: HashMap::new(),
             vector_icons: HashMap::new(),
             vector_icon_bytes: 0,
@@ -478,8 +479,37 @@ impl TextEngine {
         clip: Rect,
         caret: Option<(usize, Color)>,
     ) -> io::Result<()> {
-        self.append_line(scene, text, style, content, clip, LineKind::Field(caret))
-            .map(|_| ())
+        self.append_field_aligned(
+            scene,
+            text,
+            style,
+            content,
+            clip,
+            caret,
+            crate::TextAlign::Start,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn append_field_aligned(
+        &mut self,
+        scene: &mut Scene,
+        text: &str,
+        style: TextStyle,
+        content: Rect,
+        clip: Rect,
+        caret: Option<(usize, Color)>,
+        align: crate::TextAlign,
+    ) -> io::Result<()> {
+        self.append_line(
+            scene,
+            text,
+            style,
+            content,
+            clip,
+            LineKind::Field { caret, align },
+        )
+        .map(|_| ())
     }
 
     fn append_line(
@@ -496,7 +526,11 @@ impl TextEngine {
         };
         self.shape(text, style, None);
         // Measure the caret and draw the line from the same shaping pass.
-        let caret = if let LineKind::Field(Some((offset, ink))) = kind {
+        let caret = if let LineKind::Field {
+            caret: Some((offset, ink)),
+            ..
+        } = kind
+        {
             let x = self
                 .buffer
                 .cursor_position(&Cursor::new(0, offset))
@@ -511,21 +545,32 @@ impl TextEngine {
             .saturating_sub(1);
         let shift = caret.map_or(0, |(x, _)| x.saturating_sub(room).max(0));
         let mut origin = content.left().saturating_sub(shift);
+        let box_w = content.right().saturating_sub(content.left());
         if let Some(line) = self.buffer.layout_runs().next() {
+            let line_w = line.line_w.ceil() as i32;
             if matches!(kind, LineKind::Readout) {
-                origin = content.right().saturating_sub(line.line_w.ceil() as i32);
+                origin = content.right().saturating_sub(line_w);
             } else if matches!(kind, LineKind::Centered) {
-                let extra = content
-                    .right()
-                    .saturating_sub(content.left())
-                    .saturating_sub(line.line_w.ceil() as i32);
+                let extra = box_w.saturating_sub(line_w);
                 origin = content.left().saturating_add(extra.max(0) / 2);
-            } else if line.rtl && shift == 0 {
-                let line_w = line.line_w.ceil() as i32;
-                let box_w = content.right().saturating_sub(content.left());
-                if line_w < box_w {
-                    origin = content.right().saturating_sub(line_w);
+            } else if let LineKind::Field { align, .. } = kind
+                && shift == 0
+            {
+                match align {
+                    crate::TextAlign::Center => {
+                        let extra = box_w.saturating_sub(line_w);
+                        origin = content.left().saturating_add(extra.max(0) / 2);
+                    }
+                    crate::TextAlign::End if line_w < box_w => {
+                        origin = content.right().saturating_sub(line_w);
+                    }
+                    _ if line.rtl && line_w < box_w => {
+                        origin = content.right().saturating_sub(line_w);
+                    }
+                    _ => {}
                 }
+            } else if line.rtl && shift == 0 && line_w < box_w {
+                origin = content.right().saturating_sub(line_w);
             }
             self.masks.draw(
                 &mut self.fonts,
@@ -536,8 +581,20 @@ impl TextEngine {
                 self.scale,
                 style,
                 clip,
-                !matches!(kind, LineKind::Field(_)),
+                !matches!(kind, LineKind::Field { .. }),
             )?;
+        } else if let LineKind::Field {
+            align: crate::TextAlign::Center,
+            ..
+        } = kind
+        {
+            origin = content.left().saturating_add(box_w.max(0) / 2);
+        } else if let LineKind::Field {
+            align: crate::TextAlign::End,
+            ..
+        } = kind
+        {
+            origin = content.right().saturating_sub(1).max(content.left());
         }
         if let Some((x, color)) = caret {
             let bounds = Rect::new(

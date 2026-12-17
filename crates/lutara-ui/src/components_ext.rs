@@ -4,9 +4,9 @@
 
 use crate::{
     Align, Badge, BadgeVariant, Button, ButtonSize, ButtonStyle, ButtonVariant, Card, CardStyle,
-    Color, Column, Icon, IconKind, Label, LabelTone, List, MenuItem, NumericInput, Overlay,
-    PasswordInput, ProgressBar, Rect, Row, SelectOption, Slider, SurfaceStyle, TabStyle, TextInput,
-    TextStyle, Width,
+    Color, Column, Icon, IconKind, IconSource, IconStyle, Label, LabelTone, List, MenuItem,
+    NumericInput, Overlay, PasswordInput, ProgressBar, Rect, Row, SelectOption, Slider, Stack,
+    SurfaceStyle, TabStyle, TextAlign, TextInput, TextStyle, Width,
 };
 use std::ops::RangeInclusive;
 
@@ -35,6 +35,14 @@ pub struct Tabs {
     label: String,
     selected: &'static str,
     style: Option<TabStyle>,
+    size: Option<ButtonSize>,
+    padding: Option<i32>,
+    gap: Option<i32>,
+    active_style: Option<ButtonStyle>,
+    inactive_style: Option<ButtonStyle>,
+    active_glass: Option<crate::LiquidGlass>,
+    active_motion: Option<crate::LiquidMotion>,
+    active_blur: Option<crate::BackdropBlur>,
     items: Vec<(&'static str, String, bool)>,
 }
 
@@ -45,6 +53,14 @@ impl Tabs {
             label: scope.to_owned(),
             selected,
             style: None,
+            size: None,
+            padding: None,
+            gap: None,
+            active_style: None,
+            inactive_style: None,
+            active_glass: None,
+            active_motion: None,
+            active_blur: None,
             items: Vec::new(),
         }
     }
@@ -56,6 +72,87 @@ impl Tabs {
 
     pub fn tab_style(mut self, style: TabStyle) -> Self {
         self.style = Some(style);
+        self
+    }
+
+    /// Override the button size for all tabs (`Compact`, `Medium`, `Large`).
+    /// Glass pill tabs default to `ButtonSize::Medium` for full-height capsules;
+    /// standard segmented/panel tabs default to `ButtonSize::Compact`.
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = Some(size);
+        self
+    }
+
+    /// Override inner padding around the tab row in logical pixels (default `0` to avoid
+    /// double-padding when placed inside a slim `3px`–`4px` bar or glass track).
+    pub fn padding(mut self, pixels: i32) -> Self {
+        self.padding = Some(pixels.max(0));
+        self
+    }
+
+    /// Override spacing between adjacent tab items in logical pixels (default `4`).
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = Some(pixels.max(0));
+        self
+    }
+
+    /// Override the active tab's [`ButtonStyle`] (e.g., capsule radius, text ink, padding, or fill).
+    pub fn active_style(mut self, style: ButtonStyle) -> Self {
+        self.active_style = Some(style);
+        self
+    }
+
+    /// Override inactive tabs' [`ButtonStyle`].
+    pub fn inactive_style(mut self, style: ButtonStyle) -> Self {
+        self.inactive_style = Some(style);
+        self
+    }
+
+    /// Render the active tab as a real optical [`crate::LiquidGlass`] refracting capsule
+    /// with custom optical parameters (`bevel`, `magnification`, `dispersion`, `tint`, etc.).
+    /// Automatically animates as a sliding liquid droplet when `Ui::set_transitions(true)` is active.
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.style = Some(TabStyle::Segmented);
+        self.active_glass = Some(glass);
+        self.active_blur = None;
+        self
+    }
+
+    /// Render the active tab with a plain frosted [`crate::BackdropBlur`] (no refraction).
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.style = Some(TabStyle::Segmented);
+        self.active_blur = Some(blur);
+        self.active_glass = None;
+        self
+    }
+
+    /// Customize sliding liquid bubble swell, trailing droplet reach, and landing jelly
+    /// (e.g. `LiquidMotion::bubble()`, `LiquidMotion::contained()`, `LiquidMotion::fluid()`,
+    /// `LiquidMotion::none()`, or custom `.swell(...)` / `.droplet_tail(...)` / `.jelly(...)`).
+    pub fn liquid_motion(mut self, motion: crate::LiquidMotion) -> Self {
+        self.active_motion = Some(motion);
+        self
+    }
+
+    /// Preset real refracting liquid-glass capsule for tabs floating on glass or colorful surfaces.
+    /// Uses full-height `ButtonSize::Medium` capsules with zero extra inner padding so an outer
+    /// `3px`–`4px` track/bar gives a slim iOS/Rune margin. Fully customizable via
+    /// [`Self::size`], [`Self::padding`], [`Self::gap`], [`Self::liquid_glass`],
+    /// [`Self::active_style`], and [`Self::inactive_style`].
+    pub fn glass_pill(mut self) -> Self {
+        self.style = Some(TabStyle::Segmented);
+        self.active_glass = Some(crate::LiquidGlass::capsule());
+        self.active_style = Some(ButtonStyle {
+            radius: Some(24),
+            shadow: Some(6),
+            ..ButtonStyle::default()
+        });
+        self.inactive_style = Some(ButtonStyle {
+            hover_fill: Some(Color(255, 255, 255, 24)),
+            pressed_fill: Some(Color(255, 255, 255, 42)),
+            radius: Some(24),
+            ..ButtonStyle::default()
+        });
         self
     }
 
@@ -71,32 +168,127 @@ impl Tabs {
 
     pub fn view(self) -> Row {
         let style = self.style.unwrap_or(TabStyle::Underline);
+        let active_style = self.active_style;
+        let inactive_style = self.inactive_style;
+        let active_glass = self.active_glass.map(|g| {
+            if let Some(m) = self.active_motion {
+                g.motion(m)
+            } else {
+                g
+            }
+        });
+        let active_blur = self.active_blur;
+        let has_fx = active_glass.is_some() || active_blur.is_some();
+        let tab_size = self.size;
         let buttons = self.items.into_iter().map(|(key, label, disabled)| {
+            let is_active = key == self.selected;
             let mut btn = Button::themed(key, label).disabled(disabled);
             match style {
                 TabStyle::Segmented => {
                     btn = btn
-                        .variant(if key == self.selected {
-                            ButtonVariant::Primary
+                        .variant(if is_active {
+                            if has_fx {
+                                ButtonVariant::Ghost
+                            } else {
+                                ButtonVariant::Primary
+                            }
                         } else {
                             ButtonVariant::Ghost
                         })
-                        .size(ButtonSize::Compact);
+                        .size(tab_size.unwrap_or(if has_fx {
+                            ButtonSize::Medium
+                        } else {
+                            ButtonSize::Compact
+                        }));
                 }
                 TabStyle::Panel => {
                     btn = btn
-                        .variant(if key == self.selected {
+                        .variant(if is_active {
                             ButtonVariant::Secondary
                         } else {
                             ButtonVariant::Ghost
                         })
-                        .size(ButtonSize::Compact);
+                        .size(tab_size.unwrap_or(ButtonSize::Compact));
                 }
-                TabStyle::Underline => {}
+                TabStyle::Underline => {
+                    if let Some(sz) = tab_size {
+                        btn = btn.size(sz);
+                    }
+                }
+            }
+            if is_active {
+                if let Some(glass) = active_glass {
+                    btn = btn.liquid_glass(glass);
+                } else if let Some(blur) = active_blur {
+                    btn = btn.backdrop(blur);
+                }
+                if let Some(st) = active_style {
+                    btn = btn.style(st);
+                }
+            } else if let Some(st) = inactive_style {
+                btn = btn.style(st);
             }
             btn
         });
-        Row::tabs(self.scope, self.label, self.selected, buttons)
+        let row = Row::tabs(self.scope, self.label, self.selected, buttons);
+        if self.padding.is_some() || self.gap.is_some() {
+            row.spacing(self.padding.unwrap_or(0), self.gap.unwrap_or(4))
+        } else {
+            row
+        }
+    }
+
+    /// Wrap this tab strip inside a slim `3px`-padded pill/rounded track [`Card`].
+    /// Customize fill, border, radius, padding, or elevation via [`CardStyle`].
+    pub fn track(self, style: CardStyle) -> Card {
+        let pad = i32::from(style.padding.unwrap_or(3));
+        let label = self.label.clone();
+        let scope = self.scope;
+        let row = self.view();
+        Card::new(
+            label,
+            Column::nested("tab_track")
+                .keyed(scope_item(scope))
+                .spacing(pad, 0)
+                .row(row),
+        )
+        .style(style)
+    }
+
+    /// Wrap this tab strip inside a slim `4px`-padded optical [`crate::LiquidGlass`] bar [`Card`].
+    /// Returns a [`Card`] that remains further customizable via `.surface(...)`, `.elevation(...)`,
+    /// `.style(...)`, or `.accent(...)`.
+    pub fn glass_bar(self, glass: crate::LiquidGlass) -> Card {
+        let label = self.label.clone();
+        let scope = self.scope;
+        let row = self.view();
+        Card::new(
+            label,
+            Column::nested("tab_glass_bar")
+                .keyed(scope_item(scope))
+                .spacing(4, 0)
+                .row(row),
+        )
+        .elevation(16)
+        .liquid_glass(glass)
+        .surface(SurfaceStyle::new().radius(28))
+    }
+
+    /// Wrap this tab strip inside a slim `4px`-padded plain frosted [`crate::BackdropBlur`] bar [`Card`].
+    pub fn blur_bar(self, blur: crate::BackdropBlur) -> Card {
+        let label = self.label.clone();
+        let scope = self.scope;
+        let row = self.view();
+        Card::new(
+            label,
+            Column::nested("tab_blur_bar")
+                .keyed(scope_item(scope))
+                .spacing(4, 0)
+                .row(row),
+        )
+        .elevation(10)
+        .backdrop(blur)
+        .surface(SurfaceStyle::new().radius(28))
     }
 }
 
@@ -134,6 +326,46 @@ impl Select {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.overlay = self.overlay.disabled(disabled);
+        self
+    }
+
+    pub fn fill(mut self, color: Color) -> Self {
+        self.overlay = self.overlay.fill(color);
+        self
+    }
+
+    pub fn border(mut self, color: Color) -> Self {
+        self.overlay = self.overlay.border(color);
+        self
+    }
+
+    pub fn border_width(mut self, pixels: u8) -> Self {
+        self.overlay = self.overlay.border_width(pixels);
+        self
+    }
+
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.overlay = self.overlay.radius(pixels);
+        self
+    }
+
+    pub fn shadow(mut self, pixels: u8) -> Self {
+        self.overlay = self.overlay.shadow(pixels);
+        self
+    }
+
+    pub fn shadow_color(mut self, color: Color) -> Self {
+        self.overlay = self.overlay.shadow_color(color);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.overlay = self.overlay.backdrop(blur);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.overlay = self.overlay.liquid_glass(glass);
         self
     }
 
@@ -178,6 +410,46 @@ impl Dialog {
         self
     }
 
+    pub fn fill(mut self, color: Color) -> Self {
+        self.overlay = self.overlay.fill(color);
+        self
+    }
+
+    pub fn border(mut self, color: Color) -> Self {
+        self.overlay = self.overlay.border(color);
+        self
+    }
+
+    pub fn border_width(mut self, pixels: u8) -> Self {
+        self.overlay = self.overlay.border_width(pixels);
+        self
+    }
+
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.overlay = self.overlay.radius(pixels);
+        self
+    }
+
+    pub fn shadow(mut self, pixels: u8) -> Self {
+        self.overlay = self.overlay.shadow(pixels);
+        self
+    }
+
+    pub fn shadow_color(mut self, color: Color) -> Self {
+        self.overlay = self.overlay.shadow_color(color);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.overlay = self.overlay.backdrop(blur);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.overlay = self.overlay.liquid_glass(glass);
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.overlay = self.overlay.disabled(disabled);
         self
@@ -196,6 +468,8 @@ pub struct AlertDialog {
     prompt: String,
     cancel_label: String,
     confirm_label: String,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
     disabled: bool,
 }
 
@@ -207,6 +481,8 @@ impl AlertDialog {
             prompt: prompt.into(),
             cancel_label: "Cancel".to_owned(),
             confirm_label: "Confirm".to_owned(),
+            glass: None,
+            blur: None,
             disabled: false,
         }
     }
@@ -221,16 +497,34 @@ impl AlertDialog {
         self
     }
 
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
     pub fn view(self) -> Overlay {
-        Overlay::dialog(self.key, self.trigger, self.prompt)
+        let mut ov = Overlay::dialog(self.key, self.trigger, self.prompt)
             .option(MenuItem::new(0, self.cancel_label))
             .option(MenuItem::new(1, self.confirm_label))
-            .disabled(self.disabled)
+            .disabled(self.disabled);
+        if let Some(glass) = self.glass {
+            ov = ov.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            ov = ov.backdrop(blur);
+        }
+        ov
     }
 }
 
@@ -464,6 +758,8 @@ pub struct StatCard {
     trend: Option<(String, BadgeVariant)>,
     card_style: Option<CardStyle>,
     surface: Option<SurfaceStyle>,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
     value_style: Option<TextStyle>,
 }
 
@@ -476,6 +772,8 @@ impl StatCard {
             trend: None,
             card_style: None,
             surface: None,
+            glass: None,
+            blur: None,
             value_style: None,
         }
     }
@@ -492,6 +790,18 @@ impl StatCard {
 
     pub fn surface(mut self, surface: SurfaceStyle) -> Self {
         self.surface = Some(surface);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
         self
     }
 
@@ -522,6 +832,11 @@ impl StatCard {
         let mut card = Card::new(self.caption, inner);
         if let Some(st) = self.card_style {
             card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
         }
         if let Some(sf) = self.surface {
             card = card.surface(sf);
@@ -897,14 +1212,16 @@ impl MaskedInput {
 
 const OTP_SLOT_KEYS: [&str; 8] = ["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7"];
 
-/// Bounded one-time-passcode input (`4..=8` single-character slots) with optional
-/// sensitive masking (`PasswordInput`) and safe paste sanitization.
+/// Bounded one-time-passcode input (`4..=8` centered single-character slots) with optional
+/// sensitive masking (`PasswordInput`), clean label-less square cells, and safe paste sanitization.
 pub struct OtpInput {
     scope: &'static str,
     digits: usize,
     value: String,
     label_prefix: String,
     masked: bool,
+    show_labels: bool,
+    slot_width: u16,
     disabled: bool,
     gap: i32,
 }
@@ -921,6 +1238,8 @@ impl OtpInput {
             value: value.into(),
             label_prefix: "Digit".to_owned(),
             masked: false,
+            show_labels: false,
+            slot_width: 44,
             disabled: false,
             gap: 8,
         })
@@ -945,6 +1264,19 @@ impl OtpInput {
         self
     }
 
+    /// Show or hide the visual caption above each OTP slot (defaults to `false`;
+    /// accessible per-slot labels always stay present in `Ui::semantics`).
+    pub fn show_labels(mut self, show: bool) -> Self {
+        self.show_labels = show;
+        self
+    }
+
+    /// Override each OTP slot width in logical pixels (default `44`, clamped `32..=96`).
+    pub fn slot_width(mut self, width: u16) -> Self {
+        self.slot_width = width.clamp(32, 96);
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -957,20 +1289,41 @@ impl OtpInput {
 
     pub fn view(self) -> Row {
         let chars: Vec<char> = self.value.chars().take(self.digits).collect();
-        let mut row = Row::new(self.scope).spacing(0, self.gap);
+        let mut row = Row::new(self.scope)
+            .align(Align::Center)
+            .spacing(0, self.gap);
         for (i, &key) in OTP_SLOT_KEYS.iter().take(self.digits).enumerate() {
+            if self.digits == 6 && i == 3 {
+                row = row
+                    .label(
+                        Label::themed("otp_sep", "-")
+                            .tone(LabelTone::Muted)
+                            .align(TextAlign::Center),
+                    )
+                    .width(Width::Fixed(12));
+            }
             let slot_val = chars.get(i).map(|c| c.to_string()).unwrap_or_default();
             let slot_label = format!("{} {}", self.label_prefix, i + 1);
             if self.masked {
-                row = row.password_input(
-                    PasswordInput::new(key, slot_label, slot_val).disabled(self.disabled),
-                );
+                row = row
+                    .password_input(
+                        PasswordInput::new(key, slot_label, slot_val)
+                            .hide_label(!self.show_labels)
+                            .text_align(TextAlign::Center)
+                            .placeholder("•")
+                            .disabled(self.disabled),
+                    )
+                    .width(Width::Fixed(self.slot_width));
             } else {
-                row = row.text_input(
-                    TextInput::new(key, slot_label, slot_val)
-                        .placeholder("•")
-                        .disabled(self.disabled),
-                );
+                row = row
+                    .text_input(
+                        TextInput::new(key, slot_label, slot_val)
+                            .hide_label(!self.show_labels)
+                            .text_align(TextAlign::Center)
+                            .placeholder("•")
+                            .disabled(self.disabled),
+                    )
+                    .width(Width::Fixed(self.slot_width));
             }
         }
         row
@@ -1064,8 +1417,9 @@ impl ComboBox {
     }
 }
 
-/// Customizable dual-bound range slider with a shared interval indicator bar plus
-/// independently keyboard-accessible lower and upper thumbs (`lower` & `upper` keys).
+/// Customizable single-track dual-thumb range slider with a shared highlighted interval,
+/// independently keyboard-accessible lower and upper thumbs (`lower` & `upper` keys),
+/// full [`crate::SliderStyle`] track/thumb overrides, and optional `LiquidGlass` / `BackdropBlur` thumbs.
 pub struct RangeSlider {
     scope: &'static str,
     label: String,
@@ -1078,6 +1432,9 @@ pub struct RangeSlider {
     max_suffix: String,
     summary_sep: String,
     show_interval_bar: bool,
+    accent: Option<Color>,
+    text_style: Option<TextStyle>,
+    visual: Option<crate::ui::slider::SliderVisual>,
 }
 
 impl RangeSlider {
@@ -1104,6 +1461,9 @@ impl RangeSlider {
             max_suffix: "maximum".to_owned(),
             summary_sep: "–".to_owned(),
             show_interval_bar: true,
+            accent: None,
+            text_style: None,
+            visual: None,
         })
     }
 
@@ -1132,10 +1492,151 @@ impl RangeSlider {
         self
     }
 
+    /// Override the active interval track and thumb accent color.
+    pub fn accent(mut self, color: Color) -> Self {
+        self.accent = Some(color);
+        self
+    }
+
+    /// Override header summary typography.
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    /// Apply a full [`crate::SliderStyle`] override to the shared track and both thumbs.
+    pub fn style(mut self, style: crate::SliderStyle) -> Self {
+        self.visual.get_or_insert_with(Default::default).style = style;
+        self
+    }
+
+    /// Override track thickness in logical pixels (`2..=24`, default `4`).
+    pub fn track_height(mut self, pixels: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.track_height(pixels);
+        self
+    }
+
+    /// Override track corner radius in logical pixels (`0` for sharp square track).
+    pub fn track_radius(mut self, pixels: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.track_radius(pixels);
+        self
+    }
+
+    /// Override the inactive track background color.
+    pub fn track_color(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.track_color(color);
+        self
+    }
+
+    /// Override the active filled interval color.
+    pub fn fill_color(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.fill_color(color);
+        self
+    }
+
+    /// Add an optional outline border around the shared track.
+    pub fn track_border(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.track_border(color);
+        self
+    }
+
+    /// Override track outline thickness in logical pixels (`1..=6`, default `1`).
+    pub fn track_border_width(mut self, pixels: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.track_border_width(pixels);
+        self
+    }
+
+    /// Override both thumbs' `(width, height)` in logical pixels (`8..=48`).
+    pub fn thumb_size(mut self, width: u8, height: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_size(width, height);
+        self
+    }
+
+    /// Override both thumbs' corner radius in logical pixels (`0` = square, `24` = pill/circle).
+    pub fn thumb_radius(mut self, pixels: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_radius(pixels);
+        self
+    }
+
+    /// Override both thumbs' solid fill color.
+    pub fn thumb_fill(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_fill(color);
+        self
+    }
+
+    /// Override both thumbs' border color.
+    pub fn thumb_border(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_border(color);
+        self
+    }
+
+    /// Override both thumbs' border thickness (`0..=6`; `0` disables border).
+    pub fn thumb_border_width(mut self, pixels: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_border_width(pixels);
+        self
+    }
+
+    /// Override both thumbs' drop-shadow softness (`0` disables, `1..=32`).
+    pub fn thumb_shadow(mut self, pixels: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_shadow(pixels);
+        self
+    }
+
+    /// Override both thumbs' drop-shadow RGBA tint.
+    pub fn thumb_shadow_color(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_shadow_color(color);
+        self
+    }
+
+    /// Override both thumbs' drop-shadow `(dx, dy)` offset in logical pixels (`-32..=32`).
+    pub fn thumb_shadow_offset(mut self, dx: i8, dy: i8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.thumb_shadow_offset(dx, dy);
+        self
+    }
+
+    /// Configure thumb `(width_pct, height_pct)` swell while pressed or dragging (`0..=60`).
+    pub fn press_swell(mut self, width_pct: u8, height_pct: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.press_swell(width_pct, height_pct);
+        self
+    }
+
+    /// Render both thumbs as optical [`crate::LiquidGlass`] lenses.
+    pub fn thumb_liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.thumb_fx = Some(crate::ui::accents::SurfaceFx::Liquid(glass));
+        self
+    }
+
+    /// Render both thumbs with plain frosted [`crate::BackdropBlur`].
+    pub fn thumb_backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.thumb_fx = Some(crate::ui::accents::SurfaceFx::Blur(blur));
+        self
+    }
+
+    /// Ergonomic preset for iOS-style Liquid Glass capsule thumbs (`30 x 20` refracting lenses).
+    pub fn liquid_thumb(self) -> Self {
+        self.thumb_liquid_glass(Slider::default_liquid_glass())
+    }
+
     pub fn view(self) -> Column {
-        let span = (i64::from(self.max) - i64::from(self.min)).max(1);
-        let coverage = (((i64::from(self.high) - i64::from(self.low)) * 100) / span) as i32;
-        let lower = if self.high == self.min {
+        let full = self.min..=self.max;
+        let mut lower = if self.high == self.min {
             Slider::new(
                 "lower",
                 format!("{} {}", self.label, self.min_suffix),
@@ -1152,8 +1653,10 @@ impl RangeSlider {
                 self.min..=self.high,
                 self.step,
             )
-        };
-        let upper = if self.low == self.max {
+        }
+        .range_thumb(full.clone(), self.high, false)
+        .with_visual(self.visual.clone());
+        let mut upper = if self.low == self.max {
             Slider::new(
                 "upper",
                 format!("{} {}", self.label, self.max_suffix),
@@ -1170,19 +1673,37 @@ impl RangeSlider {
                 self.low..=self.max,
                 self.step,
             )
-        };
-        let mut col = Column::nested(self.scope).spacing(0, 6);
+        }
+        .range_thumb(full, self.low, true)
+        .with_visual(self.visual);
+        if let Some(color) = self.accent {
+            lower = lower.accent(color);
+            upper = upper.accent(color);
+        }
+        let mut col = Column::nested(self.scope)
+            .keyed(scope_item(self.scope))
+            .spacing(0, 4);
         if self.show_interval_bar {
-            col = col.progress_bar(ProgressBar::new(
+            let mut lbl = Label::themed(
                 "interval",
                 format!(
                     "{}: {} {} {}",
                     self.label, self.low, self.summary_sep, self.high
                 ),
-                coverage,
-            ));
+            )
+            .tone(LabelTone::Body);
+            if let Some(ts) = self.text_style {
+                lbl = lbl.text_style(ts);
+            }
+            col = col.label(lbl);
         }
-        col.slider(lower).slider(upper)
+        col.stack(
+            Stack::new("range_track")
+                .keyed(scope_item(self.scope))
+                .align(Align::Stretch)
+                .slider(lower)
+                .slider(upper),
+        )
     }
 }
 
@@ -1260,6 +1781,8 @@ pub struct Drawer {
     title: String,
     side: DrawerSide,
     close_label: String,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
     content: Option<Box<dyn Fn() -> Column>>,
 }
 
@@ -1276,6 +1799,8 @@ impl Drawer {
             title: title.into(),
             side,
             close_label: "Close".to_owned(),
+            glass: None,
+            blur: None,
             content: None,
         }
     }
@@ -1289,6 +1814,18 @@ impl Drawer {
         self
     }
 
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
     pub fn content(mut self, build: impl Fn() -> Column + 'static) -> Self {
         self.content = Some(Box::new(build));
         self
@@ -1297,6 +1834,11 @@ impl Drawer {
     pub fn view(self) -> Overlay {
         let mut ov = Overlay::dialog(self.key, self.trigger, self.title)
             .option(MenuItem::new(0, self.close_label));
+        if let Some(glass) = self.glass {
+            ov = ov.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            ov = ov.backdrop(blur);
+        }
         if let Some(build) = self.content {
             ov = ov.content(move || build());
         }
@@ -1313,6 +1855,8 @@ pub struct Sheet {
     description: String,
     side: DrawerSide,
     close_label: String,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
     content: Option<Box<dyn Fn() -> Column>>,
 }
 
@@ -1330,6 +1874,8 @@ impl Sheet {
             description: String::new(),
             side,
             close_label: "Done".to_owned(),
+            glass: None,
+            blur: None,
             content: None,
         }
     }
@@ -1348,6 +1894,18 @@ impl Sheet {
         self
     }
 
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
     pub fn content(mut self, build: impl Fn() -> Column + 'static) -> Self {
         self.content = Some(Box::new(build));
         self
@@ -1357,10 +1915,15 @@ impl Sheet {
         let prompt = if self.description.is_empty() {
             self.title
         } else {
-            format!("{} — {}", self.title, self.description)
+            format!("{}: {}", self.title, self.description)
         };
         let mut ov = Overlay::dialog(self.key, self.trigger, prompt)
             .option(MenuItem::new(0, self.close_label));
+        if let Some(glass) = self.glass {
+            ov = ov.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            ov = ov.backdrop(blur);
+        }
         if let Some(build) = self.content {
             ov = ov.content(move || build());
         }
@@ -1373,6 +1936,8 @@ pub struct HoverCard {
     key: &'static str,
     trigger: String,
     body: String,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
     content: Option<Box<dyn Fn() -> Column>>,
 }
 
@@ -1382,8 +1947,22 @@ impl HoverCard {
             key,
             trigger: trigger.into(),
             body: body.into(),
+            glass: None,
+            blur: None,
             content: None,
         }
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
     }
 
     pub fn content(mut self, build: impl Fn() -> Column + 'static) -> Self {
@@ -1393,6 +1972,11 @@ impl HoverCard {
 
     pub fn view(self) -> Overlay {
         let mut ov = Overlay::popover(self.key, self.trigger, self.body);
+        if let Some(glass) = self.glass {
+            ov = ov.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            ov = ov.backdrop(blur);
+        }
         if let Some(build) = self.content {
             ov = ov.content(move || build());
         }
@@ -1400,12 +1984,17 @@ impl HoverCard {
     }
 }
 
-/// Accessible determinate circular progress readout (`0..=100%`) with customizable
-/// label, ring badge readout, and deterministic `ProgressBar` semantics.
+/// Accessible determinate radial circular progress ring (`0..=100%`) with customizable
+/// diameter, ring thickness, active/track colors, centered percentage readout, and optional badge.
 pub struct CircularProgress {
     scope: &'static str,
     label: String,
     percent: i32,
+    size: u16,
+    thickness: u8,
+    fill: Option<Color>,
+    track: Option<Color>,
+    show_percent: bool,
     show_percent_badge: bool,
     badge_variant: BadgeVariant,
 }
@@ -1416,11 +2005,47 @@ impl CircularProgress {
             scope,
             label: label.into(),
             percent: percent.clamp(0, 100),
-            show_percent_badge: true,
+            size: 56,
+            thickness: 5,
+            fill: None,
+            track: None,
+            show_percent: true,
+            show_percent_badge: false,
             badge_variant: BadgeVariant::Accent,
         }
     }
 
+    /// Override outer ring diameter in logical pixels (`32..=128`, default `56`).
+    pub fn size(mut self, pixels: u16) -> Self {
+        self.size = pixels.clamp(32, 128);
+        self
+    }
+
+    /// Override ring stroke thickness in logical pixels (`2..=14`, default `5`).
+    pub fn thickness(mut self, pixels: u8) -> Self {
+        self.thickness = pixels.clamp(2, 14);
+        self
+    }
+
+    /// Override the active arc color (defaults to theme `accent`).
+    pub fn fill(mut self, color: Color) -> Self {
+        self.fill = Some(color);
+        self
+    }
+
+    /// Override the background ring track color (defaults to theme `border_subtle`).
+    pub fn track(mut self, color: Color) -> Self {
+        self.track = Some(color);
+        self
+    }
+
+    /// Show or hide the centered percentage readout inside the ring (default `true`).
+    pub fn show_percent(mut self, show: bool) -> Self {
+        self.show_percent = show;
+        self
+    }
+
+    /// Show an optional trailing percentage badge beside the ring label.
     pub fn show_percent_badge(mut self, show: bool) -> Self {
         self.show_percent_badge = show;
         self
@@ -1428,19 +2053,29 @@ impl CircularProgress {
 
     pub fn badge_variant(mut self, variant: BadgeVariant) -> Self {
         self.badge_variant = variant;
+        self.show_percent_badge = true;
         self
     }
 
     pub fn view(self) -> Row {
+        let pct_text = format!("{}%", self.percent);
         let mut row = Row::new(self.scope)
             .align(Align::Center)
-            .spacing(0, 8)
-            .progress_bar(ProgressBar::new("ring", self.label, self.percent));
+            .spacing(0, 12)
+            .ring_progress(
+                Label::themed("ring", pct_text.clone()),
+                self.percent as u8,
+                self.size,
+                self.thickness,
+                self.fill,
+                self.track,
+                self.show_percent,
+            )
+            .width(Width::Content)
+            .label(Label::themed("label", self.label).tone(LabelTone::Body));
         if self.show_percent_badge {
             row = row
-                .badge(
-                    Badge::new("percent", format!("{}%", self.percent)).variant(self.badge_variant),
-                )
+                .badge(Badge::new("percent", pct_text).variant(self.badge_variant))
                 .width(Width::Content);
         }
         row
@@ -1501,6 +2136,10 @@ pub struct ToggleGroup {
     items: Vec<(&'static str, String, bool, bool)>,
     active_variant: ButtonVariant,
     inactive_variant: ButtonVariant,
+    active_style: Option<ButtonStyle>,
+    inactive_style: Option<ButtonStyle>,
+    active_glass: Option<crate::LiquidGlass>,
+    active_blur: Option<crate::BackdropBlur>,
     size: ButtonSize,
     gap: i32,
 }
@@ -1512,6 +2151,10 @@ impl ToggleGroup {
             items: Vec::new(),
             active_variant: ButtonVariant::Primary,
             inactive_variant: ButtonVariant::Outline,
+            active_style: None,
+            inactive_style: None,
+            active_glass: None,
+            active_blur: None,
             size: ButtonSize::Compact,
             gap: 4,
         }
@@ -1538,6 +2181,32 @@ impl ToggleGroup {
         self
     }
 
+    pub fn active_style(mut self, style: ButtonStyle) -> Self {
+        self.active_style = Some(style);
+        self
+    }
+
+    pub fn inactive_style(mut self, style: ButtonStyle) -> Self {
+        self.inactive_style = Some(style);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.active_variant = ButtonVariant::Ghost;
+        self.inactive_variant = ButtonVariant::Ghost;
+        self.active_glass = Some(glass);
+        self.active_blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.active_variant = ButtonVariant::Ghost;
+        self.inactive_variant = ButtonVariant::Ghost;
+        self.active_blur = Some(blur);
+        self.active_glass = None;
+        self
+    }
+
     pub fn size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
@@ -1556,14 +2225,23 @@ impl ToggleGroup {
             } else {
                 self.inactive_variant
             };
-            row = row
-                .button(
-                    Button::themed(key, label)
-                        .variant(variant)
-                        .size(self.size)
-                        .disabled(disabled),
-                )
-                .width(Width::Content);
+            let mut btn = Button::themed(key, label)
+                .variant(variant)
+                .size(self.size)
+                .disabled(disabled);
+            if active {
+                if let Some(glass) = self.active_glass {
+                    btn = btn.liquid_glass(glass);
+                } else if let Some(blur) = self.active_blur {
+                    btn = btn.backdrop(blur);
+                }
+                if let Some(st) = self.active_style {
+                    btn = btn.style(st);
+                }
+            } else if let Some(st) = self.inactive_style {
+                btn = btn.style(st);
+            }
+            row = row.button(btn).width(Width::Content);
         }
         row
     }
@@ -1593,6 +2271,46 @@ impl Kbd {
 
     pub fn variant(mut self, variant: BadgeVariant) -> Self {
         self.badge = self.badge.variant(variant);
+        self
+    }
+
+    pub fn fill(mut self, color: Color) -> Self {
+        self.badge = self.badge.fill(color);
+        self
+    }
+
+    pub fn border(mut self, color: Color) -> Self {
+        self.badge = self.badge.border(color);
+        self
+    }
+
+    pub fn border_width(mut self, pixels: u8) -> Self {
+        self.badge = self.badge.border_width(pixels);
+        self
+    }
+
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.badge = self.badge.radius(pixels);
+        self
+    }
+
+    pub fn shadow(mut self, pixels: u8) -> Self {
+        self.badge = self.badge.shadow(pixels);
+        self
+    }
+
+    pub fn shadow_color(mut self, color: Color) -> Self {
+        self.badge = self.badge.shadow_color(color);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.badge = self.badge.backdrop(blur);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.badge = self.badge.liquid_glass(glass);
         self
     }
 
@@ -1628,17 +2346,38 @@ impl CalloutTone {
             Self::Danger => "Alert",
         }
     }
+    fn default_icon(self) -> IconKind {
+        match self {
+            Self::Info => IconKind::Info,
+            Self::Success => IconKind::CheckCircle,
+            Self::Warning => IconKind::AlertTriangle,
+            Self::Danger => IconKind::AlertCircle,
+        }
+    }
+
+    fn icon_color(self) -> Color {
+        match self {
+            Self::Info => crate::palette::BLUE_600,
+            Self::Success => crate::palette::EMERALD_600,
+            Self::Warning => crate::palette::AMBER_600,
+            Self::Danger => crate::palette::ROSE_600,
+        }
+    }
 }
 
-/// Highlighted callout / alert card with customizable tone, tag, title, body, and surface style.
+/// Highlighted callout / alert card with customizable tone, icon, tag, title, body, and surface style.
 pub struct Callout {
     scope: &'static str,
     title: String,
     message: String,
     tone: CalloutTone,
     tag_label: Option<String>,
+    icon: Option<IconSource>,
+    show_icon: bool,
     surface: Option<SurfaceStyle>,
     card_style: Option<CardStyle>,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
 }
 
 impl Callout {
@@ -1649,8 +2388,12 @@ impl Callout {
             message: message.into(),
             tone: CalloutTone::Info,
             tag_label: None,
+            icon: None,
+            show_icon: true,
             surface: None,
             card_style: None,
+            glass: None,
+            blur: None,
         }
     }
 
@@ -1664,6 +2407,19 @@ impl Callout {
         self
     }
 
+    /// Override the leading semantic icon (`IconKind`, custom `VectorIcon`, or `RgbaImage`).
+    pub fn icon(mut self, source: impl Into<IconSource>) -> Self {
+        self.icon = Some(source.into());
+        self.show_icon = true;
+        self
+    }
+
+    /// Hide the leading semantic icon.
+    pub fn no_icon(mut self) -> Self {
+        self.show_icon = false;
+        self
+    }
+
     pub fn surface(mut self, surface: SurfaceStyle) -> Self {
         self.surface = Some(surface);
         self
@@ -1674,21 +2430,42 @@ impl Callout {
         self
     }
 
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
     pub fn view(self) -> Card {
         let tag = self
             .tag_label
             .unwrap_or_else(|| self.tone.default_tag().to_owned());
+        let mut header = Row::new("header").align(Align::Center).spacing(0, 8);
+        if self.show_icon {
+            let icon_src = self.icon.unwrap_or_else(|| {
+                IconSource::BuiltinStyled(
+                    self.tone.default_icon(),
+                    IconStyle::new().size(16).color(self.tone.icon_color()),
+                )
+            });
+            header = header
+                .icon(Icon::from_source("tone_icon", "", icon_src))
+                .width(Width::Fixed(18));
+        }
+        header = header
+            .badge(Badge::new("tone", tag).variant(self.tone.badge_variant()))
+            .width(Width::Content)
+            .label(Label::themed("title", self.title.clone()).tone(LabelTone::Body));
         let inner = Column::nested(self.scope)
             .keyed(scope_item(self.scope))
             .spacing(14, 6)
-            .row(
-                Row::new("header")
-                    .align(Align::Center)
-                    .spacing(0, 8)
-                    .badge(Badge::new("tone", tag).variant(self.tone.badge_variant()))
-                    .width(Width::Content)
-                    .label(Label::themed("title", self.title.clone()).tone(LabelTone::Body)),
-            )
+            .row(header)
             .label(
                 Label::themed("message", self.message)
                     .tone(LabelTone::Muted)
@@ -1698,6 +2475,11 @@ impl Callout {
             self.card_style
                 .unwrap_or_else(|| CardStyle::new().elevation(0).radius(10)),
         );
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
         if let Some(sf) = self.surface {
             card = card.surface(sf);
         }
@@ -1707,14 +2489,20 @@ impl Callout {
 
 const RATING_KEYS: [&str; 10] = ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"];
 
-/// Interactive discrete rating bar (`1..=10` steps) with customizable filled/empty symbols.
+/// Interactive discrete rating bar (`1..=10` steps) using crisp centered vector star icons
+/// by default, with full customization via custom icons (`IconKind` / `VectorIcon`), colors,
+/// size, or text symbols.
 pub struct Rating {
     scope: &'static str,
     label: String,
     value: u8,
     max: u8,
-    filled_symbol: String,
-    empty_symbol: String,
+    filled_icon: IconSource,
+    empty_icon: IconSource,
+    active_color: Color,
+    empty_color: Option<Color>,
+    icon_size: u16,
+    text_symbols: Option<(String, String)>,
     disabled: bool,
 }
 
@@ -1728,15 +2516,46 @@ impl Rating {
             label: label.into(),
             value: value.min(max),
             max,
-            filled_symbol: "*".to_owned(),
-            empty_symbol: "-".to_owned(),
+            filled_icon: IconSource::Builtin(IconKind::Star),
+            empty_icon: IconSource::Builtin(IconKind::StarOutline),
+            active_color: crate::palette::AMBER_500,
+            empty_color: None,
+            icon_size: 18,
+            text_symbols: None,
             disabled: false,
         })
     }
 
+    /// Replace the active/empty icons with any built-in [`IconKind`], custom [`crate::VectorIcon`],
+    /// or caller bitmap [`crate::RgbaImage`].
+    pub fn icons(mut self, filled: impl Into<IconSource>, empty: impl Into<IconSource>) -> Self {
+        self.filled_icon = filled.into();
+        self.empty_icon = empty.into();
+        self.text_symbols = None;
+        self
+    }
+
+    /// Override the active rating icon tint color (default warm amber).
+    pub fn active_color(mut self, color: Color) -> Self {
+        self.active_color = color;
+        self
+    }
+
+    /// Override the inactive rating icon tint color (defaults to subtle theme muted/border ink).
+    pub fn empty_color(mut self, color: Color) -> Self {
+        self.empty_color = Some(color);
+        self
+    }
+
+    /// Override rating icon size in logical pixels (`12..=32`, default `18`).
+    pub fn icon_size(mut self, pixels: u16) -> Self {
+        self.icon_size = pixels.clamp(12, 32);
+        self
+    }
+
+    /// Use explicit text symbols instead of vector star icons.
     pub fn symbols(mut self, filled: impl Into<String>, empty: impl Into<String>) -> Self {
-        self.filled_symbol = filled.into();
-        self.empty_symbol = empty.into();
+        self.text_symbols = Some((filled.into(), empty.into()));
         self
     }
 
@@ -1748,29 +2567,42 @@ impl Rating {
     pub fn view(self) -> Row {
         let mut row = Row::new(self.scope)
             .align(Align::Center)
-            .spacing(0, 4)
+            .spacing(0, 3)
             .label(Label::themed("label", self.label).tone(LabelTone::Caption))
             .width(Width::Content);
         for (idx, &key) in RATING_KEYS.iter().take(usize::from(self.max)).enumerate() {
             let active = (idx as u8) < self.value;
-            let sym = if active {
-                self.filled_symbol.clone()
+            let btn = if let Some((ref f, ref e)) = self.text_symbols {
+                Button::themed(key, if active { f.clone() } else { e.clone() })
+                    .variant(if active {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Ghost
+                    })
+                    .size(ButtonSize::Compact)
+                    .disabled(self.disabled)
             } else {
-                self.empty_symbol.clone()
+                let src = if active {
+                    self.filled_icon.clone().with_style(
+                        IconStyle::new()
+                            .size(self.icon_size)
+                            .color(self.active_color),
+                    )
+                } else {
+                    let mut st = IconStyle::new().size(self.icon_size);
+                    if let Some(c) = self.empty_color {
+                        st = st.color(c);
+                    }
+                    self.empty_icon.clone().with_style(st)
+                };
+                Button::themed(key, "")
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Compact)
+                    .icon_source(src)
+                    .style(ButtonStyle::new().padding(4, 4).radius(6))
+                    .disabled(self.disabled)
             };
-            let variant = if active {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Ghost
-            };
-            row = row
-                .button(
-                    Button::themed(key, sym)
-                        .variant(variant)
-                        .size(ButtonSize::Compact)
-                        .disabled(self.disabled),
-                )
-                .width(Width::Content);
+            row = row.button(btn).width(Width::Content);
         }
         row
     }
@@ -1832,7 +2664,8 @@ impl TagInput {
                 .button(
                     Button::themed(TAG_KEYS[i], format!("{tag}{}", self.remove_suffix))
                         .variant(ButtonVariant::Secondary)
-                        .size(ButtonSize::Compact),
+                        .size(ButtonSize::Compact)
+                        .style(ButtonStyle::new().radius(24).padding(10, 4)),
                 )
                 .width(Width::Content);
         }
@@ -1857,12 +2690,14 @@ impl TagInput {
     }
 }
 
-/// Stateful copy-to-clipboard button with customizable idle/copied text and button style.
+/// Stateful copy-to-clipboard button with crisp copy/check icons and customizable labels & style.
 pub struct CopyButton {
     key: &'static str,
     copied: bool,
     idle_label: String,
     copied_label: String,
+    idle_icon: Option<IconSource>,
+    copied_icon: Option<IconSource>,
     variant: ButtonVariant,
     style: Option<ButtonStyle>,
     size: ButtonSize,
@@ -1875,6 +2710,8 @@ impl CopyButton {
             copied,
             idle_label: "Copy".to_owned(),
             copied_label: "Copied".to_owned(),
+            idle_icon: Some(IconSource::Builtin(IconKind::Copy)),
+            copied_icon: Some(IconSource::Builtin(IconKind::Check)),
             variant: ButtonVariant::Outline,
             style: None,
             size: ButtonSize::Compact,
@@ -1884,6 +2721,20 @@ impl CopyButton {
     pub fn labels(mut self, idle: impl Into<String>, copied: impl Into<String>) -> Self {
         self.idle_label = idle.into();
         self.copied_label = copied.into();
+        self
+    }
+
+    /// Customize the leading idle and copied icons (`IconKind`, `VectorIcon`, or `RgbaImage`).
+    pub fn icons(mut self, idle: impl Into<IconSource>, copied: impl Into<IconSource>) -> Self {
+        self.idle_icon = Some(idle.into());
+        self.copied_icon = Some(copied.into());
+        self
+    }
+
+    /// Render text-only without a leading icon.
+    pub fn no_icon(mut self) -> Self {
+        self.idle_icon = None;
+        self.copied_icon = None;
         self
     }
 
@@ -1903,14 +2754,17 @@ impl CopyButton {
     }
 
     pub fn view(self) -> Button {
-        let text = if self.copied {
-            self.copied_label
+        let (text, icon) = if self.copied {
+            (self.copied_label, self.copied_icon)
         } else {
-            self.idle_label
+            (self.idle_label, self.idle_icon)
         };
         let mut btn = Button::themed(self.key, text)
             .variant(self.variant)
             .size(self.size);
+        if let Some(src) = icon {
+            btn = btn.icon_source(src);
+        }
         if let Some(st) = self.style {
             btn = btn.style(st);
         }
@@ -1986,6 +2840,9 @@ pub struct ActionBar {
     summary: String,
     actions: Vec<Button>,
     surface: Option<SurfaceStyle>,
+    card_style: Option<CardStyle>,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
 }
 
 impl ActionBar {
@@ -1995,6 +2852,9 @@ impl ActionBar {
             summary: summary.into(),
             actions: Vec::new(),
             surface: None,
+            card_style: None,
+            glass: None,
+            blur: None,
         }
     }
 
@@ -2005,6 +2865,23 @@ impl ActionBar {
 
     pub fn surface(mut self, surface: SurfaceStyle) -> Self {
         self.surface = Some(surface);
+        self
+    }
+
+    pub fn card_style(mut self, style: CardStyle) -> Self {
+        self.card_style = Some(style);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
         self
     }
 
@@ -2023,6 +2900,14 @@ impl ActionBar {
                 .spacing(12, 0)
                 .row(row),
         );
+        if let Some(st) = self.card_style {
+            card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
         if let Some(sf) = self.surface {
             card = card.surface(sf);
         }
@@ -2030,14 +2915,19 @@ impl ActionBar {
     }
 }
 
-/// Full-width status banner with tone badge, message, optional action, and dismiss button.
+/// Full-width status banner with semantic icon, tone badge, message, optional action, and dismiss button.
 pub struct Banner {
     scope: &'static str,
     message: String,
     tone: CalloutTone,
+    icon: Option<IconSource>,
+    show_icon: bool,
     action: Option<Button>,
     dismiss_label: Option<String>,
     surface: Option<SurfaceStyle>,
+    card_style: Option<CardStyle>,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
 }
 
 impl Banner {
@@ -2046,14 +2936,32 @@ impl Banner {
             scope,
             message: message.into(),
             tone: CalloutTone::Info,
+            icon: None,
+            show_icon: true,
             action: None,
             dismiss_label: Some("Dismiss".to_owned()),
             surface: None,
+            card_style: None,
+            glass: None,
+            blur: None,
         }
     }
 
     pub fn tone(mut self, tone: CalloutTone) -> Self {
         self.tone = tone;
+        self
+    }
+
+    /// Override the leading semantic icon (`IconKind`, `VectorIcon`, or `RgbaImage`).
+    pub fn icon(mut self, source: impl Into<IconSource>) -> Self {
+        self.icon = Some(source.into());
+        self.show_icon = true;
+        self
+    }
+
+    /// Hide the leading semantic icon.
+    pub fn no_icon(mut self) -> Self {
+        self.show_icon = false;
         self
     }
 
@@ -2077,10 +2985,37 @@ impl Banner {
         self
     }
 
+    pub fn card_style(mut self, style: CardStyle) -> Self {
+        self.card_style = Some(style);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
     pub fn view(self) -> Card {
-        let mut row = Row::new("banner_row")
-            .align(Align::Center)
-            .spacing(0, 8)
+        let mut row = Row::new("banner_row").align(Align::Center).spacing(0, 8);
+        if self.show_icon {
+            let icon_src = self.icon.unwrap_or_else(|| {
+                IconSource::BuiltinStyled(
+                    self.tone.default_icon(),
+                    IconStyle::new().size(16).color(self.tone.icon_color()),
+                )
+            });
+            row = row
+                .icon(Icon::from_source("tone_icon", "", icon_src))
+                .width(Width::Fixed(18));
+        }
+        row = row
             .badge(Badge::new("tone", self.tone.default_tag()).variant(self.tone.badge_variant()))
             .width(Width::Content)
             .label(Label::themed("message", self.message.clone()).wrap());
@@ -2103,6 +3038,14 @@ impl Banner {
                 .spacing(12, 0)
                 .row(row),
         );
+        if let Some(st) = self.card_style {
+            card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
         if let Some(sf) = self.surface {
             card = card.surface(sf);
         }

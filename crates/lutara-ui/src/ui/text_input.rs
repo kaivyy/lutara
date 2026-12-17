@@ -135,6 +135,41 @@ impl TextInput {
             .set_spring(spring);
         self
     }
+
+    /// Hide the visual label row above the input frame while keeping the accessible
+    /// label intact in [`Ui::semantics`] and assistive technology bridges (ideal for OTP cells
+    /// and compact inline fields).
+    pub fn hide_label(mut self, hide: bool) -> Self {
+        self.field
+            .decor
+            .get_or_insert_with(Default::default)
+            .hide_label = hide;
+        self
+    }
+
+    /// Control horizontal text alignment inside single-line input frames (`Start`, `Center`, `End`).
+    pub fn text_align(mut self, align: crate::TextAlign) -> Self {
+        self.field.decor.get_or_insert_with(Default::default).align = align;
+        self
+    }
+
+    /// Render this input box with a plain frosted [`crate::BackdropBlur`] surface.
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.field
+            .accents
+            .get_or_insert_with(Default::default)
+            .set_backdrop(blur);
+        self
+    }
+
+    /// Render this input box as a real optical [`crate::LiquidGlass`] surface.
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.field
+            .accents
+            .get_or_insert_with(Default::default)
+            .set_glass(glass);
+        self
+    }
 }
 
 #[derive(Default)]
@@ -144,6 +179,8 @@ pub(super) struct FieldDecor {
     pub(super) suffix: Option<String>,
     pub(super) error: Option<String>,
     pub(super) read_only: bool,
+    pub(super) hide_label: bool,
+    pub(super) align: crate::TextAlign,
 }
 
 pub(super) struct Field {
@@ -161,22 +198,57 @@ pub(super) struct Field {
 }
 
 impl Field {
-    pub(super) fn height(style: TextStyle) -> i32 {
-        style.line_height() * 2 + LABEL_GAP + FIELD_PADDING * 2
+    pub(super) fn hides_label(&self) -> bool {
+        self.decor.as_deref().is_some_and(|d| d.hide_label)
     }
 
-    pub(super) fn frame(bounds: Rect, style: TextStyle) -> Rect {
-        let top = bounds.top().saturating_add(style.line_height() + LABEL_GAP);
-        Rect::new(
-            bounds.left(),
-            top,
-            bounds.right().saturating_sub(bounds.left()),
-            bounds.bottom().saturating_sub(top),
-        )
+    #[cfg(feature = "text")]
+    pub(super) fn text_align(&self) -> crate::TextAlign {
+        self.decor
+            .as_deref()
+            .map_or(crate::TextAlign::Start, |d| d.align)
     }
 
-    pub(super) fn content(bounds: Rect, style: TextStyle) -> Rect {
-        Self::frame(bounds, style).inset(FIELD_PADDING)
+    pub(super) fn height_for(&self, style: TextStyle) -> i32 {
+        let base = if self.hides_label() {
+            style.line_height() + FIELD_PADDING * 2
+        } else {
+            style.line_height() * 2 + LABEL_GAP + FIELD_PADDING * 2
+        };
+        base + self.kind.extra_lines() * style.line_height()
+    }
+
+    pub(super) fn frame_for(&self, bounds: Rect, style: TextStyle) -> Rect {
+        if self.hides_label() {
+            bounds
+        } else {
+            let top = bounds.top().saturating_add(style.line_height() + LABEL_GAP);
+            Rect::new(
+                bounds.left(),
+                top,
+                bounds.right().saturating_sub(bounds.left()),
+                bounds.bottom().saturating_sub(top),
+            )
+        }
+    }
+
+    pub(super) fn content_for(&self, bounds: Rect, style: TextStyle) -> Rect {
+        let frame = self.frame_for(bounds, style);
+        if matches!(self.kind, Kind::Area(_)) {
+            frame.inset(FIELD_PADDING)
+        } else {
+            let fh = frame.bottom().saturating_sub(frame.top());
+            let lh = style.line_height();
+            let top = frame.top().saturating_add((fh - lh) / 2);
+            let pad_x = if self.hides_label() { 4 } else { FIELD_PADDING };
+            let left = frame.left().saturating_add(pad_x);
+            let w = frame
+                .right()
+                .saturating_sub(frame.left())
+                .saturating_sub(pad_x * 2)
+                .max(1);
+            Rect::new(left, top, w, lh.max(1))
+        }
     }
 }
 
@@ -307,7 +379,7 @@ impl Ui {
         let clip = node.visible?;
         let field = node.leaf.field()?;
         let style = node.leaf.text_style;
-        let content = Field::content(node.bounds, style);
+        let content = field.content_for(node.bounds, style);
         let vis = clip.intersect(content)?;
         let line = style.line_height();
         let (rx, ry) = if let Some(stop) = field.caret_stop(self.editor.caret, self.editor.affinity)
@@ -373,7 +445,7 @@ impl Ui {
         };
         let style = node.leaf.text_style;
         let line = style.line_height();
-        let content = Field::content(node.bounds, style);
+        let content = field.content_for(node.bounds, style);
         let vis_h = vis
             .bottom()
             .min(content.bottom())
@@ -686,7 +758,7 @@ impl Ui {
         }
         let style = node.leaf.text_style;
         let line = style.line_height();
-        let content = Field::content(node.bounds, style);
+        let content = field.content_for(node.bounds, style);
         let (_, sy) = field.scroll_with(
             self.editor.caret,
             self.editor.affinity,
@@ -709,10 +781,10 @@ impl Ui {
             return;
         };
         let style = node.leaf.text_style;
-        if y < Field::frame(node.bounds, style).top() && !extend {
+        if y < field.frame_for(node.bounds, style).top() && !extend {
             return;
         }
-        let content = Field::content(node.bounds, style);
+        let content = field.content_for(node.bounds, style);
         let line = style.line_height();
         let (position, affinity) = if field.stops.is_empty() {
             let advance = (i32::from(style.size) / 2).max(1);

@@ -27,6 +27,11 @@ impl CpuSurface {
         let h = self.pixels.height();
         let (blur_radius, blur_tint, blur_sat, blur_contrast) = backdrop_parts(blur);
         let raw_step = match optics {
+            Some(BackdropOptics::Liquid(g))
+                if g.tail_blend > 0 || (blur_radius == 0 && g.magnification >= 112) =>
+            {
+                blur_radius
+            }
             Some(BackdropOptics::Liquid(_)) => blur_radius.max(5),
             Some(BackdropOptics::Fluted(_)) => blur_radius.max(2),
             None => blur_radius,
@@ -51,6 +56,47 @@ impl CpuSurface {
         } else {
             (0., 1.)
         };
+        let is_liquid = matches!(optics, Some(BackdropOptics::Liquid(_)));
+        let min_half = hx.min(hy);
+        let sq_e = 1.528_664_8_f32 * r;
+        let use_squircle = is_liquid && r > 0.5 && sq_e < min_half * 0.98;
+        let tail = match optics {
+            Some(BackdropOptics::Liquid(g)) if g.tail_blend > 0 => (
+                f32::from(g.tail_x) * scale,
+                f32::from(g.tail_y) * scale,
+                f32::from(g.tail_blend) * scale,
+            ),
+            _ => (0.0, 0.0, 0.0),
+        };
+        let tail_r = (min_half * 0.56).clamp(4.0, 22.0);
+        let eval_sdf = |u: f32, v: f32| -> f32 {
+            let main_d = if use_squircle {
+                let qx = hx - u.abs();
+                let qy = hy - v.abs();
+                let vx = sq_e - qx;
+                let vy = sq_e - qy;
+                if vx <= 0. || vy <= 0. {
+                    (-qx).max(-qy)
+                } else {
+                    let uu = vy.atan2(vx) * 1.273_239_5 - 1.0;
+                    let u2 = uu * uu;
+                    vx.hypot(vy)
+                        - sq_e
+                            * (1.146_023
+                                + u2 * (-0.375_731_6 + u2 * (0.307_966_1 - 0.077_243_54 * u2)))
+                }
+            } else {
+                let dx = u.abs() - hx + r;
+                let dy = v.abs() - hy + r;
+                dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - r
+            };
+            if tail.2 <= 0.5 {
+                return main_d;
+            }
+            let drop_d = (u - tail.0).hypot(v - tail.1) - tail_r;
+            let h = (tail.2 - (main_d - drop_d).abs()).max(0.0) / tail.2;
+            main_d.min(drop_d) - h * h * tail.2 * 0.25
+        };
         let pixels = self.pixels.pixels_mut();
         for y in at..ab {
             let v = y as f32 + 0.5 - bt as f32 - hy;
@@ -59,7 +105,7 @@ impl CpuSurface {
                 let dx = u.abs() - hx + r;
                 let dy = v.abs() - hy + r;
                 let corner = dx.max(0.).hypot(dy.max(0.));
-                let distance = corner + dx.max(dy).min(0.) - r;
+                let distance = eval_sdf(u, v);
                 let cover = (0.5 - distance).clamp(0., 1.);
                 if cover == 0. {
                     continue;
@@ -73,11 +119,18 @@ impl CpuSurface {
                 };
                 let a = rgba[3];
                 let luma = rgba[0] * 0.2126 + rgba[1] * 0.7152 + rgba[2] * 0.0722;
+                let frost_k = if is_liquid && step > 1 {
+                    ((step - 1) as f32 * 0.22).clamp(0.0, 0.72)
+                } else {
+                    0.0
+                };
+                let eff_sat = (blur_sat as f32 * 0.01) * (1.0 + 0.22 * frost_k);
                 for c in &mut rgba[..3] {
-                    *c = ((luma + (*c - luma) * (blur_sat as f32 * 0.01) - a * 0.5)
-                        * (blur_contrast as f32 * 0.01)
-                        + a * 0.5)
-                        .clamp(0., a);
+                    let mut ch = (luma + (*c - luma) * eff_sat).max(0.0);
+                    if frost_k > 0.0 {
+                        ch = ch * (1.0 - 0.12 * frost_k) + 0.038 * frost_k * a;
+                    }
+                    *c = ((ch - a * 0.5) * (blur_contrast as f32 * 0.01) + a * 0.5).clamp(0., a);
                 }
                 let [r, g, b, a] = rgba.map(|c| c.round() as u8);
                 let mut ink = over(
@@ -87,7 +140,17 @@ impl CpuSurface {
                 );
                 match optics {
                     Some(BackdropOptics::Liquid(glass)) => {
-                        let normal = if corner > 0. {
+                        let normal = if tail.2 > 0.5 {
+                            let eps = 1.25;
+                            let gx = eval_sdf(u + eps, v) - eval_sdf(u - eps, v);
+                            let gy = eval_sdf(u, v + eps) - eval_sdf(u, v - eps);
+                            let gl = gx.hypot(gy);
+                            if gl > 1e-4 {
+                                (gx / gl, gy / gl)
+                            } else {
+                                (0., -1.)
+                            }
+                        } else if corner > 0. {
                             (
                                 dx.max(0.) * u.signum() / corner,
                                 dy.max(0.) * v.signum() / corner,
@@ -104,27 +167,69 @@ impl CpuSurface {
                         let spec_mul = f32::from(glass.specular) * 0.01;
                         let abs_mul = f32::from(glass.edge_absorption) * 0.01;
                         let rim_w = f32::from(glass.rim_width) * 0.01;
-                        let spec = (dir1.powi(4) * 0.34 + dir2.powi(3) * 0.12) * spec_mul;
-                        let hairline = if rim_w > 0.001 {
-                            (1.0 - ((-distance) / (rim_w * scale)).clamp(0.0, 1.0))
-                                * (0.16 + 0.28 * dir1)
+                        let rim_mul = f32::from(glass.rim_light) * 0.01;
+                        let up = (-normal.1).max(0.0);
+                        let right = normal.0.max(0.0);
+                        let left = (-normal.0).max(0.0);
+                        let down = normal.1.max(0.0);
+                        // 3-zone inner bevel contour shading for sculpted glass depth.
+                        let inner_band =
+                            ((distance + bevel_px * 0.20) / (bevel_px * 0.176)).clamp(0.0, 1.0);
+                        let hx = (distance + bevel_px * 0.45) / (bevel_px * 0.26).max(1.0);
+                        let ring = (-hx * hx).exp();
+                        let inner_s = 0.10 * abs_mul * rim_mul.clamp(0.35, 1.4);
+                        let edge_dark = (inner_band
+                            * (up + left * 0.6 + right * 0.3 + down * 0.15)
+                            * inner_s
+                            * 1.4
+                            + ring
+                                * (right * 0.8 + up * 0.5 + left * 0.45 + down * 0.3)
+                                * inner_s
+                                * 1.1
+                            + (1.0 - ((-distance) / (0.9 * scale)).clamp(0.0, 1.0))
+                                * 0.09
+                                * abs_mul)
+                            .min(0.42);
+                        if edge_dark > 0.004 {
+                            ink = over(ink, Color(0, 0, 0, (255. * edge_dark).round() as u8), 255);
+                        }
+                        let caustic = down
+                            * ((edge - 0.50) / 0.42).clamp(0.0, 1.0)
+                            * (1.0 - ((edge - 0.92) / 0.08).clamp(0.0, 1.0))
+                            * 0.20
+                            * spec_mul
+                            * rim_mul;
+                        if caustic > 0.004 {
+                            ink = over(
+                                ink,
+                                Color(255, 235, 217, (255. * caustic.min(0.45)).round() as u8),
+                                255,
+                            );
+                        }
+                        // Razor-thin directional rim catchlight (~0.95px thread, fading across perpendicular corners).
+                        let depth_in = (-distance).max(0.0);
+                        let key = -0.68 * normal.0 - 0.73 * normal.1;
+                        let facing = key.max(0.0);
+                        let away = (-key).max(0.0);
+                        let rw = rim_w * scale;
+                        let rim_core = if rim_w > 0.001 {
+                            let sigma = (rw * 0.36).max(0.32 * scale);
+                            let t = (depth_in - rw * 0.58) / sigma;
+                            (-0.5 * t * t).exp()
                         } else {
                             0.0
                         };
-                        if (abs_mul - 1.0).abs() > 0.01 {
-                            let edge_dark =
-                                (edge * edge * 0.07 * (abs_mul - 1.0).max(0.0)).min(0.45);
-                            if edge_dark > 0.004 {
-                                ink = over(
-                                    ink,
-                                    Color(0, 0, 0, (255. * edge_dark).round() as u8),
-                                    255,
-                                );
-                            }
-                        }
-                        let intensity = ((edge.powi(3) * (0.16 + spec) + hairline * 0.5)
-                            * (f32::from(glass.rim_light) * 0.01))
-                            .clamp(0.0, 0.82);
+                        let rim_lip = if rim_w > 0.001 {
+                            let t = (depth_in - 0.32 * scale) / (0.38 * scale).max(0.25);
+                            (-0.5 * t * t).exp() * 0.09
+                        } else {
+                            0.0
+                        };
+                        let rim_spec =
+                            rim_core * (0.52 * facing.powf(2.6) + 0.22 * away.powi(3)) * spec_mul;
+                        let fres = edge.powi(3) * (0.045 + 0.055 * facing.powi(4) * spec_mul);
+                        let intensity = ((rim_spec + rim_lip + fres) * rim_mul).clamp(0.0, 0.62);
+                        let _ = (dir1, dir2);
                         ink = over(
                             ink,
                             Color(255, 255, 255, (255. * intensity).round() as u8),
