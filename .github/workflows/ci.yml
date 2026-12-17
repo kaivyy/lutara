@@ -31,6 +31,8 @@ jobs:
           key: fmt-clippy-docs
       - name: Validate component contracts
         run: python3 tools/components.py > /dev/null
+      - name: Verify release planning safeguards
+        run: python3 -B tools/test_workspace.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Scoped Clippy (logic workspace)
@@ -62,6 +64,8 @@ jobs:
       - name: Run logic-only beginner examples
         run: |
           cargo run --locked --no-default-features --example customize
+          cargo run --locked --no-default-features --example schedule
+          cargo run --locked --no-default-features --example report_queue
           cargo run --locked --no-default-features --example data_grid
           cargo run --locked --no-default-features --example hex_editor
           cargo run --locked --no-default-features --example semantics

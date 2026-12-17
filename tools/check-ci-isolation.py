@@ -3,6 +3,7 @@
 from __future__ import annotations
 import csv
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -209,8 +210,18 @@ def check_profiles(
         print(f"target={target:24s} profile={label:26s} external={len(ext_pkgs):3d} internal={len(internal)} OK")
 
 
-def check_forbid_unsafe() -> None:
-    roots = [ROOT / "src/lib.rs", *sorted((ROOT / "crates").glob("lutara-*/src/lib.rs"))]
+def check_forbid_unsafe(workspace_names: set[str]) -> None:
+    metadata = json.loads(subprocess.check_output(
+        [*cargo_cmd(), "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1"],
+        cwd=ROOT,
+    ))
+    members = [p for p in metadata["packages"] if p["id"] in metadata["workspace_members"]]
+    if {p["name"] for p in members} != workspace_names:
+        sys.exit("Workspace and local lockfile package names disagree")
+    roots = [Path(t["src_path"]) for p in members for t in p["targets"]
+             if set(t["kind"]) & {"lib", "bin", "proc-macro", "cdylib", "staticlib", "rlib"}]
+    if len(roots) < len(members):
+        sys.exit("Missing workspace crate roots")
     for path in roots:
         if "#![forbid(unsafe_code)]" not in path.read_text(encoding="utf-8"):
             sys.exit(f"Missing #![forbid(unsafe_code)] in {path.relative_to(ROOT)}")
@@ -230,7 +241,7 @@ def main() -> None:
     print(f"lock_provenance={ext_count} external pins (+ {len(ws)} internal crates) verified OK")
     check_profiles(ws, "x86_64-unknown-linux-gnu", EXPECTED_PROFILES)
     check_profiles(ws, "x86_64-pc-windows-msvc", EXPECTED_WINDOWS_PROFILES)
-    check_forbid_unsafe()
+    check_forbid_unsafe(ws)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,10 @@ snake_case IDs, source locations, public signatures and links to tests. Import v
 They are **not** a count of independent widgets. Existing means present in dev.4,
 not universal qualification. New and enhanced rows require the development tree.
 Compositions share their children's dispatch, keyboard behavior, styling and roles.
+For a recipe check `contract_version` too. Seven recipes rely on 4F factories.
+An enhanced API may exist in dev.4 with different bounds. The index marks the
+new behavior as unreleased. Reference matches are lexical pointers to examples
+and tests. A matching name alone cannot prove behavior or accessibility.
 A dash means no supported entry point. The application owns committed state.
 
 Use [API conventions](api-design-guidelines.md) and [profile limits](platforms-and-features.md).

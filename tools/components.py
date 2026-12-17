@@ -35,6 +35,14 @@ def declarations():
 def catalog():
     index = declarations()
     result = {}
+    contracts = {}
+    for line in (ROOT / "docs/api-design-guidelines.md").read_text().splitlines():
+        if line.startswith("| ") and not line.startswith("| API "):
+            api, roles, interaction, cost = (v.strip() for v in line[1:-1].split("|"))
+            if api in contracts:
+                raise ValueError(f"duplicate contract: {api}")
+            contracts[api] = dict(semantics=roles, interaction=interaction, cost=cost)
+
     examples = {str(p.relative_to(ROOT)): p.read_text() for folder in ("examples", "tests")
                 for p in sorted((ROOT / folder).rglob("*.rs"))}
     for line in (ROOT / "docs/component-catalog.md").read_text().splitlines():
@@ -53,18 +61,39 @@ def catalog():
             if decision != "deferred":
                 raise ValueError(term)
             continue
+        if decision in {"new", "enhanced"} and api not in contracts:
+            raise ValueError(f"missing interaction contract: {api}")
+        if api in contracts:
+            entry.update(contracts[api])
+        entry["contract_version"] = "4F-unreleased" if api in contracts else "0.1.0-dev.4"
         prefix = api.split("::")[0]
         feature = {"visual": "visualization", "Canvas": "visualization", "editor": "editor",
-                   "viewport": "viewport-3d", "CustomPaint": "cpu-headless or desktop-cpu or desktop-gpu"}.get(prefix, "default")
+                   "viewport": "viewport-3d", "CustomPaint": "visualization or cpu-headless or desktop-cpu or desktop-gpu"}.get(prefix, "default")
         symbol = api.split("::", 1)[1] if prefix in {"workspace","editor","plot","visual","viewport"} else api
         places = index[symbol]
         if len(places) != 1:
             raise ValueError((api,places))
         file, line_no = places[0]
         text = (ROOT / file).read_text().splitlines()
-        signature = " ".join(" ".join(text[line_no-1:line_no+15]).split("{",1)[0].split(";")[0].split())
+        start = line_no - 1
+        declaration = text[start]
+        if "fn " in declaration:
+            declaration = " ".join(text[start:start+16])
+        signature = " ".join(declaration.split("{", 1)[0].split())
+        doc = []
+        while start and text[start-1].lstrip().startswith("///"):
+            start -= 1
+            doc.append(text[start].strip()[3:].strip())
+        patterns = [symbol]
+        if "::" in symbol and not symbol.endswith("::new"):
+            patterns.append("." + symbol.split("::")[-1] + "(")
+        entry.update(owner=file.split("/")[1] if file.startswith("crates/") else "lutara",
+                     rustdoc=" ".join(reversed(doc)))
         entry.update(api="lutara::"+api, feature=feature, source=file, line=line_no,
-                     signature=signature, references=[p for p,s in examples.items() if symbol in s])
+                     signature=signature, references=[p for p,s in examples.items() if any(k in s for k in patterns)])
+    unused = set(contracts) - {v["api"].removeprefix("lutara::") for v in result.values() if "api" in v}
+    if unused:
+        raise ValueError(f"unknown contract entries: {sorted(unused)}")
     if not result:
         raise ValueError("empty catalog")
     return result

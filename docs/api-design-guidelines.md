@@ -25,3 +25,57 @@ Reacquire semantic targets after replacement. Preserve focus by identity, expose
 child semantics for compositions and redact sensitive fields. No background work
 or renderer allocation at construction. Test keyboard, disabled, stale and invalid
 input paths. Record unsupported native behavior separately.
+
+## Composing a control
+
+Run `cargo run --example schedule` for editing and `cargo run --example report_queue`
+for inspection and actions. Both run without a graphics backend. These are 4F
+development examples. Existing dev.4 apps need no migration.
+
+```rust
+use lutara::{Column, Rect, Row, Ui};
+let mut ui = Ui::default();
+let schedule = Row::time_picker("start", 9, 30).unwrap();
+let view = Column::new("report", Rect::new(0, 0, 480, 320)).row(schedule);
+ui.set_view(view);
+assert_eq!(ui.semantics().filter(|n| n.number.is_some()).count(), 2);
+```
+
+Keep drafts separate from committed numbers. Use `Row::numeric_draft` on the
+matching direct numeric child after `take_text_change`. Read `editable.value`
+for its draft and `number` for the committed value. Never route a password
+through draft logging. A key alone is not globally unique. Compare the scoped
+ID when several groups share a key. Keep child roles and Tab order stable.
+
+## Interaction map
+
+The [catalog](component-catalog.md) supplies signatures and feature requirements
+through `tools/components.py`. The map below describes the child roles or model,
+the application boundary and the work per composition. Rows share the ordinary
+theme. Change density with group spacing. For localized labels, per-child style,
+disabled or read-only rules, compose the named children directly. For instance,
+a pair of labelled Sliders can use distinct steps and accent colors. The upper
+limit of the first and lower limit of the second must use the same committed
+snapshot. Keep decorative marks out of the focus chain.
+
+| API | Semantics | Keyboard and proposals | Cost |
+|---|---|---|---|
+| Row::date_picker | NumericInput year, month, day | Tab, edit and Enter for numeric_change. Revalidate the tuple | Three fields |
+| Row::time_picker | NumericInput hour, minute | Tab, edit and Enter for numeric_change | Two fields |
+| Row::split_button | Button and caller overlay | Activate primary or focus menu independently | Two controls plus supplied menu |
+| Row::search_field | TextInput query, Button clear | Edit via take_text_change or activate clear | Two controls plus query |
+| Column::range_slider | Slider lower and upper | Tab, arrows, Home, End, slider_change | Two rails |
+| List::checklist | Checkbox checked per item | Space, checkbox_change and id.item() | Mounted rows |
+| Row::pagination | Button previous and next, Label page | Activate by key, clamp page in caller | Two actions |
+| Row::stepper | Button back and continue, ProgressBar step | Activate by key, validate in caller | Current step only |
+| Overlay::confirmation | Dialog and MenuItem | Escape dismisses, menu_change proposes 0 or 1 | Two options |
+| Column::empty_state | Labels and supplied Button | Activate supplied key | Two labels and one button |
+| Column::statistic | Label caption and value | Display only | Two labels |
+| Column::settings_group | Label heading and detail | Tab traverses supplied children | Two labels plus children |
+| List::properties | Table with labelled rows | Read only, app owns scroll | Mounted rows |
+| visual::Chart::candle | Drawing, supply own accessible summary | Caller controls selection | Constant per visible quote |
+| visual::Chart::histogram_bins | Data transform | Caller supplies data | Up to 256 bins, logarithmic lookup per sample |
+| editor::diff_view | Table with change markers | Caller supplies aligned lines and scroll | Mounted rows |
+| editor::gradient_editor | NumericInput or fixed Label plus color sliders | numeric_change and slider_change | One selected stop and bounded ramp |
+| editor::AssetBrowserState::matches | Data iterator | Caller controls query and selection | Lazy linear scan |
+| editor::CommandRegistry::search | Ranked results | Caller mounts command palette | Scans commands, keeps up to 12 |
