@@ -407,10 +407,12 @@ impl Chart {
         ) else {
             return false;
         };
+        // Check before the saturating float-to-integer conversion. Both the
+        // coordinates and inclusive spans must fit a scene rectangle.
         if ![top, bottom, left, right]
             .iter()
             .flatten()
-            .all(|v| v.is_finite())
+            .all(|v| (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(v))
         {
             return false;
         }
@@ -418,6 +420,9 @@ impl Chart {
         let end = bottom[1].round() as i32;
         let [l, a] = left.map(|v| v.round() as i32);
         let [r, b] = right.map(|v| v.round() as i32);
+        if r.abs_diff(l) >= i32::MAX as u32 || end.abs_diff(y) >= i32::MAX as u32 {
+            return false;
+        }
         let (t, d) = (a.min(b), a.max(b));
         let clip = self.view.rect;
         if y < t {

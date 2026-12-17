@@ -132,28 +132,9 @@ fn tiny_and_extreme_histograms_and_invalid_quotes() {
     let mut scene = Scene::default();
     let color = Color::rgb(0, 0, 0);
     assert!(!chart.candle(&mut scene, 2., 1., [3., 1., 2., 4.], color));
+    assert!(!chart.candle(&mut scene, 1e18, 1., [3., 5., 2., 4.], color));
+    assert!(!chart.candle(&mut scene, 2., 2e8, [3., 5., 2., 4.], color));
     assert!(chart.candle(&mut scene, 2., 1., [3., 5., 2., 4.], color));
-}
-#[test]
-fn query_and_stepper_reconcile_with_committed_state() {
-    let mut ui = Ui::default();
-    let steps = ["Plan", "Send"];
-    assert!(Row::stepper("workflow", &steps, 2).is_none());
-    for (index, value) in ["", "report"].into_iter().enumerate() {
-        ui.set_view(
-            root()
-                .row(Row::search_field("filter", "Search", value))
-                .row(Row::stepper("workflow", &steps, index).unwrap()),
-        );
-        assert!(
-            ui.semantics()
-                .any(|n| n.id.key() == "clear" && n.disabled == value.is_empty())
-        );
-        assert!(
-            ui.semantics()
-                .any(|n| n.progress == Some(50 + index as u8 * 50))
-        );
-    }
 }
 #[cfg(feature = "editor")]
 #[test]
@@ -196,4 +177,71 @@ fn selected_stop_and_bounded_asset_queries() {
             .collect::<Vec<_>>(),
         ["best", "old"]
     );
+}
+
+#[test]
+fn drafts_are_bounded_and_only_target_numeric_children() {
+    for value in ["12\n", "１２", "123456789012", "9.0", "--2"] {
+        assert!(
+            Row::time_picker("time", 10, 0)
+                .unwrap()
+                .numeric_draft("minute", value.into())
+                .is_none()
+        );
+    }
+    assert!(
+        Row::new("credentials")
+            .password_input(lutara::PasswordInput::new("pw", "Password", ""))
+            .numeric_draft("pw", "42".into())
+            .is_none()
+    );
+    let mut ui = Ui::default();
+    let time = Row::time_picker("time", 10, 5)
+        .unwrap()
+        .numeric_draft("minute", "06".into())
+        .unwrap();
+    ui.set_view(root().row(time));
+    let minute = ui.semantics().find(|n| n.id.key() == "minute").unwrap();
+    assert_eq!(minute.number, Some(5));
+    assert_eq!(minute.editable.unwrap().value, "06");
+}
+
+#[test]
+fn search_and_workflow_actions_follow_the_committed_snapshot() {
+    assert!(Row::stepper("steps", &[], 0).is_none());
+    assert!(Row::stepper("steps", &["Review"], 1).is_none());
+    let view = |query: &str, step| {
+        root()
+            .row(Row::search_field("filter", "Recipients", query))
+            .row(Row::stepper("steps", &["Prepare", "Review"], step).unwrap())
+    };
+    let mut ui = Ui::default();
+    ui.set_view(view("", 0));
+    for key in ["clear", "back"] {
+        let node = ui.semantics().find(|n| n.id.key() == key).unwrap();
+        assert!(node.disabled);
+        assert!(ui.perform(node.target, Action::Activate).is_none());
+    }
+    assert!(ui.semantics().any(|n| n.progress == Some(50)));
+    ui.set_view(view("Ayu", 1));
+    assert!(ui.semantics().any(|n| n.progress == Some(100)));
+    let clear = ui
+        .semantics()
+        .find(|n| n.id.key() == "clear")
+        .unwrap()
+        .target;
+    assert_eq!(ui.perform(clear, Action::Activate).unwrap().key(), "clear");
+    assert!(
+        ui.semantics()
+            .any(|n| n.editable.is_some_and(|v| v.value == "Ayu"))
+    );
+    ui.set_view(root().column(Column::empty_state(
+        "none",
+        "No matches",
+        "Change filters",
+        lutara::Button::themed("reset", "Reset"),
+    )));
+    assert!(ui.perform(clear, Action::Activate).is_none());
+    ui.dispatch(Input::Key(Key::Tab, KeyState::Down));
+    assert!(ui.semantics().any(|n| n.focused && n.id.key() == "reset"));
 }

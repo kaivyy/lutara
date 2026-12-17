@@ -137,9 +137,16 @@ def scale_one(child, trace, window):
 
     frames = count(trace, "frame ")
     trace_offset = len(trace.read_text())
-    subprocess.run(["xrefresh"], check=True, timeout=5)
+    # Expose a patch away from the pointer. Covering the entire surface can
+    # trigger Occluded, which deliberately releases resources on suspension.
+    subprocess.run(["xrefresh", "-geometry", "32x32+8+8"], check=True, timeout=5)
     wait_for(child, lambda: count(trace, "frame ") > frames)
     assert "resources repack=false upload_bytes=0 new_buffers=0" in trace.read_text()[trace_offset:]
+
+    frames = count(trace, "frame ")
+    subprocess.run(["xrefresh"], check=True, timeout=5)
+    wait_for(child, lambda: count(trace, "frame ") > frames)
+    assert capture(window, output / "restored.ppm", 512, 320) == resized
 
     cpu_before, _ = proc_usage(child)
     rss = []
