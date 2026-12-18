@@ -3,6 +3,13 @@
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
 The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` marked the first public development preview; `0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit; `0.1.0-dev.4` completed `7/7` crates.io OIDC publication with security hardening and experimental Windows support; `0.1.0-dev.5` delivers the completed Phase 4F component catalog, optical `LiquidGlass` motion, universal customization, `Color` ergonomics, and 9 declarative zero-dependency charts).
 
+## [Unreleased]
+
+- Gregorian calendars on the development branch expose full date labels, committed selection, optional inclusive limits, and in-month keyboard focus movement. Existing numeric date entry remains available.
+- Component pixel fixtures support Linux Vulkan and experimental Windows DX12. Qualification records distinguish offscreen execution and physical presentation.
+- Offscreen capture cleans up its mapping after capture errors. Repeated identical motion masks avoid buffer uploads.
+- The component index distinguishes unreleased entry points from dev.5. Release preflight checks the complete package plan for existing versions before requesting upload credentials.
+
 ## [0.1.0-dev.5] - 2026-12-17 (Phase 4F Component Expansion, Liquid Glass Motion & Declarative Charts Preview)
 
 ### Added

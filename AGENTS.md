@@ -1,6 +1,6 @@
 # Lutara — Engineering Constitution
 
-**Current directive.** Public live baseline `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`v0.1.0-dev.4`, `73168d9c`) with experimental Windows support; **`0.1.0-dev.5`** is prepared on `dev` with the completed `161`-term Phase 4F catalog (`LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle` + `CircularSlider`, universal `Color`/`color!()`, `9` declarative zero-dependency charts). Follow [current priorities](ROADMAP.md), then Phase 5, then 4D, 6 and 7. Earlier sequences and dev.2 candidate labels below describe historical checkpoints. Preserve separate acceptance dimensions. Check [API vocabulary](docs/api-design-guidelines.md) and run `python3 tools/components.py` before advertising a component. Keep proposed terms out of imports. Use the reviewed release list independently from Cargo graph discovery.
+**Current directive.** Public preview `0.1.0-dev.5` is live across seven crates (`v0.1.0-dev.5`, `bfa97e9`). Qualify post-dev.5 Phase 4F work against the published baseline, then follow [current priorities](ROADMAP.md) through Phase 5, 4D, 6 and 7. Keep owner review, physical platforms, performance and release gates independent. Check the [API vocabulary](docs/api-design-guidelines.md) and run `python3 -B tools/components.py` before advertising an API. Keep unreleased entry points distinct from published contracts. Use the reviewed release list independently from Cargo graph discovery.
 
 ## Identity
 

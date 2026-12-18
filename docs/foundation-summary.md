@@ -233,6 +233,14 @@ The GitHub Foundation Checkpoint (`v0.1.0-dev.1`) concludes internal Linux found
 6. Explicit owner visual acceptance for Phase 4C.2 and Phase 4E (`4E-A`–`Final 4E Refinement`) renders, plus verification of multi-cell 2D TSV paste (`DataGrid`) and custom RGBA bitmap cursors (`lutara-editor`).
 7. Residual privacy remediation pending owner decision and `0.1.0-dev.5` live release dispatch (`push`/`PR`/tag `v0.1.0-dev.5`/OIDC upload after `0.1.0-dev.4` verified `7/7` OIDC).
 
-## Phase 4F development (`0.1.0-dev.5` prepared)
+## Phase 4F public preview and development qualification
 
 The published `0.1.0-dev.4` release (`v0.1.0-dev.4`, `73168d9c`) remains immutable. `0.1.0-dev.5` expands the catalog to **161 terms** (**126** distinct components/APIs + **34** reusable recipes = **160** active, **1** deferred: `RichTextEditor`) with `SliderStyle`, `CircularSlider`, `47` analytic SDF icons, optical `LiquidGlass`/`LiquidMotion`, universal `Color`/`color!()` literals, and `9` declarative zero-dependency chart families. Use `schedule` for app-owned drafts and `report_queue` for revision-scoped actions. Numeric date fields require whole-date validation. Virtual records use caller keys. The [catalog](component-catalog.md) distinguishes existing, new, enhanced, composed and deferred items.
+
+The dev.5 preview was published in OIDC run `50085157986`. Post-dev.5
+qualification preserves the seven-crate graph and the lockfile. Development
+calendar semantics include full date names, committed range selection, optional
+inclusive limits, and in-month keyboard navigation. The release offscreen
+harness checks mapping reuse with separate records for completed captures and
+recovered capture errors. Its success describes the observed mappings and
+does not establish an application-wide leak guarantee.

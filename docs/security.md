@@ -43,3 +43,11 @@ of arbitrary documents. SEC-01–12 remain in force. Continuous fuzzing is parti
 ## Unreleased 4F picker contracts
 
 Reject duplicate keys and excessive local option counts. Keep ordinary search queries separate from sensitive inputs. Do not place secrets in day labels or menu data.
+
+## Release preflight
+
+Before live OIDC exchange, verify the reviewed workspace package set, internal
+prerelease requirements, package contents and metadata. The live preflight
+checks every package version on crates.io before upload and stops on a collision
+or an inconclusive response. Dry-run packaging keeps its separate scope. A
+workspace upload proceeds in dependency order and may fail partway.

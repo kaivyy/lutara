@@ -60,3 +60,12 @@ python3 tools/bench/compare_bench.py \
 Use `lutara.bench.v1` with the actual dev branch revision and dirty state.
 Use `logic_only` for schedule and report_queue process runs. Leave GPU fields
 null. Never infer frame time from process duration.
+
+## Post-dev.5 measurement checks
+
+Sample Linux process memory while draining stdout and stderr. The runner records
+p95 and p99 of each measured field. For a short-lived process, sampled memory
+can miss the lifetime peak. Use independent lifetime peak counters where needed.
+Match the CPU model, target triple, feature set, build profile and GPU driver
+for paired records. A process exit duration includes startup and any capture
+or file output performed by that workload. Frame latency requires frame events.

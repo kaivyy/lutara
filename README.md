@@ -14,7 +14,7 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 </div>
 
-- **Release & Platform Qualification Discipline (`0.1.0-dev.5`):** `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`v0.1.0-dev.4`) with security hardening and experimental Windows support; **`0.1.0-dev.5`** prepares the completed Phase 4F release (`161` indexed catalog terms, optical `LiquidGlass` + `LiquidMotion`, `47` analytic SDF icons, `SliderStyle` + `CircularSlider`, universal `Color` / `color!()` literals, and `9` declarative zero-dependency charts) with zero new dependencies (`329` locked external pins). Physical Console Session `1+` (`C8 = BLOCKED`), Linux DRI3/Wayland/Orca/IME, macOS Metal (`dispatch 0.2.0`), owner visual reviews, and Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
+- **Release & Platform Qualification Discipline (`0.1.0-dev.5`):** `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`v0.1.0-dev.4`) with security hardening and experimental Windows support; **`0.1.0-dev.5`** is the current published preview (`161` indexed catalog terms, optical `LiquidGlass` + `LiquidMotion`, `47` analytic SDF icons, `SliderStyle` + `CircularSlider`, universal `Color` / `color!()` literals, and `9` declarative zero-dependency charts) with zero new dependencies (`329` locked external pins). Physical Console Session `1+` (`C8 = BLOCKED`), Linux DRI3/Wayland/Orca/IME, macOS Metal (`dispatch 0.2.0`), owner visual reviews, and Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -154,7 +154,7 @@ Every architectural choice in Lutara is bounded and measured rather than assumed
 
 ### Installation
 
-`lutara` `0.1.0-dev.5` (development preview target) and all 6 internal workspace crates are configured for [crates.io](https://crates.io/crates/lutara/0.1.0-dev.5) with API documentation on [docs.rs](https://docs.rs/lutara/0.1.0-dev.5) (latest live published preview prior to `0.1.0-dev.5` upload is `0.1.0-dev.4`).
+The public development preview is `0.1.0-dev.5`. All seven workspace crates are published on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.5). Use the versioned [API docs](https://docs.rs/lutara/0.1.0-dev.5) for examples targeting the preview. The [source catalog](docs/component-catalog.md) also lists explicitly unreleased development APIs.
 
 **1. From crates.io (recommended):**
 
@@ -342,7 +342,7 @@ Lutara ships reusable building blocks for technical and creative desktop softwar
 ## Known Limitations
 
 - **Physical desktop & Wayland CSD qualification:** Hardware Vulkan presentation on physical Linux X11 (DRI3) and Wayland monitors, client-side decoration fallback for `WindowDecorations::Native` on Wayland compositors without server-side decorations (such as GNOME, since `winit` omits `sctk-adwaita`), dynamic monitor DPI transitions, live IBus/Fcitx5 IME popups, and live AT-SPI/Orca screen-reader sessions have not yet been executed on physical desktop hardware.
-- **Visual acceptance & release gates:** Owner visual acceptance for Phase 4C.2, Phase 4E (`4E-A` through `Final 4E Refinement`), and Phase 4F / `0.1.0-dev.5` chart/slider/glass suites remains pending (Phase 4D.0 visual acceptance is strictly a development-preview baseline). In post-release automation (`15b`), `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`run 49884123327`, tag `v0.1.0-dev.4`), `0.1.0-dev.5` is prepared locally pending push/PR/tag/OIDC publish, and residual privacy remediation remains open pending owner decision.
+- **Visual acceptance & release gates:** Owner visual acceptance for Phase 4C.2, Phase 4E (`4E-A` through `Final 4E Refinement`), and Phase 4F / `0.1.0-dev.5` chart/slider/glass suites remains pending (Phase 4D.0 visual acceptance is strictly a development-preview baseline). In post-release automation (`15b`), `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`run 49884123327`, tag `v0.1.0-dev.4`), `0.1.0-dev.5` completed seven-package upload in run `50085157986`, and residual privacy remediation remains open pending owner decision.
 - **Non-Linux desktop backends:** Windows DX12 and macOS Metal native windowing remain gated; macOS additionally remains blocked on upstream `dispatch 0.2.0` license notice closure.
 - **Wayland clipboard:** `native-clipboard` covers Linux X11 only; direct `smithay-clipboard 0.7.3` integration was rejected because it requires `unsafe` FFI incompatible with `#![forbid(unsafe_code)]`.
 - **Image and full SVG decoders:** `VectorIcon::from_svg_path` handles SVG path data in pure Rust, and `Image` accepts caller-decoded RGBA8 buffers. External `png`, `zune-jpeg`, `image-webp`, and full SVG document decoders remain approval-gated (MPL-2.0 `resvg` is rejected for Lutara core).

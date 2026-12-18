@@ -73,8 +73,8 @@ snapshot. Keep decorative marks out of the focus chain.
 | editor::gradient_editor | NumericInput or fixed Label plus color sliders | numeric_change and slider_change | One selected stop and bounded ramp |
 | editor::AssetBrowserState::matches | Data iterator | Caller controls query and selection | Lazy linear scan |
 | editor::CommandRegistry::search | Ranked results | Caller mounts command palette | Scans commands, keeps up to 12 |
-| DatePicker::new | Month label and individual day buttons | Tab then Space or Enter, DateChange::Browse or Select | At most 31 day buttons |
-| DatePicker::view | Child buttons, no ARIA grid | Route fresh activations through change | One month |
+| DatePicker::new | Month label and individual day buttons | Tab then Space or Enter, DateChange::Browse or Select. The development branch also supports in-month arrows and Home/End | At most 31 day buttons |
+| DatePicker::view | Child buttons, no ARIA grid | Route fresh activations through change. The development branch supports an inclusive limits interval | One month |
 | DateRange::picker | Same buttons with highlighted interval | First click anchors, second completes, next restarts | Two dates |
 | MultiSelect::new | Query, summary and checkbox rows | Clear query or uncheck with Space. Commit by item ID | Up to 128 options |
 | Row::time_choices | Hour, minute and menu | Numeric edit or menu_change in minutes since midnight | Up to six presets |

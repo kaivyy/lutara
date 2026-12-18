@@ -2,7 +2,7 @@
 
 ## Current priority for Phase 4F
 
-The live published preview is `0.1.0-dev.4` (`v0.1.0-dev.4`, `73168d9c`, completing seven-package OIDC recovery after the partial `dev.3` publication). **4F · Comprehensive Component Expansion, Modular Architecture & Premium Design Excellence** is completed on `dev` and prepared as **`0.1.0-dev.5`** (`161` indexed catalog terms, optical `LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle`/`CircularSlider`, universal `Color`/`color!()`, and `9` declarative zero-dependency charts). Resume Phase 5 only after `4F`/`0.1.0-dev.5` owner review. Phase 4D (Component and FX Galleries and Interactive Lab) follows Phase 5. Then pursue Phase 6 independent `kiviTuner` adoption and Phase 7 production qualification, developer tooling and future releases. Security maintenance and authorized platform checks continue throughout. The historical numbers below are stable references, not execution priorities.
+The live preview is `0.1.0-dev.5` (`v0.1.0-dev.5`, `bfa97e9`, seven published packages). The dev.4 recovery and the partial dev.3 publication remain historical checkpoints. **Phase 4F · Comprehensive Component Expansion, Modular Architecture & Premium Design Excellence** remains in qualification on `dev` after the December 19 offscreen shader checks. Review the outstanding interaction, visual and platform gates before closing 4F. Resume the full Phase 5 plan after the remaining 4F gates. Phase 4D (Component and FX Galleries and Interactive Lab) follows Phase 5, followed by Phase 6 independent `kiviTuner` adoption and Phase 7 production qualification and releases. Security maintenance and authorized platform checks continue throughout. The historical milestone IDs remain stable.
 
 Use the [catalog](docs/component-catalog.md) and [API guide](docs/api-design-guidelines.md)
 to qualify real compositions. Require separate technical, owner visual, native,
@@ -337,7 +337,7 @@ Historical milestone identifiers preserving every earlier phase, cumulative 22-s
 20. `[ ]` Future Web — Genuine WASM/WebGPU interactive playground (zero HTML/CSS imitation).
 21. `[ ]` Phase 6 — Independent `kiviTuner` consumer adoption (ECU logic remains outside Lutara).
 22. `[ ]` Future — Native Android/iOS, language bindings (C ABI/C++/Go/Python), optional external MCP/RPC tooling, and optional direct backends where measured benefit warrants.
-23. `[~]` Phase 4F — Completed technical/CI catalog expansion (`161` terms, `0.1.0-dev.5` prepared; owner visual review and cross-platform physical gates remain open). See [current priority](#current-priority-for-phase-4f) and [checkpoint status](CHECKLIST.md).
+23. `[~]` Phase 4F — Public dev.5 catalog and post-dev.5 qualification (179 development index terms). Interaction, owner visual review and physical gates remain open. See [current priority](#current-priority-for-phase-4f) and [checkpoint status](CHECKLIST.md).
 
 | Gate | Definition |
 | --- | --- |
@@ -363,4 +363,4 @@ Historical milestone identifiers preserving every earlier phase, cumulative 22-s
 
 ## Phase 4F component & picker contracts (`0.1.0-dev.5`)
 
-Track Phase 4F completion within entry 23. Gregorian date controls, interactive `SliderStyle` / `CircularSlider`, optical `LiquidGlass`/`LiquidMotion`, `47` analytic SDF icons, universal `Color` / `color!()` literals, `9` declarative chart widgets, and local search pass headless/CPU/Lavapipe CI checks. Complete remaining owner visual review and physical platform gates ahead of Phase 5 and the later Phase 4D.
+Track Phase 4F completion within entry 23. Gregorian date controls, interactive `SliderStyle` / `CircularSlider`, optical `LiquidGlass`/`LiquidMotion`, `47` analytic SDF icons, universal `Color` / `color!()` literals, `9` declarative chart widgets, and local search pass headless/CPU/Lavapipe CI checks. Continue post-dev.5 contract qualification. True nested submenus, cross-month arrow navigation, native calendar semantics and owner visual review remain open. Phase 4D follows Phase 5.

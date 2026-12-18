@@ -1,0 +1,21 @@
+# Lutara
+
+> Native UI framework for Rust. Public development preview `0.1.0-dev.5`. The dev branch may include unreleased APIs.
+
+Use `lutara::prelude::*`. Keep committed values in the application and submit
+views after changes. Inspect logical state with `Ui::semantics()` and acquire
+fresh action targets after replacing a view. Capture rendered pixels on demand.
+
+## Start here
+
+- [Public dev.5 API](https://docs.rs/lutara/0.1.0-dev.5/lutara/)
+- [Getting started](docs/getting-started.md)
+- [Component index](docs/component-catalog.md)
+- [API design](docs/api-design-guidelines.md)
+- [Platform and feature matrix](docs/platforms-and-features.md)
+- [Architecture](docs/architecture.md)
+- [Current qualification and roadmap](ROADMAP.md)
+
+Generate searchable metadata with `python3 -B tools/components.py`. Honor
+unreleased flags and feature requirements. Native platform and assistive
+technology qualification follows the platform matrix.

@@ -1,6 +1,14 @@
 # Lutara milestones
 
-## Phase 4F · `0.1.0-dev.5` prepared on `dev`
+## Phase 4F · Post-dev.5 qualification
+
+- [x] Verify all seven public `0.1.0-dev.5` packages, tag `v0.1.0-dev.5` at `bfa97e9`, and baseline CI and security. Keep the public catalog at 161 indexed terms.
+- [x] Reconcile the development catalog with the tag and label unpublished entry points. Keep the 179-term index distinct from component counts and release claims.
+- [x] Verify the bounded post-dev.5 calendar contract and new readback error recovery and mask reuse tests. CPU release regressions and offscreen suites pass on Intel UHD 630 Vulkan and Lavapipe.
+- [ ] Close remaining true nested popup, cross-month arrow navigation, native assistive technology and owner visual gates. Windows Session 0 remains separate from Console Session 1+.
+- [ ] Complete the approved Phase 5 measurement and optimization gates after 4F. Gate dev.6 on current package preflight, technical and platform requirements, and owner review where required.
+
+### Historical dev.5 and Phase 4F checkpoints
 
 - [x] 4F.0 Verify the live `0.1.0-dev.4` tag (`73168d9c`, `7/7` OIDC upload via `run 49884123327`), recovery record and available local manifests. Windows storage verified at `16.94 GiB / 20 GiB` after Session `0` check (`205` passed, `0` failed, `2` ignored).
 - [x] 4F.1–2 Extend the [source index](docs/component-catalog.md) to **161 terms** (**126** distinct components/APIs + **34** reusable recipes = **160** active, **1** deferred: `RichTextEditor`) with `0` new external dependencies (`329` locked pins) and strict 1:1 `tools/components.py` + `docs/api-design-guidelines.md` contract parity.

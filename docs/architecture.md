@@ -255,3 +255,15 @@ and use the existing primitives directly for alternate labels or layouts.
 ## Unreleased 4F picker contracts
 
 The UI crate owns `src/pickers.rs`. DatePicker and MultiSelect build existing rows, columns, buttons and checkboxes. The app owns the committed snapshot. No renderer or dependency changes.
+
+## Post-dev.5 ownership
+
+Gregorian date limits and app proposals live in `lutara-ui/src/pickers.rs`. Day
+metadata stays with the themed button and the existing resolved layout. The
+ordinary dispatcher moves focus and the semantic tree reports selected dates.
+The renderer does not receive calendar-specific commands.
+
+The GPU renderer owns its mapped readback buffers and retained packed masks.
+Capture unmaps after normal and error returns. Unchanged mask bytes reuse
+the existing upload while color changes can still update the packed quad.
+The readback test covers a rejected capture followed by reuse of that buffer.
