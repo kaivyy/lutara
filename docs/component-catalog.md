@@ -23,11 +23,15 @@ Keyboard actions on composites apply to their individual children.
 
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
-| Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost, destructive skins, `ButtonStyle` (including `border_width`, `shadow`, `shadow_color`, `shadow_offset`), plus optional `.backdrop(BackdropBlur)` and `.liquid_glass(...)` |
+| Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost, destructive skins, `ButtonStyle` (including `border_width`, `shadow`, `shadow_color`, `shadow_offset`, `sheen`, `press_lip`, `tactile()`), plus `.trailing_icon()`, `.icon_motion(IconMotion)`, `.shortcut()`, `.loading(bool)`, `.backdrop(BackdropBlur)`, and `.liquid_glass(...)` |
+| ConfirmButton | ConfirmButton::new | new | Safe two-step destructive/confirm action (`ConfirmStage::{Idle, Confirming, Confirmed}`) with customizable `.labels()`, `.icons()`, `.variants()`, and optional draining `.progress()` bar |
 | IconButton | Button::icon | composed | Keep an accessible text label. Icon-only hiding is not implied |
 | ToggleButton | Checkbox::new | composed | Boolean proposal with Space, checkbox semantics |
 | SplitButton | SplitButton::new | new | Primary button and labelled menu have separate focus (`Row::split_button` also supported). Supply distinct keys |
-| ButtonGroup | Row::toolbar | composed | Group commands without sharing pressed state |
+| ButtonGroup | ButtonGroup::new | new | Bordered toolbar group of related command/view buttons (`Row::toolbar` preserved) with selected highlight, active/inactive `ButtonStyle`, and optional blur/glass surface |
+| InlineEdit | InlineEdit::new | new | Click-to-edit inline text field: compact `trigger` button expands into `input` `TextInput` plus `save`/`cancel` buttons; app owns committed string and editing flag |
+| PasswordStrength | PasswordStrength::new | new | Redacted `PasswordInput` (`password`) paired with 4-segment strength bar, localized level badge, rule checklist, and pure `PasswordStrength::score` helper |
+| FileUpload | FileUpload::new | new | Pure UI file drop-zone card (`browse`) and keyed upload queue (`retry`/`remove` buttons and `ProgressBar`/status badges). Zero filesystem I/O |
 | ToggleGroup | ToggleGroup::new | new | Single- or multi-choice toggle bar with customizable active/inactive variants, `ButtonStyle`, and optional `.liquid_glass(...)` |
 | CopyButton | CopyButton::new | new | Stateful copy trigger with crisp `Copy`/`Check` icons (`.icons(...)` / `.no_icon()`), customizable idle/copied text and button style |
 | Label | Label::themed | existing | Heading (700), subheading (600), body, muted or caption tone with `.text()`, `.color()`, `.font_size()`, `.text_style()`, and `.align(TextAlign)` |
@@ -35,15 +39,16 @@ Keyboard actions on composites apply to their individual children.
 | TextArea | TextArea::new | existing | Form-sized multiline editing, no large document model |
 | PasswordInput | PasswordInput::new | existing | Redacted semantics, no secure erasure guarantee |
 | NumberInput | NumericInput::new | existing | Integer draft (`NumberInput` alias exported in `prelude`), read numeric_change on commit |
+| ScrubInput | ScrubInput::new | new | Numeric field with safe zero-eval expression parsing (`ScrubInput::parse_expression` supporting `+8`, `*2`, `1.5rem`, `0.5turn`), `.prefix()`, `.unit()`, and optional `"dec"`/`"inc"` stepper buttons |
 | SearchInput | SearchInput::new | new | Customizable placeholder and clear label (`Row::search_field` also supported), caller filters |
 | InputGroup | InputGroup::new | new | Prefix/suffix badges and trailing action grouped with a `TextInput` |
 | MaskedInput | MaskedInput::new | new | Deterministic `#`/`A`/`*` slot formatting and raw extraction (`format_masked`/`extract_raw`) with customizable placeholder/error |
 | OTPInput | OtpInput::new | new | Bounded 4–8 centered square passcode slots (`.slot_width()`, `.show_labels()`) with paste sanitization (`sanitize_paste`) and optional `PasswordInput` masking |
-| Checkbox | Checkbox::new | existing | Space and pointer propose checked state |
+| Checkbox | Checkbox::new | existing | Space and pointer propose checked state; supports `.indeterminate(bool)` mixed-state dash and stroke-draw transition |
 | RadioButton | RadioOption::new | existing | Labelled group option, no separate standalone selection model |
 | RadioGroup | RadioGroup::new | existing | Arrows navigate eligible options, app owns selection |
-| Switch | Switch::new | existing | Space toggles a boolean proposal |
-| Slider | Slider::new | existing | Positive step, Home/End, arrow/pointer input, plus zero-hardcoded `SliderStyle` track/thumb overrides (`track_height`, `track_radius`, `track_border`, `thumb_size`, `thumb_radius`, `thumb_border_width(0)`, `thumb_shadow`, `press_swell`) and optional `thumb_backdrop` / `thumb_liquid_glass` / `liquid_thumb()` (`0 B` heap when default) |
+| Switch | Switch::new | existing | Space toggles a boolean proposal with elastic spring knob press stretch |
+| Slider | Slider::new | existing | Positive step, Home/End, arrow/pointer input, plus zero-hardcoded `SliderStyle` track/thumb overrides (`track_height`, `track_radius`, `track_border`, `ticks`, `tick_color`, `show_value_bubble`, `thumb_size`, `thumb_radius`, `thumb_border_width(0)`, `thumb_shadow`, `press_swell`) and optional `thumb_backdrop` / `thumb_liquid_glass` / `liquid_thumb()` (`0 B` heap when default) |
 | RangeSlider | RangeSlider::new | new | Unified single-track dual-thumb range slider with highlighted interval, midpoint hit-testing, spring motion, independently accessible lower/upper thumbs, and full `SliderStyle` + `thumb_backdrop` / `thumb_liquid_glass` / `liquid_thumb()` customization (`Column::range_slider` preserved) |
 | CircularSlider | CircularSlider::new | new | Interactive 270-degree rotary dial (`::new`) and 360-degree ring (`::ring`) sharing `Role::Slider`, keyboard navigation, and `Ui::slider_change`, with direct polar arc dragging, vertical center-knob dragging, radial ticks, `CircularSliderStyle`, and optional `LiquidGlass` / `BackdropBlur` center domes and arc thumbs |
 | Select | Select::new | new | Beginner-friendly builder over `Overlay::select` with customizable trigger label and `text_style` |
@@ -67,7 +72,7 @@ Keyboard actions on composites apply to their individual children.
 
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
-| Tabs | Tabs::new | new | Selected key, arrow traversal, `.tab_style(...)`, `.glass_pill()`, `.liquid_glass(...)`, `.backdrop(...)`, `.liquid_motion(LiquidMotion)`, `.track(...)`, `.glass_bar(...)`, `.blur_bar(...)`, `.size(...)`, `.padding(...)`, `.gap(...)`, and universal sliding spring indicators under `Ui::set_transitions(true)` (`Row::tabs` preserved) |
+| Tabs | Tabs::new | new | Selected key, horizontal (`::view`) or vertical (`::view_vertical`) arrow traversal, `.tab_style(...)`, `.glass_pill()`, `.liquid_glass(...)`, `.backdrop(...)`, `.liquid_motion(LiquidMotion)`, `.stretch_indicator(bool)`, `.track(...)`, `.glass_bar(...)`, `.blur_bar(...)`, `.size(...)`, `.padding(...)`, `.gap(...)`, and universal sliding spring indicators under `Ui::set_transitions(true)` (`Row::tabs` / `Column::tabs` preserved) |
 | SegmentedControl | Row::tabs | composed | Use only for page switching, use radio options for values |
 | Sidebar | Column::sidebar | existing | Navigation item proposals |
 | NavigationRail | Column::sidebar | composed | Narrow labelled navigation |
@@ -89,7 +94,7 @@ Keyboard actions on composites apply to their individual children.
 | Drawer | Drawer::new | new | Edge-anchored (`DrawerSide`) modal overlay with lazy content and customizable close label |
 | Sheet | Sheet::new | new | Anchored side/bottom modal sheet with title, description, lazy content and customizable close label |
 | Popover | Overlay::popover | existing | Lazy child content |
-| Tooltip | Overlay::tooltip | existing | Noninteractive hint |
+| Tooltip | Overlay::tooltip | existing | Noninteractive hint with configurable warm-up grace window (`Ui::set_tooltip_grace`) |
 | HoverCard | HoverCard::new | new | Rich preview popover with customizable trigger, body, and lazy content |
 | Toast | Toast::new | new | App dismissal with customizable dismiss label (`Row::toast` preserved) |
 | NotificationCenter | List::items | composed | App owns retained notifications and read state |
@@ -97,21 +102,28 @@ Keyboard actions on composites apply to their individual children.
 | Banner | Banner::new | new | Full-width status banner with semantic icon (`.icon()` / `.no_icon()`), tone badge, optional action, and customizable dismiss label |
 | ProgressBar | ProgressBar::new | existing | Committed percent with spring transitions under `Ui::set_transitions(true)` and `.fill()`, `.track()`, `.radius()` overrides |
 | CircularProgress | CircularProgress::new | new | Determinate 0–100% analytic anti-aliased radial ring with rounded caps, centered readout, spring transitions, and `.size()`, `.thickness()`, `.fill()`, `.track()` customization |
-| Spinner | Spinner::new | existing | Active-only motion |
-| Skeleton | Skeleton::new | existing | Static placeholder |
+| Spinner | Spinner::new | existing | Active-only motion across five anti-aliased SDF `SpinnerVariant` styles (`Ring`, `Dots`, `Bars`, `Orbit`, `DualRing`) with `.size()`, `.stroke_width()`, `.color()`, `.track_color()`, `.secondary_color()` |
+| AutosaveIndicator | AutosaveIndicator::new | new | Compact sync status strip (`AutosaveState::{Idle, Saving, Saved, Error, Offline}`) with active spinner only during `Saving` (`0` idle wakeups when settled) and `retry` action on `Error` |
+| Meter | Meter::new | new | Multi-segment or single-value capacity bar with `MeterSegment` legend, `warn_at` threshold badge, and custom colors/dimensions |
+| ContextMeter | ContextMeter::new | new | AI token/context-window budget card pairing `CircularProgress` ring, `K`/`M` token readout, segmented meter, warning/critical badges, and optional `compact` action |
+| Skeleton | Skeleton::new | existing | Static placeholder (`::line`, `::circle`) with opt-in `.shimmer(bool)` highlight sweep (`0` idle cost when disabled) |
+| Thinking | Thinking::new | new | Collapsible agent reasoning disclosure (`ThinkingStatus::{Thinking, Done, Stopped}`) with customizable `spinner_variant`, formatted duration, collapsed summary preview, and expandable step list |
+| AgentPlan | AgentPlan::new | new | Structured multi-step agent plan card (`PlanStep`, `PlanStepStatus::{Pending, Running, Done, Failed}`) with step status icons, segmented progress bar, `spinner_variant`, progress counter, and wrapped step details |
+| ToolApproval | ToolApproval::new | new | Structured AI tool-call permission card (`ToolRisk::{Read, Write, Destructive}`) with status-dot risk badge, target/args preview, and `deny` / `once` / `always` actions |
+| Citations | Citations::new | new | Numbered `[1] Domain` citation chips (`c0`..`c15`), `toggle` expand-all control, and source preview cards |
 | EmptyState | EmptyState::new | new | Optional icon, customizable heading/detail typography and action (`Column::empty_state` preserved) |
-| LoadingOverlay | Stack::new | composed | Explicitly disable underlying controls when blocking |
+| LoadingOverlay | LoadingOverlay::new | new | Scoped `Stack` scrim wrapping caller `Column`: adds veil, elevated card, `DualRing`/custom `Spinner`, hint, and optional `cancel` only when active (`0` overhead when inactive) |
 
 ## Display and composition
 
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
 | Card | Card::new | existing | Nested column, opt-in material |
-| Badge | Badge::new | existing | Auto-measured compact status pill with `BadgeVariant` plus `.width()`, `.fill()`, `.foreground()`, `.border()`, `.border_width()`, `.radius()`, `.shadow()`, `.shadow_color()`, `.shadow_offset()`, `.backdrop()`, and `.liquid_glass(...)` |
+| Badge | Badge::new | existing | Auto-measured compact status pill with `BadgeVariant` plus `.dot()`, `.status_dot()`, `.width()`, `.fill()`, `.foreground()`, `.border()`, `.border_width()`, `.radius()`, `.shadow()`, `.shadow_color()`, `.shadow_offset()`, `.backdrop()`, and `.liquid_glass(...)` |
 | Chip | Checkbox::new | composed | Use checkboxes for selection, no token removal implied |
 | Tag | Badge::new | composed | Label only |
 | Avatar | Avatar::new | existing | Name or supplied pixels |
-| AvatarGroup | Row::new | composed | Provide named avatars |
+| AvatarGroup | AvatarGroup::new | new | Overlapping circle avatar stack (`AvatarItem`) with ring cutouts, initials or RGBA images, `max_visible`, and `+N` overflow badge |
 | Accordion | Accordion::new | existing | App commits one header key |
 | Collapsible | Column::collapsible | existing | Closed content stays unmounted |
 | Separator | Separator::new | existing | Passive divider |
@@ -123,7 +135,11 @@ Keyboard actions on composites apply to their individual children.
 | KeyValue | KeyValue::new | new | Aligned key-value display row with customizable key/value typography |
 | SectionHeader | SectionHeader::new | new | Section heading with optional subtitle and trailing action button |
 | Calendar | DatePicker::view | composed | Month navigation via buttons. No locale or grid role |
-| Timeline | List::items | composed | Chronological event list, distinct from editor |
+| Countdown | Countdown::new | new | Application-owned remaining-time tiles (`CountdownStyle::{Boxed, Inline}`), customizable unit labels, optional `completed_text`, zero background timers |
+| Timeline | ActivityTimeline::new | new | Chronological vertical event feed (`TimelineEntry`, `TimelineEntryState::{Done, Active, Pending}`) with rail connectors, status dots, timestamps, and details (distinct from `editor::TimelineState`) |
+| ImageCompare | ImageCompare::new | new | Interactive before/after split preview canvas (`RgbaImage` or swatches) paired with accessible `split` `Slider` (`0..=100%`) |
+| FileCard | FileCard::new | new | Attachment/asset card with icon or thumbnail, metadata, optional badge, `star` toggle, `action` button, and selection border |
+| SortableList | SortableList::new | new | Keyed reorderable item cards with optional rank badge and accessible `up`, `down`, and `remove` actions |
 | DataTable | List::table | existing | Fixed row height |
 | FilterBar | Row::search_field | composed | Add explicit filters alongside query |
 | SearchableList | List::items | composed | Caller filters before supplying visible items |
@@ -173,6 +189,7 @@ Keyboard actions on composites apply to their individual children.
 | Selection | visual::View::selection | existing | App owns region |
 | Streaming | plot::Stream::append | existing | Caller drives updates |
 | Decimation | plot::envelope | existing | Sample indices retained |
+| TraceWaterfall | TraceWaterfall::new | new | APM-style span waterfall (`TraceSpan`, `TraceSpanKind::{Agent, Model, Tool, Retrieval}`) with nested indentation, proportional timeline bars on auto-stepped axis, and latency/meta readouts |
 
 ## Workspace and creative tools
 
@@ -204,3 +221,4 @@ Keyboard actions on composites apply to their individual children.
 | Gizmo | editor::TransformGizmo2D | existing | App transform proposals |
 | TransformControls | visual::Handles | existing | Bounded handles |
 | CustomDrawing | CustomPaint | existing | Requires text-enabled rendering |
+| ToolDock | ToolDock::new | new | Floating toolbar over `Row::tabs` with icon buttons (`DockTool`), divider separators, shortcut hints, pop micro-motion, and solid/blur/glass surfaces |

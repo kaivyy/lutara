@@ -287,11 +287,28 @@ impl Ui {
 
     pub(super) fn close_top(&mut self) {
         let Some(open) = self.open.pop() else { return };
+        let exit_theme = self
+            .layout
+            .nodes
+            .get(open.first)
+            .or_else(|| self.layout.nodes.first())
+            .map(|n| n.leaf.theme);
+        let exit_view = self.layout.groups[0].geometry.visible_bounds;
         self.advance_semantic_revision();
         self.layout.nodes.truncate(open.first);
         self.layout.groups.truncate(open.first_group);
         self.pointer = None;
         self.pressed_key = None;
+        if let Some(theme) = exit_theme {
+            self.overlay_exited(
+                open.owner.role,
+                open.panel,
+                exit_view,
+                open.surface,
+                theme.overlay_radius,
+                theme.colors,
+            );
+        }
         if open.owner.role != Role::Tooltip {
             let restore = self
                 .layout
@@ -300,6 +317,12 @@ impl Ui {
                 .any(|n| n.leaf.id == open.owner && n.available())
                 .then_some(open.owner);
             self.set_focus(restore);
+        } else if self.motion.tooltip_grace_ms > 0 {
+            self.motion.tooltip_warm_until = Some(
+                self.motion
+                    .clock_ms
+                    .saturating_add(u64::from(self.motion.tooltip_grace_ms)),
+            );
         }
         self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
         self.invalidate();
@@ -771,7 +794,12 @@ impl Ui {
             self.close_top();
         }
         if let Some(id) = target {
-            if self.motion.tooltip_ms != 0 && matches!(input, Input::PointerMove { .. }) {
+            let warm = self.motion.tooltip_grace_ms > 0
+                && self
+                    .motion
+                    .tooltip_warm_until
+                    .is_some_and(|until| self.motion.clock_ms < until);
+            if self.motion.tooltip_ms != 0 && !warm && matches!(input, Input::PointerMove { .. }) {
                 self.motion
                     .tooltip
                     .get_or_insert((id, u64::from(self.motion.tooltip_ms)));

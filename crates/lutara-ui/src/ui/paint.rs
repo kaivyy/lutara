@@ -10,7 +10,7 @@ use crate::core::{
     ButtonStyleExt, Interaction, RectExt, SceneExt, TextStyleExt, interaction_fill, scene_paint,
     scene_push_motion,
 };
-use crate::{Rect, Scene, TextEngine, TextStyle, Ui};
+use crate::{IconMotion, IconSource, IconStyle, Rect, Scene, TextEngine, TextStyle, Ui};
 
 impl TextEngine {
     /// Synchronize the UI's local-accent admission budget against `scene.remaining_accents()`
@@ -193,37 +193,17 @@ impl TextEngine {
                     self.paint_custom_node(scene, node, clip, custom, state)?;
                     continue;
                 }
-                Appearance::Visual(super::visual::Visual::Spinner(_)) => {
+                Appearance::Visual(super::visual::Visual::Spinner(spec)) => {
                     let b = node.bounds;
-                    let cy = super::motion::spinner_bounds(node).top().saturating_add(10);
-                    let dots = [
-                        (0, -8),
-                        (6, -6),
-                        (8, 0),
-                        (6, 6),
-                        (0, 8),
-                        (-6, 6),
-                        (-8, 0),
-                        (-6, -6),
-                    ];
-                    for (i, (x, y)) in dots.into_iter().enumerate() {
-                        let mark = Rect::new(
-                            b.left().saturating_add(8 + x),
-                            cy.saturating_add(y - 2),
-                            4,
-                            4,
-                        );
-                        if mark.intersect(clip).is_some() {
-                            scene_push_motion(
-                                scene,
-                                index,
-                                scene_paint(scene).len(),
-                                Some(i as u8),
-                            );
-                            scene.rounded_rect(mark, clip, 2, ui.dot(node, i as u8));
-                        }
-                    }
-                    b.with_left(b.left().saturating_add(28))
+                    let mark = super::motion::spinner_bounds(node);
+                    let ink = if !spec.active || node.leaf.disabled {
+                        node.leaf.theme.colors.muted
+                    } else {
+                        node.leaf.theme.colors.accent
+                    };
+                    self.paint_spinner(scene, ui, node, index, mark, clip, *spec, ink);
+                    let advance = mark.right().saturating_sub(b.left()).saturating_add(8);
+                    b.with_left(b.left().saturating_add(advance))
                 }
                 Appearance::Visual(visual) => {
                     if let super::visual::Visual::Card {
@@ -318,23 +298,34 @@ impl TextEngine {
                                 (i64::from(r.full_max) - i64::from(r.full_min)).max(1) as f32;
                             (i64::from(r.peer) - i64::from(r.full_min)) as f32 / span
                         };
-                        paint_slider_visual(
+                        self.paint_slider_visual(
                             scene,
                             node,
                             clip,
                             float_clip,
                             state,
+                            range_state.value,
                             frac,
                             Some((peer_frac, r.upper)),
                             ink,
                             visual_ref,
                             swell,
-                        );
+                        )?;
                         continue;
                     }
-                    paint_slider_visual(
-                        scene, node, clip, float_clip, state, frac, None, ink, visual_ref, swell,
-                    );
+                    self.paint_slider_visual(
+                        scene,
+                        node,
+                        clip,
+                        float_clip,
+                        state,
+                        range_state.value,
+                        frac,
+                        None,
+                        ink,
+                        visual_ref,
+                        swell,
+                    )?;
                     let mut caption = node.bounds;
                     caption.set_bottom(caption.top().saturating_add(style.line_height()));
                     let mut value_style = style;
@@ -377,22 +368,18 @@ impl TextEngine {
                         align,
                         icon,
                         accents,
+                        extras,
                         ..
                     },
                     active,
                 ) => {
                     let theme = node.leaf.theme;
-                    let paint = local.resolve(theme, *variant, node.leaf.disabled, state);
+                    let is_loading = extras.as_deref().is_some_and(|ex| ex.loading);
+                    let user_disabled = node.leaf.disabled && !is_loading;
+                    let paint = local.resolve(theme, *variant, user_disabled, state);
                     style.color = paint.foreground;
                     let mut bounds = node.bounds;
                     let mut radius = paint.radius;
-                    if state.pressed
-                        && !node.leaf.disabled
-                        && node.leaf.id.role == super::Role::Button
-                    {
-                        bounds = bounds.inset(1);
-                        radius = radius.saturating_sub(1);
-                    }
                     let raw_surface_fx = accents
                         .as_deref()
                         .and_then(super::accents::Accents::surface_fx);
@@ -400,6 +387,23 @@ impl TextEngine {
                         && node.leaf.id.role == super::Role::Tab
                         && suppressed_tab_group == Some(node.group);
                     let button_fx = if deferred_lens { None } else { raw_surface_fx };
+                    let lip = if !user_disabled
+                        && !deferred_lens
+                        && button_fx.is_none()
+                        && node.leaf.id.role == super::Role::Button
+                    {
+                        i32::from(paint.lift_lip.min(6))
+                    } else {
+                        0
+                    };
+                    if lip == 0
+                        && state.pressed
+                        && !node.leaf.disabled
+                        && node.leaf.id.role == super::Role::Button
+                    {
+                        bounds = bounds.inset(1);
+                        radius = radius.saturating_sub(1);
+                    }
                     let bw_full = bounds.right().saturating_sub(bounds.left());
                     let bh_full = bounds.bottom().saturating_sub(bounds.top());
                     let pill_cap = (bh_full.min(bw_full) / 2).clamp(1, 255) as u8;
@@ -409,7 +413,7 @@ impl TextEngine {
                     let solid_elevated = local.fill.is_none()
                         && local.shadow.is_none()
                         && accents.is_none()
-                        && !node.leaf.disabled
+                        && !user_disabled
                         && !state.pressed
                         && !state.focused
                         && node.leaf.id.role == super::Role::Button
@@ -422,7 +426,7 @@ impl TextEngine {
                         && !shadow_disabled
                         && let Some(shadow_blur) = paint.shadow.filter(|&s| s > 0)
                     {
-                        if !node.leaf.disabled && !state.pressed {
+                        if !user_disabled && !state.pressed {
                             let (dx, dy) = paint
                                 .shadow_offset
                                 .map_or((0, (i32::from(shadow_blur) / 3).max(1)), |(x, y)| {
@@ -454,7 +458,7 @@ impl TextEngine {
                         }
                     } else if !shadow_disabled
                         && button_fx.is_some()
-                        && !node.leaf.disabled
+                        && !user_disabled
                         && !state.pressed
                     {
                         let (dx, dy) = paint
@@ -495,6 +499,33 @@ impl TextEngine {
                         bounds = bounds.inset(2);
                         radius = radius.saturating_sub(2);
                     }
+                    let content_box = if lip > 0 {
+                        let bw = bounds.right().saturating_sub(bounds.left());
+                        let bh = bounds.bottom().saturating_sub(bounds.top());
+                        let face_h = bh.saturating_sub(lip).max(8);
+                        if state.pressed {
+                            bounds = Rect::new(
+                                bounds.left(),
+                                bounds.top().saturating_add(lip),
+                                bw,
+                                face_h,
+                            );
+                        } else {
+                            let lip_color = if paint.fill.3 > 0 {
+                                paint.fill.mix(
+                                    crate::Color::BLACK,
+                                    if colors.is_light() { 56 } else { 96 },
+                                )
+                            } else {
+                                paint.border.unwrap_or(colors.border)
+                            };
+                            scene.rounded_rect(bounds, clip, radius, lip_color);
+                            bounds = Rect::new(bounds.left(), bounds.top(), bw, face_h);
+                        }
+                        bounds
+                    } else {
+                        node.bounds
+                    };
                     if let Some(fx) = button_fx {
                         match fx {
                             super::accents::SurfaceFx::Liquid(glass) => {
@@ -504,7 +535,7 @@ impl TextEngine {
                                 scene.backdrop(bounds, clip, radius, blur);
                             }
                         }
-                        if !node.leaf.disabled && (state.hovered || state.pressed) {
+                        if !user_disabled && (state.hovered || state.pressed) {
                             let boost = if state.pressed { 34 } else { 18 };
                             scene.rounded_rect(
                                 bounds,
@@ -520,7 +551,7 @@ impl TextEngine {
                         let explicit_state_border = (state.hovered && local.hover_border.is_some())
                             || (state.pressed && local.pressed_border.is_some());
                         let border_color = paint.border.map(|b| {
-                            if !node.leaf.disabled && state.hovered && !explicit_state_border {
+                            if !user_disabled && state.hovered && !explicit_state_border {
                                 b.mix(colors.foreground, 56)
                             } else {
                                 b
@@ -532,25 +563,61 @@ impl TextEngine {
                             bounds = bounds.inset(bw);
                             radius = radius.saturating_sub(paint.border_width);
                         }
-                        let fill = ui.button_fill(node, paint.fill);
-                        if ui.motion.transitions && bounds.intersect(clip).is_some() {
+                        let fill = if is_loading {
+                            paint.fill
+                        } else {
+                            ui.button_fill(node, paint.fill)
+                        };
+                        if ui.motion.transitions && !is_loading && bounds.intersect(clip).is_some()
+                        {
                             scene_push_motion(scene, index, scene_paint(scene).len(), None);
                             scene.rounded_rect(bounds, clip, radius, fill);
                         } else if fill.3 != 0 {
                             scene.rounded_rect(bounds, clip, radius, fill);
                         }
-                        if solid_elevated && fill.3 != 0 {
+                        if paint.sheen.unwrap_or(solid_elevated) && fill.3 != 0 {
                             let [bl, bt, br, bb] = bounds.edges();
                             let bh = bb.saturating_sub(bt);
-                            if bh >= 10 {
-                                let sheen_rect = Rect::new(bl, bt, br.saturating_sub(bl), 1);
-                                if let Some(sclip) = sheen_rect.intersect(clip) {
+                            let bw = br.saturating_sub(bl);
+                            if bh >= 10 && bw >= 8 {
+                                let is_light_fill = fill.luminance() > 0.55;
+                                let face_h = (bh / 3).clamp(4, 14);
+                                let face_rect = Rect::new(bl, bt, bw, face_h);
+                                if let Some(fclip) = face_rect.intersect(clip) {
+                                    let face_alpha = if paint.sheen == Some(true) {
+                                        if is_light_fill { 48 } else { 26 }
+                                    } else if is_light_fill {
+                                        32
+                                    } else {
+                                        18
+                                    };
+                                    scene.gradient(
+                                        bounds,
+                                        fclip,
+                                        radius,
+                                        crate::Gradient::Vertical(
+                                            crate::Color(255, 255, 255, face_alpha),
+                                            crate::Color(255, 255, 255, 0),
+                                        ),
+                                    );
+                                }
+                                let rim_rect = Rect::new(bl, bt, bw, 1);
+                                if let Some(sclip) = rim_rect.intersect(clip) {
+                                    let rim_col = if paint.sheen == Some(true) {
+                                        if is_light_fill {
+                                            crate::Color(255, 255, 255, 76)
+                                        } else {
+                                            crate::Color(255, 255, 255, 30)
+                                        }
+                                    } else {
+                                        colors.top_sheen(fill)
+                                    };
                                     scene.gradient(
                                         bounds,
                                         sclip,
                                         radius,
                                         crate::Gradient::Vertical(
-                                            colors.top_sheen(fill),
+                                            rim_col,
                                             crate::Color(255, 255, 255, 0),
                                         ),
                                     );
@@ -561,7 +628,41 @@ impl TextEngine {
                     if accents.is_some() {
                         ui.paint_accents(scene, index);
                     }
-                    let [l, t, r, b] = node.bounds.edges();
+                    if is_loading {
+                        let ex_ref = extras.as_deref();
+                        let [fl, ft, fr, fb] = content_box.edges();
+                        let fw = fr.saturating_sub(fl);
+                        let fh = fb.saturating_sub(ft);
+                        let side = fh
+                            .saturating_sub(8)
+                            .clamp(12, 18)
+                            .min(fw.saturating_sub(2).max(8))
+                            .min(fh.saturating_sub(2).max(8));
+                        let mx = fl.saturating_add((fw - side) / 2);
+                        let my = ft.saturating_add((fh - side) / 2);
+                        let spec = super::motion::SpinnerSpec {
+                            active: true,
+                            variant: ex_ref
+                                .map_or(crate::SpinnerVariant::Ring, |ex| ex.spinner_variant),
+                            size: side as u16,
+                            stroke_q: 0,
+                            color: ex_ref.and_then(|ex| ex.spinner_color),
+                            track_color: None,
+                            secondary_color: None,
+                        };
+                        self.paint_spinner(
+                            scene,
+                            ui,
+                            node,
+                            index,
+                            Rect::new(mx, my, side, side),
+                            clip,
+                            spec,
+                            paint.foreground,
+                        );
+                        continue;
+                    }
+                    let [l, t, r, b] = content_box.edges();
                     if node.leaf.id.role == super::Role::Link {
                         style.color = local.foreground.unwrap_or(colors.muted);
                         let separator = Rect::new(
@@ -576,17 +677,27 @@ impl TextEngine {
                         && !node.leaf.disabled
                         && !deferred_lens
                         && ((node.leaf.id.role == super::Role::Tab
-                            && local.fill.is_none()
+                            && paint.fill.3 == 0
+                            && paint.border.is_none()
                             && raw_surface_fx.is_none())
                             || node.leaf.id.role == super::Role::NavigationItem)
                     {
                         let line = if node.leaf.id.role == super::Role::Tab {
-                            Rect::new(
-                                l.saturating_add(6),
-                                b.saturating_sub(3),
-                                r.saturating_sub(l).saturating_sub(12),
-                                3,
-                            )
+                            if ui.layout.groups[node.group].vertical_axis {
+                                Rect::new(
+                                    l.saturating_add(2),
+                                    t.saturating_add(7),
+                                    3,
+                                    b.saturating_sub(t).saturating_sub(14).max(4),
+                                )
+                            } else {
+                                Rect::new(
+                                    l.saturating_add(6),
+                                    b.saturating_sub(3),
+                                    r.saturating_sub(l).saturating_sub(12),
+                                    3,
+                                )
+                            }
                         } else {
                             Rect::new(
                                 l.saturating_add(4),
@@ -640,80 +751,272 @@ impl TextEngine {
                     let avail_w = avail_r.saturating_sub(l);
                     let line_h = style.line_height();
                     let y = t.saturating_add((bh - line_h) / 2);
-                    if let Some(source) = icon {
-                        let default_side = if bh <= 26 { 14 } else { 16 };
-                        let side = source
-                            .preferred_size(default_side)
-                            .min(bh.saturating_sub(2).max(8));
-                        let gap = 7;
-                        let iy = t.saturating_add((bh - side) / 2);
-                        if centered && node.leaf.text.is_empty() {
-                            let ix = l.saturating_add((avail_w - side) / 2);
-                            self.paint_icon_source(
-                                scene,
-                                Rect::new(ix, iy, side, side),
-                                clip,
-                                source,
-                                style.color,
-                            )?;
-                            Rect::new(avail_r, y, 0, 0)
-                        } else if centered {
-                            let (tw, _) = self.measure(&node.leaf.text, style, None);
-                            let group_w = side + gap + tw;
-                            let min_x = l.saturating_add(i32::from(pad_x));
-                            let ix = l.saturating_add((avail_w - group_w).max(0) / 2).max(min_x);
-                            self.paint_icon_source(
-                                scene,
-                                Rect::new(ix, iy, side, side),
-                                clip,
-                                source,
-                                style.color,
-                            )?;
-                            let tx = ix.saturating_add(side + gap);
-                            centered = false;
-                            Rect::new(
-                                tx,
-                                y,
-                                avail_r
-                                    .saturating_sub(tx)
-                                    .saturating_sub(i32::from(pad_x))
-                                    .max(0),
-                                line_h.max(1),
-                            )
+                    let trailing_icon = extras.as_deref().and_then(|ex| ex.trailing_icon.as_ref());
+                    let shortcut = extras.as_deref().and_then(|ex| ex.shortcut.as_deref());
+                    let icon_motion = extras
+                        .as_deref()
+                        .map_or(IconMotion::None, |ex| ex.icon_motion);
+                    let motion_t = if icon_motion != IconMotion::None {
+                        ui.button_icon_motion_t(
+                            node.leaf.id,
+                            !node.leaf.disabled && (state.hovered || state.focused),
+                        )
+                    } else {
+                        0.0
+                    };
+                    let lead_motion = if trailing_icon.is_some() {
+                        IconMotion::None
+                    } else {
+                        icon_motion
+                    };
+                    let trail_motion = if trailing_icon.is_some() {
+                        icon_motion
+                    } else {
+                        IconMotion::None
+                    };
+                    if trailing_icon.is_none() && shortcut.is_none() {
+                        if let Some(source) = icon {
+                            let default_side = if bh <= 26 { 14 } else { 16 };
+                            let side = source
+                                .preferred_size(default_side)
+                                .min(bh.saturating_sub(2).max(8));
+                            let gap = 7;
+                            let iy = t.saturating_add((bh - side) / 2);
+                            if centered && node.leaf.text.is_empty() {
+                                let ix = l.saturating_add((avail_w - side) / 2);
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(ix, iy, side, side),
+                                    clip,
+                                    source,
+                                    style.color,
+                                    lead_motion,
+                                    motion_t,
+                                )?;
+                                Rect::new(avail_r, y, 0, 0)
+                            } else if centered {
+                                let (tw, _) = self.measure(&node.leaf.text, style, None);
+                                let group_w = side + gap + tw;
+                                let min_x = l.saturating_add(i32::from(pad_x));
+                                let ix =
+                                    l.saturating_add((avail_w - group_w).max(0) / 2).max(min_x);
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(ix, iy, side, side),
+                                    clip,
+                                    source,
+                                    style.color,
+                                    lead_motion,
+                                    motion_t,
+                                )?;
+                                let tx = ix.saturating_add(side + gap);
+                                centered = false;
+                                Rect::new(
+                                    tx,
+                                    y,
+                                    avail_r
+                                        .saturating_sub(tx)
+                                        .saturating_sub(i32::from(pad_x))
+                                        .max(0),
+                                    line_h.max(1),
+                                )
+                            } else {
+                                let ix = l.saturating_add(i32::from(pad_x));
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(ix, iy, side, side),
+                                    clip,
+                                    source,
+                                    style.color,
+                                    lead_motion,
+                                    motion_t,
+                                )?;
+                                let tx = ix.saturating_add(side + gap);
+                                Rect::new(
+                                    tx,
+                                    y,
+                                    avail_r
+                                        .saturating_sub(tx)
+                                        .saturating_sub(i32::from(pad_x))
+                                        .max(0),
+                                    line_h.max(1),
+                                )
+                            }
                         } else {
-                            let ix = l.saturating_add(i32::from(pad_x));
-                            self.paint_icon_source(
-                                scene,
-                                Rect::new(ix, iy, side, side),
-                                clip,
-                                source,
-                                style.color,
-                            )?;
-                            let tx = ix.saturating_add(side + gap);
+                            let x = l.saturating_add(i32::from(pad_x));
                             Rect::new(
-                                tx,
+                                x,
                                 y,
                                 avail_r
-                                    .saturating_sub(tx)
+                                    .saturating_sub(x)
                                     .saturating_sub(i32::from(pad_x))
                                     .max(0),
                                 line_h.max(1),
                             )
                         }
                     } else {
-                        let x = l.saturating_add(i32::from(pad_x));
-                        Rect::new(
-                            x,
-                            y,
-                            avail_r
-                                .saturating_sub(x)
-                                .saturating_sub(i32::from(pad_x))
-                                .max(0),
-                            line_h.max(1),
-                        )
+                        let default_side = if bh <= 26 { 14 } else { 16 };
+                        let gap = 7;
+                        let kbd_gap = 6;
+                        let lead_side = icon.as_ref().map(|s| {
+                            s.preferred_size(default_side)
+                                .min(bh.saturating_sub(2).max(8))
+                        });
+                        let trail_side = trailing_icon.map(|s| {
+                            s.preferred_size(default_side)
+                                .min(bh.saturating_sub(2).max(8))
+                        });
+                        let (tw, _) = if node.leaf.text.is_empty() {
+                            (0, 0)
+                        } else {
+                            self.measure(&node.leaf.text, style, None)
+                        };
+                        let kbd_info = shortcut.map(|kbd| {
+                            let mut ks = style;
+                            ks.size = (style.size.saturating_sub(2)).clamp(10, 13);
+                            ks.weight = 600;
+                            let (kw, _) = self.measure(kbd, ks, None);
+                            let chip_w = kw.saturating_add(10);
+                            let chip_h = (ks.line_height() + 2).min(bh.saturating_sub(4).max(12));
+                            (kbd, ks, chip_w, chip_h)
+                        });
+                        let lead_w = lead_side.map_or(0, |s| {
+                            if node.leaf.text.is_empty()
+                                && trail_side.is_none()
+                                && kbd_info.is_none()
+                            {
+                                s
+                            } else {
+                                s + gap
+                            }
+                        });
+                        let trail_w = trail_side.map_or(0, |s| {
+                            if node.leaf.text.is_empty() && lead_side.is_none() {
+                                s
+                            } else {
+                                gap + s
+                            }
+                        });
+                        let kbd_w = kbd_info.map_or(0, |(_, _, cw, _)| kbd_gap + cw);
+                        let total_w = lead_w + tw + trail_w + kbd_w;
+                        let paint_kbd = |this: &mut Self,
+                                         scene: &mut Scene,
+                                         kx: i32,
+                                         (kbd, ks, cw, ch): (&str, TextStyle, i32, i32)|
+                         -> io::Result<()> {
+                            let ky = t.saturating_add((bh - ch) / 2);
+                            let kr = Rect::new(kx, ky, cw, ch);
+                            scene.rounded_rect(kr, clip, 4, style.color.opacity(32));
+                            scene.rounded_rect(kr.inset(1), clip, 3, style.color.opacity(14));
+                            let mut k_text = ks;
+                            k_text.color = style.color.opacity(225);
+                            let klh = k_text.line_height();
+                            let krect =
+                                Rect::new(kx, ky.saturating_add((ch - klh) / 2), cw, klh.max(1));
+                            this.append_centered(scene, kbd, k_text, krect, clip)
+                        };
+                        if centered {
+                            let min_x = l.saturating_add(i32::from(pad_x));
+                            let mut cursor =
+                                l.saturating_add((avail_w - total_w).max(0) / 2).max(min_x);
+                            if let (Some(src), Some(side)) = (icon.as_ref(), lead_side) {
+                                let iy = t.saturating_add((bh - side) / 2);
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(cursor, iy, side, side),
+                                    clip,
+                                    src,
+                                    style.color,
+                                    lead_motion,
+                                    motion_t,
+                                )?;
+                                cursor = cursor.saturating_add(lead_w);
+                            }
+                            let text_rect = if node.leaf.text.is_empty() {
+                                Rect::new(cursor, y, 0, 0)
+                            } else {
+                                let max_tw = avail_r
+                                    .saturating_sub(cursor)
+                                    .saturating_sub(trail_w + kbd_w + i32::from(pad_x))
+                                    .max(0);
+                                let used_tw = tw.min(max_tw);
+                                let tr = Rect::new(cursor, y, used_tw, line_h.max(1));
+                                cursor = cursor.saturating_add(used_tw);
+                                tr
+                            };
+                            if let (Some(src), Some(side)) = (trailing_icon, trail_side) {
+                                let gap_x = if node.leaf.text.is_empty() && lead_side.is_none() {
+                                    0
+                                } else {
+                                    gap
+                                };
+                                let tx = cursor.saturating_add(gap_x);
+                                let iy = t.saturating_add((bh - side) / 2);
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(tx, iy, side, side),
+                                    clip,
+                                    src,
+                                    style.color,
+                                    trail_motion,
+                                    motion_t,
+                                )?;
+                                cursor = tx.saturating_add(side);
+                            }
+                            if let Some(ki) = kbd_info {
+                                paint_kbd(self, scene, cursor.saturating_add(kbd_gap), ki)?;
+                            }
+                            centered = false;
+                            text_rect
+                        } else {
+                            let mut left_x = l.saturating_add(i32::from(pad_x));
+                            if let (Some(src), Some(side)) = (icon.as_ref(), lead_side) {
+                                let iy = t.saturating_add((bh - side) / 2);
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(left_x, iy, side, side),
+                                    clip,
+                                    src,
+                                    style.color,
+                                    lead_motion,
+                                    motion_t,
+                                )?;
+                                left_x = left_x.saturating_add(side + gap);
+                            }
+                            let mut right_x = avail_r.saturating_sub(i32::from(pad_x));
+                            if let Some(ki) = kbd_info {
+                                let kx = right_x.saturating_sub(ki.2);
+                                paint_kbd(self, scene, kx, ki)?;
+                                right_x = kx.saturating_sub(kbd_gap);
+                            }
+                            if let (Some(src), Some(side)) = (trailing_icon, trail_side) {
+                                let ix = right_x.saturating_sub(side);
+                                let iy = t.saturating_add((bh - side) / 2);
+                                self.paint_icon_with_motion(
+                                    scene,
+                                    Rect::new(ix, iy, side, side),
+                                    clip,
+                                    src,
+                                    style.color,
+                                    trail_motion,
+                                    motion_t,
+                                )?;
+                                right_x = ix.saturating_sub(gap);
+                            }
+                            Rect::new(
+                                left_x,
+                                y,
+                                right_x.saturating_sub(left_x).max(0),
+                                line_h.max(1),
+                            )
+                        }
                     }
                 }
-                Appearance::Checkbox { checked, accent } => {
+                Appearance::Checkbox {
+                    checked,
+                    indeterminate,
+                    accent,
+                } => {
                     let theme = node.leaf.theme;
                     if node.leaf.disabled {
                         style.color = theme.colors.muted;
@@ -725,6 +1028,7 @@ impl TextEngine {
                         theme,
                         state,
                         ui.toggle_progress(node.leaf.id, *checked),
+                        *indeterminate,
                         *accent,
                     );
                     let [left, top, right, bottom] = node.bounds.edges();
@@ -793,7 +1097,9 @@ impl TextEngine {
                         style.color = paint.theme.colors.muted;
                     }
                     let progress = ui.toggle_progress(node.leaf.id, *on);
-                    paint.switch(scene, style.line_height(), progress, *accent)
+                    let stretch =
+                        ui.switch_stretch(node.leaf.id, state.pressed, !node.leaf.disabled);
+                    paint.switch(scene, style.line_height(), progress, stretch, *accent)
                 }
                 Appearance::TextInput(field) => {
                     self.paint_text_input(
@@ -821,7 +1127,69 @@ impl TextEngine {
         if blur_group.is_some() {
             scene.end_foreground_blur();
         }
+        if !ui.motion.exiting_overlays.is_empty() {
+            self.paint_exiting_overlays(scene, ui);
+        }
         Ok(())
+    }
+
+    #[inline(never)]
+    fn paint_exiting_overlays(&self, scene: &mut Scene, ui: &Ui) {
+        for exit in &ui.motion.exiting_overlays {
+            let alpha = exit.alpha();
+            if alpha <= 0.01 {
+                continue;
+            }
+            let fade = (alpha * 255.0).round() as u8;
+            if exit.is_dialog
+                && let Some(view) = exit.view
+            {
+                scene.rect(view, view, crate::Color(10, 12, 16, 110).opacity(fade));
+            }
+            let shrink = ((1.0 - alpha) * 4.0).round() as i32;
+            let drift = ((1.0 - alpha) * 4.0).round() as i32;
+            let base = if shrink > 0 {
+                exit.panel.inset(shrink)
+            } else {
+                exit.panel
+            };
+            let b = Rect::new(
+                base.left(),
+                base.top().saturating_add(drift),
+                base.right().saturating_sub(base.left()).max(2),
+                base.bottom().saturating_sub(base.top()).max(2),
+            );
+            let radius = exit.surface.radius.unwrap_or(exit.theme_radius);
+            let bw = exit.surface.border_width.unwrap_or(1).clamp(1, 6);
+            let shadow_blur = exit.surface.shadow.unwrap_or(14);
+            if shadow_blur > 0
+                && let Some(outer) = exit.view
+            {
+                let amb_a = if exit.colors.is_light() { 26 } else { 72 };
+                let drop = crate::core::rect_from_edges(
+                    b.left(),
+                    b.top().saturating_add(4),
+                    b.right(),
+                    b.bottom().saturating_add(4),
+                );
+                scene.shadow(
+                    drop,
+                    outer,
+                    radius,
+                    shadow_blur,
+                    crate::Color(0, 0, 0, amb_a).opacity(fade),
+                );
+            }
+            let border = exit.surface.border.unwrap_or(exit.colors.border_subtle);
+            let fill = exit.surface.fill.unwrap_or(exit.colors.surface_elevated);
+            scene.rounded_rect(b, b, radius, border.opacity(fade));
+            scene.rounded_rect(
+                b.inset(i32::from(bw)),
+                b,
+                radius.saturating_sub(bw),
+                fill.opacity(fade),
+            );
+        }
     }
 
     #[inline(never)]
@@ -829,14 +1197,33 @@ impl TextEngine {
         let colors = node.leaf.theme.colors;
         for open in &ui.open {
             if index == open.first {
-                let fade = (ui.overlay_alpha(open.owner) * 255.0).round() as u8;
+                let alpha = ui.overlay_alpha(open.owner);
+                let fade = (alpha * 255.0).round() as u8;
                 let view = ui.layout.groups[0].geometry.visible_bounds;
                 if open.owner.role == super::Role::Dialog
                     && let Some(view) = view
                 {
                     scene.rect(view, view, crate::Color(10, 12, 16, 110).opacity(fade));
                 }
-                let b = open.panel;
+                let expand_inset = if alpha < 0.999 {
+                    ((1.0 - alpha) * 3.0).round() as i32
+                } else {
+                    0
+                };
+                let offset_y = ui.overlay_offset_y(open);
+                let mut b = if expand_inset > 0 {
+                    open.panel.inset(expand_inset)
+                } else {
+                    open.panel
+                };
+                if offset_y != 0 {
+                    b = Rect::new(
+                        b.left(),
+                        b.top().saturating_add(offset_y),
+                        b.right().saturating_sub(b.left()),
+                        b.bottom().saturating_sub(b.top()),
+                    );
+                }
                 let radius = open
                     .surface
                     .radius
@@ -845,25 +1232,53 @@ impl TextEngine {
                 if shadow_blur > 0
                     && let Some(outer) = view
                 {
-                    let (dx, dy) = open
-                        .surface
-                        .shadow_offset
-                        .map_or((0, 4), |(x, y)| (i32::from(x), i32::from(y)));
-                    let drop = crate::core::rect_from_edges(
-                        b.left().saturating_add(dx),
-                        b.top().saturating_add(dy),
-                        b.right().saturating_add(dx),
-                        b.bottom().saturating_add(dy),
-                    );
-                    let scol = open.surface.shadow_color.unwrap_or_else(|| {
-                        let sa = if colors.background.luminance() > 0.4 {
-                            44
-                        } else {
-                            112
-                        };
-                        crate::Color(0, 0, 0, sa)
-                    });
-                    scene.shadow(drop, outer, radius, shadow_blur, scol.opacity(fade));
+                    if open.surface.shadow_color.is_none() && open.surface.shadow_offset.is_none() {
+                        // Dual contact + ambient shadow for crisp floating overlay depth.
+                        let amb_drop = crate::core::rect_from_edges(
+                            b.left(),
+                            b.top().saturating_add(6),
+                            b.right(),
+                            b.bottom().saturating_add(6),
+                        );
+                        let amb_a = if colors.is_light() { 30 } else { 84 };
+                        scene.shadow(
+                            amb_drop,
+                            outer,
+                            radius,
+                            shadow_blur,
+                            crate::Color(0, 0, 0, amb_a).opacity(fade),
+                        );
+                        let con_drop = crate::core::rect_from_edges(
+                            b.left(),
+                            b.top().saturating_add(2),
+                            b.right(),
+                            b.bottom().saturating_add(2),
+                        );
+                        let con_a = if colors.is_light() { 18 } else { 52 };
+                        scene.shadow(
+                            con_drop,
+                            outer,
+                            radius,
+                            (shadow_blur / 3).clamp(2, 6),
+                            crate::Color(0, 0, 0, con_a).opacity(fade),
+                        );
+                    } else {
+                        let (dx, dy) = open
+                            .surface
+                            .shadow_offset
+                            .map_or((0, 4), |(x, y)| (i32::from(x), i32::from(y)));
+                        let drop = crate::core::rect_from_edges(
+                            b.left().saturating_add(dx),
+                            b.top().saturating_add(dy),
+                            b.right().saturating_add(dx),
+                            b.bottom().saturating_add(dy),
+                        );
+                        let scol = open.surface.shadow_color.unwrap_or_else(|| {
+                            let sa = if colors.is_light() { 44 } else { 112 };
+                            crate::Color(0, 0, 0, sa)
+                        });
+                        scene.shadow(drop, outer, radius, shadow_blur, scol.opacity(fade));
+                    }
                 }
                 let bw = open.surface.border_width.unwrap_or(1).clamp(1, 6);
                 if let Some(glass) = open.surface.glass {
@@ -879,13 +1294,23 @@ impl TextEngine {
                 } else {
                     let border = open.surface.border.unwrap_or(colors.border_subtle);
                     let fill = open.surface.fill.unwrap_or(colors.surface_elevated);
+                    let inner = b.inset(i32::from(bw));
                     scene.rounded_rect(b, b, radius, border.opacity(fade));
-                    scene.rounded_rect(
-                        b.inset(i32::from(bw)),
-                        b,
-                        radius.saturating_sub(bw),
-                        fill.opacity(fade),
-                    );
+                    scene.rounded_rect(inner, b, radius.saturating_sub(bw), fill.opacity(fade));
+                    if !colors.is_light() {
+                        let inset_x = i32::from(radius.saturating_sub(bw).max(2));
+                        let rw = inner
+                            .right()
+                            .saturating_sub(inner.left())
+                            .saturating_sub(inset_x * 2);
+                        if rw > 4 {
+                            scene.rect(
+                                Rect::new(inner.left().saturating_add(inset_x), inner.top(), rw, 1),
+                                b,
+                                colors.highlight().opacity(fade),
+                            );
+                        }
+                    }
                 }
                 if open.max_scroll > 0 {
                     let inner = b.inset(5);
@@ -1000,6 +1425,17 @@ impl TextEngine {
         centered: &mut bool,
     ) -> Rect {
         let colors = node.leaf.theme.colors;
+        let overlay_fade = ui.overlay_alpha_for_node(index);
+        let fade_u8 = overlay_fade.map(|a| (a * 255.0).round() as u8);
+        let offset_y = ui
+            .overlay_at(index)
+            .map_or(0, |open| ui.overlay_offset_y(&open));
+        let entry_bounds = if offset_y != 0 {
+            let [l, t, r, b] = node.bounds.edges();
+            Rect::new(l, t.saturating_add(offset_y), r - l, b - t)
+        } else {
+            node.bounds
+        };
         if selected {
             style.color = colors.accent_ink();
         }
@@ -1026,33 +1462,30 @@ impl TextEngine {
                 state,
             );
             style.color = paint.foreground;
-            let button = node.bounds.inset(2);
+            let button = entry_bounds.inset(2);
             if state.focused {
-                scene.rounded_rect(
-                    node.bounds,
-                    clip,
-                    paint.radius.saturating_add(2),
-                    paint.focus,
-                );
+                let fcol = fade_u8.map_or(paint.focus, |f| paint.focus.opacity(f));
+                scene.rounded_rect(entry_bounds, clip, paint.radius.saturating_add(2), fcol);
             }
-            scene.rounded_rect(button, clip, paint.radius, paint.fill);
+            let bfill = fade_u8.map_or(paint.fill, |f| paint.fill.opacity(f));
+            scene.rounded_rect(button, clip, paint.radius, bfill);
             *centered = true;
         } else if state.focused || state.hovered {
-            scene.rounded_rect(
-                node.bounds,
-                clip,
-                6,
-                if state.focused {
-                    colors.primary
-                } else {
-                    colors.secondary
-                },
-            );
+            let base = if state.focused {
+                colors.primary
+            } else {
+                colors.secondary
+            };
+            let hfill = fade_u8.map_or(base, |f| base.opacity(f));
+            scene.rounded_rect(entry_bounds, clip, 6, hfill);
             if state.focused {
                 style.color = colors.on_primary;
             }
         }
-        let [l, t, r, b] = node.bounds.edges();
+        if let Some(f) = fade_u8 {
+            style.color = style.color.opacity(f);
+        }
+        let [l, t, r, b] = entry_bounds.edges();
         let lh = style.line_height();
         let ty = t.saturating_add((b.saturating_sub(t) - lh) / 2);
         Rect::new(
@@ -1192,8 +1625,16 @@ impl TextEngine {
             .as_deref()
             .and_then(|d| d.error.as_deref())
             .is_some();
+        let has_success = !has_error
+            && field
+                .decor
+                .as_deref()
+                .and_then(|d| d.success.as_deref())
+                .is_some();
         let border = if has_error {
             colors.danger
+        } else if has_success {
+            colors.success
         } else if caret.is_some() {
             focus
         } else if node.leaf.disabled {
@@ -1204,12 +1645,17 @@ impl TextEngine {
             base_border
         };
         if caret.is_some() && !node.leaf.disabled {
-            let halo_color = if has_error {
-                colors.danger.opacity(72)
+            let (outer_halo, inner_halo) = if has_error {
+                (colors.danger.opacity(46), colors.danger.opacity(92))
+            } else if has_success {
+                (colors.success.opacity(42), colors.success.opacity(88))
+            } else if colors.is_light() {
+                (focus.opacity(38), focus.opacity(76))
             } else {
-                focus.opacity(if colors.is_light() { 64 } else { 86 })
+                (focus.opacity(48), focus.opacity(96))
             };
-            scene.rounded_rect(frame.inset(-2), clip, radius.saturating_add(2), halo_color);
+            scene.rounded_rect(frame.inset(-3), clip, radius.saturating_add(3), outer_halo);
+            scene.rounded_rect(frame.inset(-1), clip, radius.saturating_add(1), inner_halo);
         }
         if let Some(elev) = field.surface.elevation.filter(|&e| e > 0) {
             let (dx, dy) = field
@@ -1365,6 +1811,111 @@ impl TextEngine {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn paint_icon_with_motion(
+        &mut self,
+        scene: &mut Scene,
+        mark: Rect,
+        clip: Rect,
+        source: &IconSource,
+        fallback_ink: crate::Color,
+        motion: IconMotion,
+        t: f32,
+    ) -> io::Result<()> {
+        if motion == IconMotion::None || t.abs() < 1e-3 {
+            return self.paint_icon_source(scene, mark, clip, source, fallback_ink);
+        }
+        let mut moved_mark = mark;
+        let shift = (3.0 * t).round() as i32;
+        match motion {
+            IconMotion::NudgeRight => {
+                moved_mark = Rect::new(
+                    mark.left().saturating_add(shift),
+                    mark.top(),
+                    mark.right().saturating_sub(mark.left()),
+                    mark.bottom().saturating_sub(mark.top()),
+                );
+            }
+            IconMotion::NudgeLeft => {
+                moved_mark = Rect::new(
+                    mark.left().saturating_sub(shift),
+                    mark.top(),
+                    mark.right().saturating_sub(mark.left()),
+                    mark.bottom().saturating_sub(mark.top()),
+                );
+            }
+            IconMotion::NudgeUp => {
+                moved_mark = Rect::new(
+                    mark.left(),
+                    mark.top().saturating_sub(shift),
+                    mark.right().saturating_sub(mark.left()),
+                    mark.bottom().saturating_sub(mark.top()),
+                );
+            }
+            IconMotion::NudgeDown => {
+                moved_mark = Rect::new(
+                    mark.left(),
+                    mark.top().saturating_add(shift),
+                    mark.right().saturating_sub(mark.left()),
+                    mark.bottom().saturating_sub(mark.top()),
+                );
+            }
+            IconMotion::Spin90 | IconMotion::Tilt | IconMotion::Ring | IconMotion::Pop => {
+                let (rot_delta, scale_delta) = match motion {
+                    IconMotion::Spin90 => (((90.0 * t / 2.0).round() * 2.0), 1.0),
+                    IconMotion::Tilt => (((-12.0 * t / 2.0).round() * 2.0), 1.0),
+                    IconMotion::Ring => {
+                        let swing = (t * std::f32::consts::TAU).sin() * 14.0;
+                        ((swing / 2.0).round() * 2.0, 1.0)
+                    }
+                    IconMotion::Pop => (0.0, 1.0 + ((0.15 * t) * 50.0).round() / 50.0),
+                    _ => (0.0, 1.0),
+                };
+                let adj = |mut st: IconStyle| -> IconStyle {
+                    st.rotation_deg = (st.rotation_deg + rot_delta).rem_euclid(360.0);
+                    st.scale = (st.scale * scale_delta).clamp(0.25, 2.0);
+                    st
+                };
+                match source {
+                    IconSource::Builtin(kind) => {
+                        let styled = IconSource::BuiltinStyled(*kind, adj(IconStyle::default()));
+                        return self.paint_icon_source(
+                            scene,
+                            moved_mark,
+                            clip,
+                            &styled,
+                            fallback_ink,
+                        );
+                    }
+                    IconSource::BuiltinStyled(kind, st) => {
+                        let styled = IconSource::BuiltinStyled(*kind, adj(*st));
+                        return self.paint_icon_source(
+                            scene,
+                            moved_mark,
+                            clip,
+                            &styled,
+                            fallback_ink,
+                        );
+                    }
+                    IconSource::Vector(vec_icon, st) => {
+                        let styled = IconSource::Vector(Arc::clone(vec_icon), adj(*st));
+                        return self.paint_icon_source(
+                            scene,
+                            moved_mark,
+                            clip,
+                            &styled,
+                            fallback_ink,
+                        );
+                    }
+                    IconSource::Image(_) => {}
+                }
+            }
+            IconMotion::None => {}
+        }
+        self.paint_icon_source(scene, moved_mark, clip, source, fallback_ink)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn paint_checkbox(
         &mut self,
         scene: &mut Scene,
@@ -1373,17 +1924,29 @@ impl TextEngine {
         theme: crate::Theme,
         state: Interaction,
         progress: f32,
+        indeterminate: bool,
         accent: Option<(crate::Color, crate::Color)>,
     ) {
         let [left, top, _, bottom] = node.bounds.edges();
         let y = top.saturating_add((bottom.saturating_sub(top) - CHECKBOX_SIZE) / 2);
-        let box_bounds = Rect::new(left.saturating_add(3), y, CHECKBOX_SIZE, CHECKBOX_SIZE);
+        let focus_box = Rect::new(left.saturating_add(3), y, CHECKBOX_SIZE, CHECKBOX_SIZE);
         let colors = theme.colors;
         let radius = (theme.button_radius / 2).clamp(2, 6);
         if state.focused {
-            scene.rounded_rect(box_bounds.inset(-3), clip, radius + 3, colors.focus);
-            scene.rounded_rect(box_bounds.inset(-1), clip, radius + 1, colors.background);
+            scene.rounded_rect(focus_box.inset(-3), clip, radius + 3, colors.focus);
+            scene.rounded_rect(focus_box.inset(-1), clip, radius + 1, colors.background);
         }
+        let pressed = !node.leaf.disabled && state.pressed;
+        let box_bounds = if pressed {
+            focus_box.inset(1)
+        } else {
+            focus_box
+        };
+        let radius = if pressed {
+            radius.saturating_sub(1)
+        } else {
+            radius
+        };
         if progress > 0.0 {
             let (fill, ink) = if node.leaf.disabled {
                 (colors.muted, colors.surface)
@@ -1396,15 +1959,36 @@ impl TextEngine {
             let ink = ink.opacity(alpha);
             let mark_bounds = box_bounds.inset(3);
             if mark_bounds.intersect(clip).is_some() {
-                paint_mark(
-                    scene,
-                    mark_bounds,
-                    clip,
-                    ink,
-                    self.scale(),
-                    &mut self.checkmark,
-                );
+                if progress >= 0.999 {
+                    paint_mark(
+                        scene,
+                        mark_bounds,
+                        clip,
+                        ink,
+                        self.scale(),
+                        &mut self.checkmark,
+                    );
+                } else {
+                    paint_mark_partial(scene, mark_bounds, clip, ink, self.scale(), progress);
+                }
             }
+        } else if indeterminate {
+            let (fill, ink) = if node.leaf.disabled {
+                (colors.muted, colors.surface)
+            } else {
+                accent.unwrap_or((colors.accent, colors.on_accent))
+            };
+            scene.rounded_rect(box_bounds, clip, radius, interaction_fill(fill, ink, state));
+            let bw = box_bounds.right().saturating_sub(box_bounds.left());
+            let bh = box_bounds.bottom().saturating_sub(box_bounds.top());
+            let dash_w = (bw - 8).max(4);
+            let dash = Rect::new(
+                box_bounds.left().saturating_add((bw - dash_w) / 2),
+                box_bounds.top().saturating_add((bh - 2) / 2),
+                dash_w,
+                2,
+            );
+            scene.rounded_rect(dash, clip, 1, ink);
         } else {
             let (border, fill) = if node.leaf.disabled {
                 (colors.border_subtle, colors.secondary)
@@ -1429,238 +2013,300 @@ impl TextEngine {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_slider_visual(
-    scene: &mut Scene,
-    node: &Node,
-    clip: Rect,
-    float_clip: Rect,
-    interaction: Interaction,
-    progress: f32,
-    range_peer: Option<(f32, bool)>,
-    ink: crate::Color,
-    visual: Option<&super::slider::SliderVisual>,
-    swell: f32,
-) {
-    let colors = node.leaf.theme.colors;
-    let is_light = colors.surface.luminance() > 0.4;
-    let style = visual.map(|v| v.style).unwrap_or_default();
-    let thumb_fx = visual.and_then(|v| v.thumb_fx);
-    let (start, width) = Slider::track_for(node.bounds, visual);
-    let row_h = super::slider::SliderVisual::row_height(visual);
-    let y = if range_peer.is_some() {
-        let bh = node.bounds.bottom().saturating_sub(node.bounds.top());
-        node.bounds.top().saturating_add(bh / 2)
-    } else {
-        node.bounds.bottom().saturating_sub(row_h / 2)
-    };
-    let x = start.saturating_add((width as f32 * progress.clamp(0.0, 1.0)).round() as i32);
+impl TextEngine {
+    #[allow(clippy::too_many_arguments)]
+    fn paint_slider_visual(
+        &mut self,
+        scene: &mut Scene,
+        node: &Node,
+        clip: Rect,
+        float_clip: Rect,
+        interaction: Interaction,
+        value: i32,
+        progress: f32,
+        range_peer: Option<(f32, bool)>,
+        ink: crate::Color,
+        visual: Option<&super::slider::SliderVisual>,
+        swell: f32,
+    ) -> io::Result<()> {
+        let colors = node.leaf.theme.colors;
+        let is_light = colors.surface.luminance() > 0.4;
+        let style = visual.map(|v| v.style).unwrap_or_default();
+        let thumb_fx = visual.and_then(|v| v.thumb_fx);
+        let (start, width) = Slider::track_for(node.bounds, visual);
+        let row_h = super::slider::SliderVisual::row_height(visual);
+        let has_ticks = style.ticks.is_some_and(|n| n >= 2);
+        let track_center_offset = row_h / 2;
+        let y = if range_peer.is_some() {
+            let bh = node.bounds.bottom().saturating_sub(node.bounds.top());
+            node.bounds.top().saturating_add(bh / 2)
+        } else {
+            node.bounds
+                .bottom()
+                .saturating_sub(track_center_offset)
+                .saturating_sub(if has_ticks { 3 } else { 0 })
+        };
+        let x = start.saturating_add((width as f32 * progress.clamp(0.0, 1.0)).round() as i32);
 
-    // Paint track once (single slider, or lower thumb of a paired range slider).
-    let draw_track = range_peer.is_none_or(|(_, upper)| !upper);
-    if draw_track {
-        let track_h = super::slider::SliderVisual::track_height_px(visual);
-        let max_tr = (track_h / 2).clamp(0, 255) as u8;
-        let track_r = style.track_radius.map_or(max_tr, |r| r.min(max_tr));
-        let track_top = y.saturating_sub(track_h / 2);
-        let track = Rect::new(start, track_top, width, track_h);
-        let track_bg = style.track_color.unwrap_or(colors.border_subtle);
-        scene.rounded_rect(track, clip, track_r, track_bg);
-        match range_peer {
-            Some((peer_progress, _)) => {
-                let px = start
-                    .saturating_add((width as f32 * peer_progress.clamp(0.0, 1.0)).round() as i32);
-                let lo = x.min(px);
-                let hi = x.max(px);
-                if hi > lo {
-                    scene.rounded_rect(
-                        Rect::new(lo, track_top, hi - lo, track_h),
-                        clip,
-                        track_r,
-                        ink,
+        // Paint track once (single slider, or lower thumb of a paired range slider).
+        let draw_track = range_peer.is_none_or(|(_, upper)| !upper);
+        if draw_track {
+            let track_h = super::slider::SliderVisual::track_height_px(visual);
+            let max_tr = (track_h / 2).clamp(0, 255) as u8;
+            let track_r = style.track_radius.map_or(max_tr, |r| r.min(max_tr));
+            let track_top = y.saturating_sub(track_h / 2);
+            let track = Rect::new(start, track_top, width, track_h);
+            let track_bg = style.track_color.unwrap_or(colors.border_subtle);
+            scene.rounded_rect(track, clip, track_r, track_bg);
+            match range_peer {
+                Some((peer_progress, _)) => {
+                    let px = start.saturating_add(
+                        (width as f32 * peer_progress.clamp(0.0, 1.0)).round() as i32,
+                    );
+                    let lo = x.min(px);
+                    let hi = x.max(px);
+                    if hi > lo {
+                        scene.rounded_rect(
+                            Rect::new(lo, track_top, hi - lo, track_h),
+                            clip,
+                            track_r,
+                            ink,
+                        );
+                    }
+                }
+                None => {
+                    if x > start {
+                        scene.rounded_rect(track.with_right(x), clip, track_r, ink);
+                    }
+                }
+            }
+            if let Some(border) = style.track_border {
+                scene.rounded_border(
+                    track,
+                    clip,
+                    track_r,
+                    style.track_border_width.unwrap_or(1),
+                    border,
+                );
+            }
+            if let Some(tick_count) = style.ticks.filter(|&n| n >= 2) {
+                let tick_col = style.tick_color.unwrap_or(colors.border);
+                let tick_y = track_top.saturating_add(track_h).saturating_add(4);
+                let denom = i32::from(tick_count - 1);
+                let span_px = width.saturating_sub(2).max(1);
+                for idx in 0..i32::from(tick_count) {
+                    let tx = start.saturating_add((span_px * idx + denom / 2) / denom);
+                    scene.rounded_rect(Rect::new(tx, tick_y, 2, 4), clip, 1, tick_col);
+                }
+            }
+        }
+
+        // Thumb geometry + optional spring press/drag swell.
+        let (base_w, base_h) = super::slider::SliderVisual::thumb_dims(visual);
+        let (sw_pct, sh_pct) = super::slider::SliderVisual::press_swell_pct(visual);
+        let s01 = swell.clamp(0.0, 1.0);
+        let eff_w = (base_w as f32 * (1.0 + f32::from(sw_pct) * 0.01 * s01)).round() as i32;
+        let eff_h = (base_h as f32 * (1.0 + f32::from(sh_pct) * 0.01 * s01)).round() as i32;
+        let thumb = Rect::new(
+            x.saturating_sub(eff_w / 2),
+            y.saturating_sub(eff_h / 2),
+            eff_w,
+            eff_h,
+        );
+        let max_r = (eff_w.min(eff_h) / 2).clamp(0, 255) as u8;
+        let thumb_r = style.thumb_radius.map_or(max_r, |r| r.min(max_r));
+        let is_liquid = matches!(thumb_fx, Some(super::accents::SurfaceFx::Liquid(_)));
+        let thumb_clip = if s01 > 0.001 || thumb_fx.is_some() || style.thumb_shadow.unwrap_or(0) > 4
+        {
+            float_clip
+        } else {
+            clip
+        };
+
+        if interaction.focused {
+            if thumb_fx.is_some() {
+                if !interaction.pressed {
+                    scene.rounded_border(
+                        thumb.inset(-3),
+                        thumb_clip,
+                        thumb_r.saturating_add(3),
+                        2,
+                        colors.focus,
+                    );
+                }
+            } else {
+                scene.rounded_rect(
+                    thumb.inset(-4),
+                    thumb_clip,
+                    thumb_r.saturating_add(4),
+                    colors.focus,
+                );
+                scene.rounded_rect(
+                    thumb.inset(-2),
+                    thumb_clip,
+                    thumb_r.saturating_add(2),
+                    colors.background,
+                );
+            }
+        }
+
+        if !node.leaf.disabled && (!interaction.focused || thumb_fx.is_some()) {
+            let shadow_blur = match style.thumb_shadow {
+                Some(0) => 0,
+                Some(s) => s.saturating_add((4.0 * s01) as u8).min(32),
+                None if is_liquid => 8u8.saturating_add((5.0 * s01) as u8).min(20),
+                None => 3,
+            };
+            if shadow_blur > 0 {
+                let (dx, dy) = match style.thumb_shadow_offset {
+                    Some((ox, oy)) => (i32::from(ox), i32::from(oy)),
+                    None if is_liquid => (0, 2 + (3.0 * s01).round() as i32),
+                    None => (0, 0),
+                };
+                let drop = crate::core::rect_from_edges(
+                    thumb.left().saturating_add(dx),
+                    thumb.top().saturating_add(dy),
+                    thumb.right().saturating_add(dx),
+                    thumb.bottom().saturating_add(dy),
+                );
+                let scol = style.thumb_shadow_color.unwrap_or_else(|| {
+                    if is_liquid {
+                        crate::Color(0, 0, 0, if is_light { 30 } else { 64 })
+                    } else {
+                        crate::Color(0, 0, 0, 50)
+                    }
+                });
+                scene.shadow(drop, thumb_clip, thumb_r, shadow_blur, scol);
+                if is_liquid && style.thumb_shadow_color.is_none() {
+                    let con = crate::core::rect_from_edges(
+                        thumb.left(),
+                        thumb.top().saturating_add(1),
+                        thumb.right(),
+                        thumb.bottom().saturating_add(1),
+                    );
+                    scene.shadow(
+                        con,
+                        thumb_clip,
+                        thumb_r,
+                        2,
+                        crate::Color(0, 0, 0, if is_light { 18 } else { 42 }),
+                    );
+                }
+            }
+        }
+
+        match thumb_fx {
+            Some(super::accents::SurfaceFx::Liquid(glass)) => {
+                let dyn_glass = if s01 > 0.001 {
+                    let (blur, opt) = crate::core::liquid_parts(&glass);
+                    let (frost_r, tint, sat, con) = crate::core::backdrop_parts(blur);
+                    let dyn_frost = (f32::from(frost_r) * (1.0 - 0.85 * s01)).round() as u8;
+                    let dyn_tint_a =
+                        ((f32::from(tint.3) * (1.0 - 0.58 * s01)).round() as u8).max(8);
+                    glass
+                        .frost(dyn_frost)
+                        .tint(crate::Color(tint.0, tint.1, tint.2, dyn_tint_a))
+                        .saturation(sat.saturating_add((16.0 * s01) as u8).min(175))
+                        .contrast(con)
+                        .refraction(opt.displacement.saturating_add((6.0 * s01) as u8).min(24))
+                        .magnification(opt.magnification.saturating_add((8.0 * s01) as u8).min(124))
+                        .dispersion(opt.dispersion.saturating_add((5.0 * s01) as u8).min(20))
+                        .rim_light(opt.rim_light.saturating_add((24.0 * s01) as u8).min(150))
+                        .specular(opt.specular.saturating_add((20.0 * s01) as u8).min(190))
+                } else {
+                    glass
+                };
+                scene.liquid_glass(thumb, thumb_clip, thumb_r, dyn_glass);
+                if let Some(border) = style.thumb_border
+                    && style.thumb_border_width != Some(0)
+                {
+                    scene.rounded_border(
+                        thumb,
+                        thumb_clip,
+                        thumb_r,
+                        style.thumb_border_width.unwrap_or(1).max(1),
+                        border,
+                    );
+                }
+            }
+            Some(super::accents::SurfaceFx::Blur(blur)) => {
+                scene.backdrop(thumb, thumb_clip, thumb_r, blur);
+                let bw = style.thumb_border_width.unwrap_or(1);
+                if bw > 0 {
+                    scene.rounded_border(
+                        thumb,
+                        thumb_clip,
+                        thumb_r,
+                        bw,
+                        style.thumb_border.unwrap_or(colors.border),
                     );
                 }
             }
             None => {
-                if x > start {
-                    scene.rounded_rect(track.with_right(x), clip, track_r, ink);
-                }
-            }
-        }
-        if let Some(border) = style.track_border {
-            scene.rounded_border(
-                track,
-                clip,
-                track_r,
-                style.track_border_width.unwrap_or(1),
-                border,
-            );
-        }
-    }
-
-    // Thumb geometry + optional spring press/drag swell.
-    let (base_w, base_h) = super::slider::SliderVisual::thumb_dims(visual);
-    let (sw_pct, sh_pct) = super::slider::SliderVisual::press_swell_pct(visual);
-    let s01 = swell.clamp(0.0, 1.0);
-    let eff_w = (base_w as f32 * (1.0 + f32::from(sw_pct) * 0.01 * s01)).round() as i32;
-    let eff_h = (base_h as f32 * (1.0 + f32::from(sh_pct) * 0.01 * s01)).round() as i32;
-    let thumb = Rect::new(
-        x.saturating_sub(eff_w / 2),
-        y.saturating_sub(eff_h / 2),
-        eff_w,
-        eff_h,
-    );
-    let max_r = (eff_w.min(eff_h) / 2).clamp(0, 255) as u8;
-    let thumb_r = style.thumb_radius.map_or(max_r, |r| r.min(max_r));
-    let is_liquid = matches!(thumb_fx, Some(super::accents::SurfaceFx::Liquid(_)));
-    let thumb_clip = if s01 > 0.001 || thumb_fx.is_some() || style.thumb_shadow.unwrap_or(0) > 4 {
-        float_clip
-    } else {
-        clip
-    };
-
-    if interaction.focused {
-        if thumb_fx.is_some() {
-            if !interaction.pressed {
-                scene.rounded_border(
-                    thumb.inset(-3),
-                    thumb_clip,
-                    thumb_r.saturating_add(3),
-                    2,
-                    colors.focus,
-                );
-            }
-        } else {
-            scene.rounded_rect(
-                thumb.inset(-4),
-                thumb_clip,
-                thumb_r.saturating_add(4),
-                colors.focus,
-            );
-            scene.rounded_rect(
-                thumb.inset(-2),
-                thumb_clip,
-                thumb_r.saturating_add(2),
-                colors.background,
-            );
-        }
-    }
-
-    if !node.leaf.disabled && (!interaction.focused || thumb_fx.is_some()) {
-        let shadow_blur = match style.thumb_shadow {
-            Some(0) => 0,
-            Some(s) => s.saturating_add((4.0 * s01) as u8).min(32),
-            None if is_liquid => 8u8.saturating_add((5.0 * s01) as u8).min(20),
-            None => 3,
-        };
-        if shadow_blur > 0 {
-            let (dx, dy) = match style.thumb_shadow_offset {
-                Some((ox, oy)) => (i32::from(ox), i32::from(oy)),
-                None if is_liquid => (0, 2 + (3.0 * s01).round() as i32),
-                None => (0, 0),
-            };
-            let drop = crate::core::rect_from_edges(
-                thumb.left().saturating_add(dx),
-                thumb.top().saturating_add(dy),
-                thumb.right().saturating_add(dx),
-                thumb.bottom().saturating_add(dy),
-            );
-            let scol = style.thumb_shadow_color.unwrap_or_else(|| {
-                if is_liquid {
-                    crate::Color(0, 0, 0, if is_light { 30 } else { 64 })
+                let bw = style.thumb_border_width.unwrap_or(2);
+                let border = style.thumb_border.unwrap_or(ink);
+                let default_knob = if is_light {
+                    colors.surface
                 } else {
-                    crate::Color(0, 0, 0, 50)
+                    colors.foreground
+                };
+                let base_fill = style.thumb_fill.unwrap_or(default_knob);
+                let center = if node.leaf.disabled {
+                    colors.secondary
+                } else if interaction.pressed {
+                    ink.mix(base_fill, 190)
+                } else {
+                    interaction_fill(base_fill, ink, interaction)
+                };
+                if bw > 0 {
+                    scene.rounded_rect(thumb, thumb_clip, thumb_r, border);
+                    let inner = thumb.inset(i32::from(bw));
+                    scene.rounded_rect(inner, thumb_clip, thumb_r.saturating_sub(bw), center);
+                } else {
+                    scene.rounded_rect(thumb, thumb_clip, thumb_r, center);
                 }
-            });
-            scene.shadow(drop, thumb_clip, thumb_r, shadow_blur, scol);
-            if is_liquid && style.thumb_shadow_color.is_none() {
-                let con = crate::core::rect_from_edges(
-                    thumb.left(),
-                    thumb.top().saturating_add(1),
-                    thumb.right(),
-                    thumb.bottom().saturating_add(1),
-                );
-                scene.shadow(
-                    con,
-                    thumb_clip,
-                    thumb_r,
-                    2,
-                    crate::Color(0, 0, 0, if is_light { 18 } else { 42 }),
-                );
             }
         }
-    }
 
-    match thumb_fx {
-        Some(super::accents::SurfaceFx::Liquid(glass)) => {
-            let dyn_glass = if s01 > 0.001 {
-                let (blur, opt) = crate::core::liquid_parts(&glass);
-                let (frost_r, tint, sat, con) = crate::core::backdrop_parts(blur);
-                let dyn_frost = (f32::from(frost_r) * (1.0 - 0.85 * s01)).round() as u8;
-                let dyn_tint_a = ((f32::from(tint.3) * (1.0 - 0.58 * s01)).round() as u8).max(8);
-                glass
-                    .frost(dyn_frost)
-                    .tint(crate::Color(tint.0, tint.1, tint.2, dyn_tint_a))
-                    .saturation(sat.saturating_add((16.0 * s01) as u8).min(175))
-                    .contrast(con)
-                    .refraction(opt.displacement.saturating_add((6.0 * s01) as u8).min(24))
-                    .magnification(opt.magnification.saturating_add((8.0 * s01) as u8).min(124))
-                    .dispersion(opt.dispersion.saturating_add((5.0 * s01) as u8).min(20))
-                    .rim_light(opt.rim_light.saturating_add((24.0 * s01) as u8).min(150))
-                    .specular(opt.specular.saturating_add((20.0 * s01) as u8).min(190))
-            } else {
-                glass
-            };
-            scene.liquid_glass(thumb, thumb_clip, thumb_r, dyn_glass);
-            if let Some(border) = style.thumb_border
-                && style.thumb_border_width != Some(0)
-            {
-                scene.rounded_border(
-                    thumb,
-                    thumb_clip,
-                    thumb_r,
-                    style.thumb_border_width.unwrap_or(1).max(1),
-                    border,
-                );
-            }
+        if style.show_value_bubble == Some(true)
+            && (interaction.hovered || interaction.pressed || interaction.focused)
+            && !node.leaf.disabled
+        {
+            let text = value.to_string();
+            let mut bstyle = node.leaf.text_style;
+            bstyle.size = 11;
+            bstyle.weight = 600;
+            bstyle.color = colors.on_primary;
+            let (tw, _) = self.measure(&text, bstyle, None);
+            let bw = tw.saturating_add(14).clamp(26, 96);
+            let bh = 20;
+            let min_bx = float_clip.left().saturating_add(2);
+            let max_bx = float_clip.right().saturating_sub(bw + 2).max(min_bx);
+            let bx = x.saturating_sub(bw / 2).clamp(min_bx, max_bx);
+            let by = thumb
+                .top()
+                .saturating_sub(bh + 5)
+                .max(float_clip.top().saturating_add(2));
+            let bubble = Rect::new(bx, by, bw, bh);
+            scene.shadow(
+                Rect::new(bx, by.saturating_add(1), bw, bh),
+                float_clip,
+                6,
+                6,
+                crate::Color(0, 0, 0, if is_light { 34 } else { 72 }),
+            );
+            scene.rounded_rect(bubble, float_clip, 6, colors.primary);
+            let lh = bstyle.line_height();
+            let ty = by.saturating_add((bh - lh) / 2);
+            self.append_centered(
+                scene,
+                &text,
+                bstyle,
+                Rect::new(bx, ty, bw, lh.max(1)),
+                float_clip,
+            )?;
         }
-        Some(super::accents::SurfaceFx::Blur(blur)) => {
-            scene.backdrop(thumb, thumb_clip, thumb_r, blur);
-            let bw = style.thumb_border_width.unwrap_or(1);
-            if bw > 0 {
-                scene.rounded_border(
-                    thumb,
-                    thumb_clip,
-                    thumb_r,
-                    bw,
-                    style.thumb_border.unwrap_or(colors.border),
-                );
-            }
-        }
-        None => {
-            let bw = style.thumb_border_width.unwrap_or(2);
-            let border = style.thumb_border.unwrap_or(ink);
-            let default_knob = if is_light {
-                colors.surface
-            } else {
-                colors.foreground
-            };
-            let base_fill = style.thumb_fill.unwrap_or(default_knob);
-            let center = if node.leaf.disabled {
-                colors.secondary
-            } else if interaction.pressed {
-                ink.mix(base_fill, 190)
-            } else {
-                interaction_fill(base_fill, ink, interaction)
-            };
-            if bw > 0 {
-                scene.rounded_rect(thumb, thumb_clip, thumb_r, border);
-                let inner = thumb.inset(i32::from(bw));
-                scene.rounded_rect(inner, thumb_clip, thumb_r.saturating_sub(bw), center);
-            } else {
-                scene.rounded_rect(thumb, thumb_clip, thumb_r, center);
-            }
-        }
+        Ok(())
     }
 }
 
@@ -2076,6 +2722,63 @@ fn paint_mark(
         scale,
         ink,
         Arc::clone(slot.as_ref().unwrap()),
+    );
+}
+
+fn paint_mark_partial(
+    scene: &mut Scene,
+    bounds: Rect,
+    clip: Rect,
+    ink: crate::Color,
+    scale: f32,
+    progress: f32,
+) {
+    let logical = bounds.right() - bounds.left();
+    let side = (logical as f32 * scale).round().max(1.0) as usize;
+    let (a, b, c, r2) = if logical == 10 {
+        ((2., 3.5), (5., 6.8), (8., 3.5), 0.72)
+    } else {
+        ((2., 6.), (5., 9.), (10., 3.), 1.)
+    };
+    let t = progress.clamp(0.0, 1.0);
+    let s1 = (t / 0.38).clamp(0.0, 1.0);
+    let b1 = (a.0 + (b.0 - a.0) * s1, a.1 + (b.1 - a.1) * s1);
+    let has_seg2 = t > 0.38;
+    let s2 = ((t - 0.38) / 0.62).clamp(0.0, 1.0);
+    let c1 = (b.0 + (c.0 - b.0) * s2, b.1 + (c.1 - b.1) * s2);
+    let step = logical as f32 / side as f32;
+    let hit = |x: f32, y: f32, (ax, ay): (f32, f32), (bx, by): (f32, f32)| {
+        let (dx, dy) = (bx - ax, by - ay);
+        let len2 = dx * dx + dy * dy;
+        let u = if len2 > 1e-6 {
+            (((x - ax) * dx + (y - ay) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (x - ax - u * dx).powi(2) + (y - ay - u * dy).powi(2) <= r2
+    };
+    let mut coverage = vec![0_u8; side * side];
+    for (idx, pixel) in coverage.iter_mut().enumerate() {
+        let mut hits = 0_u16;
+        for row in 0..4 {
+            for col in 0..4 {
+                let px = ((idx % side) as f32 + (col as f32 + 0.5) / 4.0) * step;
+                let py = ((idx / side) as f32 + (row as f32 + 0.5) / 4.0) * step;
+                if hit(px, py, a, b1) || (has_seg2 && hit(px, py, b, c1)) {
+                    hits += 1;
+                }
+            }
+        }
+        *pixel = ((hits * 255 + 8) / 16) as u8;
+    }
+    let left = (bounds.left() as f32 * scale).round() as i32;
+    let top = (bounds.top() as f32 * scale).round() as i32;
+    scene.scaled_mask(
+        Rect::new(left, top, side as i32, side as i32),
+        clip,
+        scale,
+        ink,
+        Arc::from(coverage),
     );
 }
 

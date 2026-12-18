@@ -253,6 +253,14 @@ impl<'a> Prepared<'a> {
                 };
                 (inner, 1.5)
             }
+            K::BorderSpot => {
+                let inner = if f.param_b <= 0.001 {
+                    f.width + 3.0
+                } else {
+                    f32::INFINITY
+                };
+                (inner, 1.5)
+            }
             _ => (f32::INFINITY, 1.5),
         };
         Self {
@@ -682,6 +690,28 @@ impl<'a> Prepared<'a> {
                     self.c0[2] * diff + add,
                 ];
                 (to_color(rgb, f.colors[0].3), sat(mask_a * f.strength))
+            }
+            K::Sheen => {
+                if inside <= 0.0 {
+                    return (f.colors[0], 0.0);
+                }
+                let center = -0.35 + 1.70 * f.progress;
+                let s = u + f.param_a * (w - 0.5) - center;
+                let band = bell(s / f.width.max(0.04));
+                (f.colors[0], sat(inside * band * f.strength))
+            }
+            K::BorderSpot => {
+                if inside <= 0.0 {
+                    return (f.colors[0], 0.0);
+                }
+                let dx = x - (2.0 * h * cx - h);
+                let dy = y - (2.0 * v * cy - v);
+                let dist = dx.hypot(dy);
+                let spot = bell(dist / f.radius.max(1.0));
+                let bw = f.width.max(0.75);
+                let rim = (1.0 - smoothstep(0.0, bw + 1.0 / self.scale, -d)) * inside;
+                let wash = inside * f.param_b * 0.45 * bell(dist / (f.radius * 1.15).max(1.0));
+                (f.colors[0], sat(spot * (rim * 1.15 + wash) * f.strength))
             }
         }
     }

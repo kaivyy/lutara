@@ -82,6 +82,15 @@ impl TextInput {
         self
     }
 
+    /// Attach a positive validation state (message is retained for semantic/form pairing)
+    /// and highlight the input frame with the success token unless an error is set.
+    pub fn success(mut self, message: impl Into<String>) -> Self {
+        let msg = one_line(message.into());
+        let decor = self.field.decor.get_or_insert_with(Default::default);
+        decor.success = Some(msg);
+        self
+    }
+
     /// Mark the input read-only (focusable and selectable, while rejecting edits).
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.field
@@ -170,6 +179,12 @@ impl TextInput {
             .set_glass(glass);
         self
     }
+
+    /// Override the font family, size, weight, or ink on this text input.
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.label = self.label.text_style(style);
+        self
+    }
 }
 
 #[derive(Default)]
@@ -178,6 +193,7 @@ pub(super) struct FieldDecor {
     pub(super) prefix: Option<String>,
     pub(super) suffix: Option<String>,
     pub(super) error: Option<String>,
+    pub(super) success: Option<String>,
     pub(super) read_only: bool,
     pub(super) hide_label: bool,
     pub(super) align: crate::TextAlign,

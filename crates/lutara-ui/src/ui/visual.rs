@@ -29,6 +29,8 @@ pub struct Card {
 }
 
 impl Card {
+    /// Wrap a scoped `content` column with an accessible `label`.
+    /// For a visible heading and automatic scope wrapper, prefer [`Card::titled`].
     pub fn new(label: impl Into<String>, content: Column) -> Self {
         Self {
             fill: None,
@@ -139,6 +141,8 @@ pub struct Badge {
     width: Option<u16>,
     fallback_width: u16,
     variant: BadgeVariant,
+    dot: Option<Option<crate::Color>>,
+    pulse: bool,
     fill: Option<crate::Color>,
     foreground: Option<crate::Color>,
     border: Option<crate::Color>,
@@ -152,17 +156,24 @@ pub struct Badge {
 }
 
 impl Badge {
+    fn compute_fallback_width(text: &str, has_dot: bool) -> u16 {
+        let base = (text.chars().count() as u16)
+            .saturating_mul(8)
+            .saturating_add(20);
+        let extra = if has_dot { 12 } else { 0 };
+        base.saturating_add(extra).clamp(38, 360)
+    }
+
     pub fn new(key: &'static str, text: impl Into<String>) -> Self {
         let text: String = text.into();
-        let fallback_width = (text.chars().count() as u16)
-            .saturating_mul(8)
-            .saturating_add(20)
-            .clamp(38, 360);
+        let fallback_width = Self::compute_fallback_width(&text, false);
         Self {
             label: Label::themed(key, text).tone(LabelTone::Caption),
             width: None,
             fallback_width,
             variant: BadgeVariant::Neutral,
+            dot: None,
+            pulse: false,
             fill: None,
             foreground: None,
             border: None,
@@ -179,10 +190,7 @@ impl Badge {
     /// Replace the visible text on this badge and recompute its fallback width.
     pub fn text(mut self, text: impl Into<String>) -> Self {
         let text: String = text.into();
-        self.fallback_width = (text.chars().count() as u16)
-            .saturating_mul(8)
-            .saturating_add(20)
-            .clamp(38, 360);
+        self.fallback_width = Self::compute_fallback_width(&text, self.dot.is_some());
         self.label = self.label.text(text);
         self
     }
@@ -275,6 +283,37 @@ impl Badge {
         self
     }
 
+    /// Show a crisp 6px leading status indicator dot in a custom color.
+    pub fn dot(mut self, color: crate::Color) -> Self {
+        self.dot = Some(Some(color));
+        self.fallback_width = self.fallback_width.saturating_add(12).clamp(38, 360);
+        self
+    }
+
+    /// Enable or disable an automatic semantic status dot matching the badge ink color.
+    pub fn status_dot(mut self, enabled: bool) -> Self {
+        let prev = self.dot.is_some();
+        self.dot = enabled.then_some(None);
+        if enabled && !prev {
+            self.fallback_width = self.fallback_width.saturating_add(12).clamp(38, 360);
+        } else if !enabled && prev {
+            self.fallback_width = self.fallback_width.saturating_sub(12).clamp(38, 360);
+        }
+        self
+    }
+
+    /// Enable or disable an opt-in live expanding ping ring around the badge status dot.
+    /// Automatically enables a semantic status dot if none is set, and pauses cleanly under
+    /// reduced motion (zero idle redraws when disabled or unmounted).
+    pub fn pulse(mut self, enabled: bool) -> Self {
+        self.pulse = enabled;
+        if enabled && self.dot.is_none() {
+            self.dot = Some(None);
+            self.fallback_width = self.fallback_width.saturating_add(12).clamp(38, 360);
+        }
+        self
+    }
+
     pub(super) fn parts(self) -> (Label, Visual) {
         (
             self.label,
@@ -282,6 +321,8 @@ impl Badge {
                 width: self.width,
                 fallback_width: self.fallback_width,
                 variant: self.variant,
+                dot: self.dot,
+                pulse: self.pulse,
                 fill: self.fill,
                 foreground: self.foreground,
                 border: self.border,
@@ -333,7 +374,13 @@ pub(super) enum Visual {
         track: Option<crate::Color>,
         show_percent: bool,
     },
-    Skeleton(u16),
+    Skeleton {
+        height: u16,
+        radius: Option<u8>,
+        shimmer: bool,
+        color: Option<crate::Color>,
+        highlight: Option<crate::Color>,
+    },
     Loading,
     Image(crate::RgbaImage),
     Avatar(Option<crate::RgbaImage>),
@@ -346,11 +393,13 @@ pub(super) enum Visual {
         style: CardStyle,
         ancestor: Option<crate::Rect>,
     },
-    Spinner(bool),
+    Spinner(super::motion::SpinnerSpec),
     Badge {
         width: Option<u16>,
         fallback_width: u16,
         variant: BadgeVariant,
+        dot: Option<Option<crate::Color>>,
+        pulse: bool,
         fill: Option<crate::Color>,
         foreground: Option<crate::Color>,
         border: Option<crate::Color>,
@@ -370,7 +419,7 @@ impl Visual {
         match self {
             Self::Region(role) => *role,
             Self::Progress { .. } | Self::RingProgress { .. } => Role::ProgressBar,
-            Self::Skeleton(_) => Role::Skeleton,
+            Self::Skeleton { .. } => Role::Skeleton,
             Self::Loading => Role::LoadingIndicator,
             Self::Image(_) => Role::Image,
             Self::Avatar(_) => Role::Avatar,
@@ -389,8 +438,9 @@ impl Visual {
                 let d = i32::from(*size);
                 (available.min(d), d)
             }
-            Self::Skeleton(height) => (available, i32::from(*height)),
-            Self::Loading | Self::Spinner(_) => (available, line.max(20)),
+            Self::Skeleton { height, .. } => (available, i32::from(*height)),
+            Self::Loading => (available, line.max(20)),
+            Self::Spinner(spec) => (available, line.max(i32::from(spec.size).max(20))),
             Self::Image(image) => {
                 let (w, h) = image.dimensions();
                 (w as i32, h as i32)
@@ -461,7 +511,7 @@ impl Avatar {
     }
 
     #[cfg(any(test, feature = "text"))]
-    pub(super) fn initials(name: &str) -> String {
+    pub(crate) fn initials(name: &str) -> String {
         let mut words = name
             .split_whitespace()
             .filter_map(|word| word.chars().next());
@@ -736,10 +786,15 @@ impl ProgressBar {
     }
 }
 
-/// A static block reserving space for pending content. Decorative by default.
+/// Placeholder block reserving layout space for pending content (static by default;
+/// opt-in shimmer sweep pauses automatically under reduced motion).
 pub struct Skeleton {
     pub(super) label: Label,
     pub(super) height: u16,
+    pub(super) radius: Option<u8>,
+    pub(super) shimmer: bool,
+    pub(super) color: Option<crate::Color>,
+    pub(super) highlight: Option<crate::Color>,
 }
 
 impl Skeleton {
@@ -747,7 +802,23 @@ impl Skeleton {
         Self {
             label: Label::themed(key, ""),
             height,
+            radius: None,
+            shimmer: false,
+            color: None,
+            highlight: None,
         }
+    }
+
+    /// Rounded pill line placeholder (defaults to height `12px` when `height < 4` -> clamped `4..=64`).
+    pub fn line(key: &'static str, height: u16) -> Self {
+        let h = height.clamp(4, 64);
+        Self::new(key, h).radius((h / 2).min(255) as u8)
+    }
+
+    /// Circular avatar/icon placeholder with full pill corner radius.
+    pub fn circle(key: &'static str, diameter: u16) -> Self {
+        let d = diameter.clamp(8, 256);
+        Self::new(key, d).radius((d / 2).min(255) as u8)
     }
 
     /// Describe pending content when no separate status is present.
@@ -755,7 +826,35 @@ impl Skeleton {
         Self {
             label: Label::themed(key, label),
             height,
+            radius: None,
+            shimmer: false,
+            color: None,
+            highlight: None,
         }
+    }
+
+    /// Enable an opt-in composited light sweep (`false` by default = zero idle redraws).
+    pub fn shimmer(mut self, enabled: bool) -> Self {
+        self.shimmer = enabled;
+        self
+    }
+
+    /// Override placeholder corner radius in logical pixels.
+    pub fn radius(mut self, pixels: u8) -> Self {
+        self.radius = Some(pixels);
+        self
+    }
+
+    /// Override base placeholder fill color.
+    pub fn color(mut self, color: crate::Color) -> Self {
+        self.color = Some(color);
+        self
+    }
+
+    /// Override shimmer highlight color.
+    pub fn highlight(mut self, color: crate::Color) -> Self {
+        self.highlight = Some(color);
+        self
     }
 }
 

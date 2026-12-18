@@ -635,6 +635,38 @@ impl SceneRenderer {
                     );
                     continue;
                 }
+                Paint::Mask {
+                    color,
+                    ref coverage,
+                    ..
+                } => {
+                    let word = index * QUAD_BYTES + 36;
+                    let offset =
+                        u32::from_le_bytes(data[word..word + 4].try_into().unwrap()) as usize;
+                    let mask_w =
+                        u32::from_le_bytes(data[word + 4..word + 8].try_into().unwrap()) as usize;
+                    let mask_h =
+                        u32::from_le_bytes(data[word + 8..word + 12].try_into().unwrap()) as usize;
+                    let padded = coverage.len().next_multiple_of(4);
+                    if mask_w.saturating_mul(mask_h) == coverage.len()
+                        && offset.is_multiple_of(4)
+                        && offset + padded <= self.batch.masks.len()
+                        && let Some(masks_buf) = self.masks.as_ref()
+                    {
+                        self.batch.masks[offset..offset + coverage.len()].copy_from_slice(coverage);
+                        self.batch.masks[offset + coverage.len()..offset + padded].fill(0);
+                        self.queue.write_buffer(
+                            masks_buf,
+                            offset as u64,
+                            &self.batch.masks[offset..offset + padded],
+                        );
+                        extra += padded;
+                        color
+                    } else {
+                        self.uploaded_viewport = None;
+                        return 0;
+                    }
+                }
                 Paint::Solid(_, c) | Paint::Rounded { color: c, .. } => c,
                 _ => unreachable!("flat fill binding"),
             };

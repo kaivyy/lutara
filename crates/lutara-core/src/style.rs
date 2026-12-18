@@ -151,6 +151,14 @@ impl Palette {
     pub fn focus_halo(self) -> Color {
         self.focus.opacity(if self.is_light() { 72 } else { 96 })
     }
+    /// Subtle top-edge inner highlight for elevated cards, overlays, and raised chrome.
+    pub fn highlight(self) -> Color {
+        if self.is_light() {
+            Color(255, 255, 255, 110)
+        } else {
+            Color(255, 255, 255, 16)
+        }
+    }
     /// Subtle top-edge specular sheen for solid primary/destructive buttons.
     pub fn top_sheen(self, fill: Color) -> Color {
         if fill.luminance() > 0.55 {
@@ -498,6 +506,90 @@ impl Theme {
         }
     }
 
+    /// Warm editorial light theme (`#FCFCFB` paper ground, `#0A0A0A` ink, `#2F54EB` cobalt accent,
+    /// soft `8px`/`12px` corners, WCAG AA verified).
+    pub const fn editorial() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(252, 252, 251),
+                surface: Color::rgb(255, 255, 255),
+                surface_elevated: Color::rgb(255, 255, 255),
+                foreground: Color::rgb(10, 10, 10),
+                primary: Color::rgb(10, 10, 10),
+                on_primary: Color::rgb(255, 255, 255),
+                secondary: Color::rgb(242, 242, 240),
+                accent: Color::rgb(47, 84, 235),
+                on_accent: Color::rgb(255, 255, 255),
+                muted: Color::rgb(95, 95, 91),
+                border: Color::rgb(138, 138, 134),
+                border_subtle: Color::rgb(228, 228, 224),
+                focus: Color::rgb(47, 84, 235),
+                success: Color::rgb(17, 114, 53),
+                warning: Color::rgb(161, 72, 8),
+                danger: Color::rgb(200, 30, 30),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            typography: Typography {
+                heading: 26,
+                subheading: 18,
+                body: 14,
+                small: 12,
+            },
+            spacing: Spacing {
+                gap: 8,
+                section: 16,
+                button_x: 16,
+                button_y: 8,
+                card_padding: Some(16),
+            },
+            button_radius: 8,
+            card_radius: 12,
+            overlay_radius: 12,
+        }
+    }
+
+    /// Quiet dark editorial workspace theme (`#0D0D0F` ground, `#16161A` panels, `#232328` elevated,
+    /// `#5576FF` accent, compact rhythm, WCAG AA verified).
+    pub const fn editorial_dark() -> Self {
+        Self {
+            colors: Palette {
+                background: Color::rgb(13, 13, 15),
+                surface: Color::rgb(22, 22, 26),
+                surface_elevated: Color::rgb(35, 35, 40),
+                foreground: Color::rgb(237, 237, 238),
+                primary: Color::rgb(237, 237, 238),
+                on_primary: Color::rgb(13, 13, 15),
+                secondary: Color::rgb(40, 40, 46),
+                accent: Color::rgb(85, 118, 255),
+                on_accent: Color::rgb(13, 13, 15),
+                muted: Color::rgb(158, 158, 168),
+                border: Color::rgb(112, 112, 122),
+                border_subtle: Color::rgb(42, 42, 48),
+                focus: Color::rgb(130, 155, 255),
+                success: Color::rgb(74, 222, 128),
+                warning: Color::rgb(251, 191, 36),
+                danger: Color::rgb(220, 38, 38),
+                on_danger: Color::rgb(255, 255, 255),
+            },
+            typography: Typography {
+                heading: 24,
+                subheading: 17,
+                body: 13,
+                small: 11,
+            },
+            spacing: Spacing {
+                gap: 6,
+                section: 14,
+                button_x: 14,
+                button_y: 7,
+                card_padding: Some(14),
+            },
+            button_radius: 7,
+            card_radius: 10,
+            overlay_radius: 10,
+        }
+    }
+
     /// Supply a contrasting foreground for the primary and accent tokens together.
     pub const fn accent(mut self, fill: Color, foreground: Color) -> Self {
         self.colors.primary = fill;
@@ -598,6 +690,22 @@ pub enum ButtonVariant {
     Destructive,
 }
 
+/// Visual animation style for activity spinner indicators.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SpinnerVariant {
+    /// Clean smooth-rotating 90-degree arc over a subtle 360-degree track ring.
+    #[default]
+    Ring,
+    /// Three horizontal circular dots pulsing in a staggered wave.
+    Dots,
+    /// Four vertical rounded-cap equalizer bars pulsing in sequence.
+    Bars,
+    /// Soft central core orbited counter-directionally by two satellites.
+    Orbit,
+    /// Outer rotating ring paired with an inner swinging counter-arc.
+    DualRing,
+}
+
 /// Coherent button padding scale derived from theme spacing tokens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonSize {
@@ -646,6 +754,8 @@ pub struct ButtonStyle {
     pub shadow: Option<u8>,
     pub shadow_color: Option<Color>,
     pub shadow_offset: Option<(i8, i8)>,
+    pub sheen: Option<bool>,
+    pub lift_lip: Option<u8>,
 }
 
 impl ButtonStyle {
@@ -670,7 +780,14 @@ impl ButtonStyle {
             shadow: None,
             shadow_color: None,
             shadow_offset: None,
+            sheen: None,
+            lift_lip: None,
         }
+    }
+
+    /// Theme-neutral tactile keycap style with top specular sheen, subtle outline, and soft elevation.
+    pub const fn tactile() -> Self {
+        Self::new().sheen(true).shadow(4).border_width(1)
     }
 
     pub const fn fill(mut self, color: Color) -> Self {
@@ -781,6 +898,18 @@ impl ButtonStyle {
             }
         }
         self.shadow_offset = Some((clamp_offset(dx), clamp_offset(dy)));
+        self
+    }
+
+    /// Enable or suppress the 1px top specular highlight edge on buttons.
+    pub const fn sheen(mut self, enabled: bool) -> Self {
+        self.sheen = Some(enabled);
+        self
+    }
+
+    /// Add a tactile 3D bottom lip (`0..=6` logical pixels) that compresses flush when pressed.
+    pub const fn press_lip(mut self, pixels: u8) -> Self {
+        self.lift_lip = Some(if pixels > 6 { 6 } else { pixels });
         self
     }
 }
@@ -897,6 +1026,12 @@ pub struct SliderStyle {
     /// Optional `(width_pct, height_pct)` swell while dragging or pressed (`0..=60`).
     /// Defaults to `(0, 0)` on solid thumbs and `(16, 28)` on `LiquidGlass` thumbs.
     pub press_swell: Option<(u8, u8)>,
+    /// Optional number of evenly spaced scale tick marks along the track (`2..=25`).
+    pub ticks: Option<u8>,
+    /// Optional tick mark color (defaults to `border`).
+    pub tick_color: Option<Color>,
+    /// Show a floating current-value pill above the thumb while hovered, focused, or dragged.
+    pub show_value_bubble: Option<bool>,
 }
 
 impl SliderStyle {
@@ -917,6 +1052,9 @@ impl SliderStyle {
             thumb_shadow_color: None,
             thumb_shadow_offset: None,
             press_swell: None,
+            ticks: None,
+            tick_color: None,
+            show_value_bubble: None,
         }
     }
 
@@ -1041,6 +1179,30 @@ impl SliderStyle {
             if width_pct > 60 { 60 } else { width_pct },
             if height_pct > 60 { 60 } else { height_pct },
         ));
+        self
+    }
+
+    /// Show evenly spaced tick marks beneath the slider track (`2..=25`). Values `< 2` disable ticks.
+    pub const fn ticks(mut self, count: u8) -> Self {
+        self.ticks = if count < 2 {
+            None
+        } else if count > 25 {
+            Some(25)
+        } else {
+            Some(count)
+        };
+        self
+    }
+
+    /// Override tick mark color (defaults to theme `border`).
+    pub const fn tick_color(mut self, color: Color) -> Self {
+        self.tick_color = Some(color);
+        self
+    }
+
+    /// Show a floating value pill above the thumb when hovered, focused, or dragged.
+    pub const fn show_value_bubble(mut self, show: bool) -> Self {
+        self.show_value_bubble = Some(show);
         self
     }
 }
@@ -1558,6 +1720,8 @@ pub struct ButtonPaint {
     pub shadow: Option<u8>,
     pub shadow_color: Option<Color>,
     pub shadow_offset: Option<(i8, i8)>,
+    pub sheen: Option<bool>,
+    pub lift_lip: u8,
 }
 
 impl ButtonStyle {
@@ -1662,6 +1826,8 @@ impl ButtonStyle {
             shadow: self.shadow,
             shadow_color: self.shadow_color,
             shadow_offset: self.shadow_offset,
+            sheen: self.sheen,
+            lift_lip: self.lift_lip.unwrap_or(0).min(6),
         }
     }
 }
@@ -1858,6 +2024,8 @@ mod tests {
             ("slate", Theme::slate()),
             ("zinc", Theme::zinc()),
             ("zinc_dark", Theme::zinc_dark()),
+            ("editorial", Theme::editorial()),
+            ("editorial_dark", Theme::editorial_dark()),
         ] {
             let c = theme.colors;
             for (pair, a, b, min) in [

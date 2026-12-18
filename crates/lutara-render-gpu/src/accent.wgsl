@@ -388,6 +388,19 @@ fn slab_normal(p: vec2f, h: vec2f, r: f32, d: f32, bevel: f32, dome: f32) -> vec
         let rgb = diffuse + vec3f(ggx + fresnel * 0.32 * param_c + rim);
         ink = vec4f(sat3(rgb), v.color.a);
         alpha = mask_a;
+    } else if kind == 12u {
+        let center = -0.35 + 1.70 * progress;
+        let s = uv.x + param_a * (uv.y - 0.5) - center;
+        let band = bell(s / max(width, 0.04));
+        alpha = inside * band;
+    } else if kind == 13u {
+        let delta = 2.0 * h * origin - h;
+        let dist = length(p - delta);
+        let spot = bell(dist / max(radius, 1.0));
+        let bw = max(width, 0.75);
+        let rim = (1.0 - smoothstep(0.0, bw + 1.0 / scale, -d)) * inside;
+        let wash = inside * param_b * 0.45 * bell(dist / max(radius * 1.15, 1.0));
+        alpha = spot * (rim * 1.15 + wash);
     }
 
     let out_a = ink.a * sat(alpha * strength);

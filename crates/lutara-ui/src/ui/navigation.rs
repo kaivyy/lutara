@@ -1,6 +1,7 @@
 //! Shell regions use ordinary layout groups. Selection and disclosure belong to the app.
 use super::{
-    Button, Column, Key, Label, Overlay, Role, Row, Ui, Width, components::Appearance, layout::Node,
+    Button, Column, Custom, Key, Label, Overlay, Role, Row, Ui, Width, components::Appearance,
+    layout::Node,
 };
 use crate::{LabelTone, Rect};
 
@@ -20,6 +21,21 @@ impl Column {
                 .region(Role::Sidebar, label)
                 .spacing(0, 4),
             |col, button| col.button(button.navigation(Role::NavigationItem, Some(current))),
+        )
+    }
+
+    /// Vertical tab list preserving [`Role::TabList`] and [`Role::Tab`] keyboard semantics.
+    pub fn tabs(
+        scope: &'static str,
+        label: impl Into<String>,
+        current: &str,
+        items: impl IntoIterator<Item = Button>,
+    ) -> Self {
+        items.into_iter().fold(
+            Self::nested(scope)
+                .region(Role::TabList, label)
+                .spacing(0, 4),
+            |col, button| col.button(button.navigation(Role::Tab, Some(current))),
         )
     }
 
@@ -57,8 +73,13 @@ impl Accordion {
         self.column = self.column.collapsible(header, expanded, content);
         self
     }
-    pub fn build(self) -> Column {
+    /// Finalize this accordion into a [`Column`], matching `.view()` on all other builders.
+    pub fn view(self) -> Column {
         self.column
+    }
+    /// Compatibility alias for [`Accordion::view`]. Prefer `.view()` in new code.
+    pub fn build(self) -> Column {
+        self.view()
     }
 }
 
@@ -73,6 +94,53 @@ impl Row {
             Self::new(scope).region(Role::TabList, label).spacing(0, 4),
             |row, b| row.button(b.navigation(Role::Tab, Some(current))),
         )
+    }
+
+    pub(crate) fn tabs_with_separators(
+        scope: &'static str,
+        label: impl Into<String>,
+        current: &str,
+        items: impl IntoIterator<Item = Option<Button>>,
+    ) -> Self {
+        let mut row = Self::new(scope)
+            .region(Role::TabList, label)
+            .align(super::Align::Center)
+            .spacing(0, 4);
+        for (idx, item) in items.into_iter().enumerate() {
+            match item {
+                Some(b) => {
+                    row = row
+                        .button(b.navigation(Role::Tab, Some(current)))
+                        .width(Width::Content);
+                }
+                None => {
+                    let sep = Custom::graphic("sep", "", 7, 18);
+                    #[cfg(feature = "text")]
+                    let sep = sep.paint(|ctx| {
+                        let [l, t, r, b] = ctx.bounds.edges();
+                        let x = l.saturating_add((r.saturating_sub(l) - 1) / 2);
+                        let h = b.saturating_sub(t).clamp(4, 18);
+                        let y = t.saturating_add((b.saturating_sub(t) - h) / 2);
+                        ctx.scene.rect(
+                            crate::Rect::new(x, y, 1, h),
+                            ctx.clip,
+                            ctx.theme.colors.border_subtle,
+                        );
+                        Ok(())
+                    });
+                    row = row
+                        .column(
+                            Column::nested("dock_sep")
+                                .keyed(idx as u64 + 1)
+                                .spacing(0, 0)
+                                .custom(sep)
+                                .width(Width::Fixed(7)),
+                        )
+                        .width(Width::Content);
+                }
+            }
+        }
+        row
     }
 
     pub fn toolbar(scope: &'static str, label: impl Into<String>) -> Self {
@@ -177,7 +245,8 @@ impl Ui {
         let role = self.layout.nodes[owner].leaf.id.role;
         let vertical = match role {
             Role::Sidebar | Role::Accordion => true,
-            Role::TabList | Role::MenuBar | Role::Breadcrumb | Role::Toolbar => false,
+            Role::TabList => self.layout.groups[group].vertical_axis,
+            Role::MenuBar | Role::Breadcrumb | Role::Toolbar => false,
             _ => return false,
         };
         if !matches!(

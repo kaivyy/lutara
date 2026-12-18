@@ -4,8 +4,8 @@ use super::{
 };
 use crate::core::TextStyleExt;
 use crate::{
-    ButtonSize, ButtonStyle, ButtonVariant, Color, IconProvider, IconStyle, LabelTone,
-    ScrollbarStyle, TextStyle, Theme, VectorIcon,
+    ButtonSize, ButtonStyle, ButtonVariant, Color, IconMotion, IconProvider, IconStyle, LabelTone,
+    ScrollbarStyle, SpinnerVariant, TextStyle, Theme, VectorIcon,
 };
 
 /// A keyed text label. Single-line by default.
@@ -19,6 +19,7 @@ pub struct Label {
 }
 
 impl Label {
+    /// Construct a label with an explicit [`TextStyle`]. Prefer [`Label::themed`] for theme-aware defaults.
     pub fn new(key: &'static str, text: impl Into<String>, style: TextStyle) -> Self {
         Self {
             key,
@@ -108,8 +109,24 @@ pub struct Button {
     label: Label,
     appearance: ButtonAppearance,
     disabled: bool,
+    explicit_variant: bool,
     pub(super) role: Role,
     pub(super) active: bool,
+}
+
+#[cfg_attr(
+    not(feature = "text"),
+    allow(dead_code, reason = "extras are rendered under the text feature")
+)]
+#[derive(Default)]
+pub(super) struct ButtonExtras {
+    pub(super) loading: bool,
+    pub(super) spinner_variant: SpinnerVariant,
+    pub(super) spinner_color: Option<Color>,
+    pub(super) trailing_icon: Option<IconSource>,
+    pub(super) icon_motion: IconMotion,
+    pub(super) shortcut: Option<String>,
+    pub(super) tab_stretch: bool,
 }
 
 pub(super) enum ButtonAppearance {
@@ -125,6 +142,7 @@ pub(super) enum ButtonAppearance {
         align: Option<crate::TextAlign>,
         icon: Option<IconSource>,
         accents: Option<Box<super::accents::Accents>>,
+        extras: Option<Box<ButtonExtras>>,
     },
 }
 
@@ -132,6 +150,9 @@ impl Button {
     pub(super) fn navigation(mut self, role: Role, selected: Option<&str>) -> Self {
         self.role = role;
         self.active = selected == Some(self.label.key);
+        if self.explicit_variant {
+            return self;
+        }
         let variant = if self.active && role == Role::NavigationItem {
             ButtonVariant::Secondary
         } else {
@@ -141,13 +162,33 @@ impl Button {
                 _ => ButtonVariant::Secondary,
             }
         };
-        self.variant(variant)
+        self.set_variant_default(variant)
     }
 
-    pub(super) fn key(&self) -> &'static str {
+    fn set_variant_default(mut self, variant: ButtonVariant) -> Self {
+        match &mut self.appearance {
+            ButtonAppearance::Themed { variant: base, .. } => *base = variant,
+            ButtonAppearance::Explicit { .. } => {
+                self.appearance = ButtonAppearance::Themed {
+                    states: None,
+                    variant,
+                    size: ButtonSize::Medium,
+                    style: ButtonStyle::default(),
+                    align: None,
+                    icon: None,
+                    accents: None,
+                    extras: None,
+                };
+            }
+        }
+        self
+    }
+
+    pub(crate) fn key(&self) -> &'static str {
         self.label.key
     }
-    /// Construct a button with an explicit text style and the foundation appearance.
+    /// Construct a button with an explicit [`TextStyle`] and the foundation appearance.
+    /// Prefer [`Button::themed`] for beginner-friendly, theme-aware defaults.
     pub fn new(key: &'static str, text: impl Into<String>, style: TextStyle) -> Self {
         Self {
             label: Label::new(key, text, style),
@@ -158,6 +199,7 @@ impl Button {
                 focus: Color::rgb(221, 255, 243),
             },
             disabled: false,
+            explicit_variant: false,
         }
     }
 
@@ -175,8 +217,10 @@ impl Button {
                 align: None,
                 icon: None,
                 accents: None,
+                extras: None,
             },
             disabled: false,
+            explicit_variant: false,
         }
     }
 
@@ -195,21 +239,8 @@ impl Button {
     }
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
-        match &mut self.appearance {
-            ButtonAppearance::Themed { variant: base, .. } => *base = variant,
-            ButtonAppearance::Explicit { .. } => {
-                self.appearance = ButtonAppearance::Themed {
-                    states: None,
-                    variant,
-                    size: ButtonSize::Medium,
-                    style: ButtonStyle::default(),
-                    align: None,
-                    icon: None,
-                    accents: None,
-                };
-            }
-        }
-        self
+        self.explicit_variant = true;
+        self.set_variant_default(variant)
     }
 
     /// Override hover and press fills. A disabled button always uses disabled tokens.
@@ -235,6 +266,7 @@ impl Button {
                     align: None,
                     icon: None,
                     accents: None,
+                    extras: None,
                 };
             }
         }
@@ -253,6 +285,7 @@ impl Button {
                     align: None,
                     icon: None,
                     accents: None,
+                    extras: None,
                 };
             }
         }
@@ -427,6 +460,89 @@ impl Button {
         self
     }
 
+    /// Add a trailing geometric icon to this themed button.
+    pub fn trailing_icon(self, icon: super::IconKind) -> Self {
+        self.trailing_icon_source(IconSource::Builtin(icon))
+    }
+
+    /// Set a trailing [`IconSource`] (built-in, custom vector, or RGBA bitmap) on this button.
+    pub fn trailing_icon_source(mut self, source: IconSource) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).trailing_icon = Some(source);
+        }
+        self
+    }
+
+    /// Opt in to a small hover/focus micro-motion on the button's active icon.
+    pub fn icon_motion(mut self, motion: IconMotion) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).icon_motion = motion;
+        }
+        self
+    }
+
+    /// Show a compact trailing keyboard shortcut keycap hint without widening button boilerplate.
+    pub fn shortcut(mut self, kbd: impl Into<String>) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            let text = kbd.into();
+            if !text.is_empty() {
+                extras.get_or_insert_with(Default::default).shortcut = Some(text);
+            }
+        }
+        self
+    }
+
+    /// Keep the button's measured width while showing a centered spinner and blocking clicks.
+    pub fn loading(mut self, loading: bool) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance
+            && (loading || extras.is_some())
+        {
+            extras.get_or_insert_with(Default::default).loading = loading;
+        }
+        self
+    }
+
+    /// Customize the spinner animation style shown while [`Button::loading`] is active.
+    pub fn spinner_variant(mut self, variant: SpinnerVariant) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).spinner_variant = variant;
+        }
+        self
+    }
+
+    /// Override the spinner foreground ink shown while [`Button::loading`] is active.
+    pub fn spinner_color(mut self, color: Color) -> Self {
+        if let ButtonAppearance::Explicit { fill, focus } = self.appearance {
+            self = self.variant(ButtonVariant::Primary).colors(fill, focus);
+        }
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).spinner_color = Some(color);
+        }
+        self
+    }
+
+    pub(crate) fn stretch_tab(mut self, stretch: bool) -> Self {
+        if stretch && let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).tab_stretch = true;
+        }
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -437,6 +553,7 @@ impl Button {
 pub struct Checkbox {
     label: Label,
     checked: bool,
+    indeterminate: bool,
     disabled: bool,
     accent: Option<(Color, Color)>,
 }
@@ -447,9 +564,16 @@ impl Checkbox {
         Self {
             label: Label::themed(key, text),
             checked,
+            indeterminate: false,
             disabled: false,
             accent: None,
         }
+    }
+
+    /// Render the mixed-state horizontal dash when unchecked.
+    pub fn indeterminate(mut self, indeterminate: bool) -> Self {
+        self.indeterminate = indeterminate;
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -485,6 +609,11 @@ pub(super) enum Appearance {
     Button(ButtonAppearance, bool),
     Checkbox {
         checked: bool,
+        #[cfg_attr(
+            not(feature = "text"),
+            allow(dead_code, reason = "indeterminate dash is only used when painting")
+        )]
+        indeterminate: bool,
         #[cfg_attr(
             not(feature = "text"),
             allow(dead_code, reason = "local accent is only used when painting")
@@ -652,17 +781,26 @@ impl Leaf {
                 Appearance::TextInput(input.field),
                 input.disabled,
             ),
-            Self::Button(button) => (
-                button.role,
-                button.label,
-                Appearance::Button(button.appearance, button.active),
-                button.disabled,
-            ),
+            Self::Button(button) => {
+                let loading = match &button.appearance {
+                    ButtonAppearance::Themed {
+                        extras: Some(ex), ..
+                    } => ex.loading,
+                    _ => false,
+                };
+                (
+                    button.role,
+                    button.label,
+                    Appearance::Button(button.appearance, button.active),
+                    button.disabled || loading,
+                )
+            }
             Self::Checkbox(checkbox) => (
                 Role::Checkbox,
                 checkbox.label,
                 Appearance::Checkbox {
                     checked: checkbox.checked,
+                    indeterminate: checkbox.indeterminate,
                     accent: checkbox.accent,
                 },
                 checkbox.disabled,
@@ -727,14 +865,21 @@ impl LeafNode {
             Appearance::Visual(Visual::Image(image)) => return image.dimensions().0 as i32,
             Appearance::Visual(Visual::RingProgress { size, .. }) => return i32::from(*size),
             Appearance::Visual(Visual::Badge { width: Some(w), .. }) => return i32::from(*w),
-            Appearance::Visual(Visual::Badge { width: None, .. }) => {
+            Appearance::Visual(Visual::Badge {
+                width: None, dot, ..
+            }) => {
+                let extra = if dot.is_some() { 12 } else { 0 };
                 return measure(&self.text, self.text_style)
-                    .saturating_add(20)
+                    .saturating_add(20 + extra)
                     .clamp(28, 360);
             }
             Appearance::Button(
                 ButtonAppearance::Themed {
-                    size, style, icon, ..
+                    size,
+                    style,
+                    icon,
+                    extras,
+                    ..
                 },
                 _,
             ) => {
@@ -746,7 +891,26 @@ impl LeafNode {
                     Some(src) => src.preferred_size(16) + 7,
                     None => 0,
                 };
-                2 * i32::from(px) + icon_w
+                let trailing_w = extras
+                    .as_deref()
+                    .and_then(|ex| ex.trailing_icon.as_ref())
+                    .map_or(0, |src| {
+                        let s = src.preferred_size(16);
+                        if self.text.is_empty() && icon.is_none() {
+                            s
+                        } else {
+                            s + 7
+                        }
+                    });
+                let kbd_w = extras
+                    .as_deref()
+                    .and_then(|ex| ex.shortcut.as_deref())
+                    .map_or(0, |kbd| {
+                        let mut kbd_style = self.text_style;
+                        kbd_style.size = (self.text_style.size.saturating_sub(2)).clamp(10, 13);
+                        measure(kbd, kbd_style).saturating_add(16)
+                    });
+                2 * i32::from(px) + icon_w + trailing_w + kbd_w
             }
             Appearance::Button(..) => 20,
             Appearance::Label { .. } => 0,

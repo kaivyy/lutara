@@ -6,7 +6,7 @@ use super::{
     layout::{Layout, Node},
     visual::Visual,
 };
-use crate::core::{accent_reaches, accent_running, follows_pointer, valid_accent};
+use crate::core::{accent_reaches, accent_running, follows_nearby, follows_pointer, valid_accent};
 use lutara_core::Accent;
 
 /// Damped unit-mass oscillator. Stiffness clamps to 25–2500 and damping
@@ -54,6 +54,10 @@ impl Spring {
     /// Tactile slight-bounce confirmation pop.
     pub fn pop() -> Self {
         Self::new(560., 0.68)
+    }
+    /// Balanced tactile micro-interaction spring for presses, stretches, and icon nudges.
+    pub fn tactile() -> Self {
+        Self::new(480., 0.78)
     }
     /// Initial response in gain units per second, limited to ±10.
     pub fn velocity(mut self, value: f64) -> Self {
@@ -391,8 +395,9 @@ impl Ui {
                 a.pose = old.pose;
             }
             if a.spring.is_some()
-                || a.visible_layers()
-                    .any(|x| accent_running(x, 0) || follows_pointer(x))
+                || a.visible_layers().any(|x| {
+                    accent_running(x, 0) || follows_pointer(x) || follows_nearby(x).is_some()
+                })
             {
                 self.motion.cards.push(i);
             }
@@ -413,6 +418,10 @@ impl Ui {
                 continue;
             };
             let follows = a.visible_layers().any(follows_pointer);
+            let nearby_r = a
+                .visible_layers()
+                .filter_map(follows_nearby)
+                .fold(0.0_f32, f32::max);
             let p = &mut a.pose;
             if self.motion.reduced {
                 *p = Pose {
@@ -424,16 +433,31 @@ impl Ui {
             if p.elapsed == u64::MAX {
                 *p = Pose::default()
             }
-            let point = self.cursor.filter(|&(x, y)| {
-                visible.is_some_and(|v| v.contains(x, y))
-                    && !self.open.iter().any(|o| {
-                        i < o.first
-                            && (o.panel.contains(x, y) || o.owner.role == super::Role::Dialog)
-                    })
-            });
-            if follows {
+            let blocked = |x: i32, y: i32| {
+                self.open.iter().any(|o| {
+                    i < o.first && (o.panel.contains(x, y) || o.owner.role == super::Role::Dialog)
+                })
+            };
+            let point = self
+                .cursor
+                .filter(|&(x, y)| visible.is_some_and(|v| v.contains(x, y)) && !blocked(x, y));
+            let active_point = if nearby_r > 0.0 {
+                let reach = nearby_r.ceil() as i32;
+                let expanded = crate::core::rect_from_edges(
+                    bounds.edges()[0].saturating_sub(reach),
+                    bounds.edges()[1].saturating_sub(reach),
+                    bounds.edges()[2].saturating_add(reach),
+                    bounds.edges()[3].saturating_add(reach),
+                );
+                self.cursor.filter(|&(x, y)| {
+                    visible.is_some() && expanded.contains(x, y) && !blocked(x, y)
+                })
+            } else {
+                point
+            };
+            if follows || nearby_r > 0.0 {
                 let [l, t, r, b] = bounds.edges();
-                let local = point.map(|(x, y)| {
+                let local = active_point.map(|(x, y)| {
                     [
                         (x as i64 - l as i64) as f32 / (r as i64 - l as i64) as f32,
                         (y as i64 - t as i64) as f32 / (b as i64 - t as i64) as f32,
@@ -503,7 +527,11 @@ impl Ui {
                 {
                     a.apply(field, i);
                 }
-                if a.spring.is_some() || accent_running(layer, 0) || follows_pointer(layer) {
+                if a.spring.is_some()
+                    || accent_running(layer, 0)
+                    || follows_pointer(layer)
+                    || follows_nearby(layer).is_some()
+                {
                     scene_push_motion(scene, index, cmd, Some(i as u8));
                 }
             }

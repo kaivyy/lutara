@@ -4,9 +4,10 @@
 
 use crate::{
     Align, Badge, BadgeVariant, Button, ButtonSize, ButtonStyle, ButtonVariant, Card, CardStyle,
-    Color, Column, Icon, IconKind, IconSource, IconStyle, Label, LabelTone, List, MenuItem,
-    NumericInput, Overlay, PasswordInput, ProgressBar, Rect, Row, SelectOption, Slider, Stack,
-    SurfaceStyle, TabStyle, TextAlign, TextInput, TextStyle, Width,
+    Color, Column, Custom, Icon, IconKind, IconMotion, IconSource, IconStyle, Label, LabelTone,
+    List, MenuItem, NumericInput, Overlay, PasswordInput, ProgressBar, Rect, Row, SelectOption,
+    Slider, Spinner, SpinnerVariant, Stack, SurfaceStyle, TabStyle, TextAlign, TextInput,
+    TextStyle, Width,
 };
 use std::ops::RangeInclusive;
 
@@ -43,6 +44,7 @@ pub struct Tabs {
     active_glass: Option<crate::LiquidGlass>,
     active_motion: Option<crate::LiquidMotion>,
     active_blur: Option<crate::BackdropBlur>,
+    stretch: bool,
     items: Vec<(&'static str, String, bool)>,
 }
 
@@ -61,6 +63,7 @@ impl Tabs {
             active_glass: None,
             active_motion: None,
             active_blur: None,
+            stretch: false,
             items: Vec::new(),
         }
     }
@@ -126,6 +129,13 @@ impl Tabs {
         self
     }
 
+    /// Enable directional fast-leading / slow-trailing elastic spring stretch on pill and
+    /// underline indicators under `Ui::set_transitions(true)` (underline tabs stretch by default).
+    pub fn stretch_indicator(mut self, enabled: bool) -> Self {
+        self.stretch = enabled;
+        self
+    }
+
     /// Customize sliding liquid bubble swell, trailing droplet reach, and landing jelly
     /// (e.g. `LiquidMotion::bubble()`, `LiquidMotion::contained()`, `LiquidMotion::fluid()`,
     /// `LiquidMotion::none()`, or custom `.swell(...)` / `.droplet_tail(...)` / `.jelly(...)`).
@@ -166,7 +176,17 @@ impl Tabs {
         self
     }
 
-    pub fn view(self) -> Row {
+    fn build_buttons(
+        self,
+        vertical: bool,
+    ) -> (
+        &'static str,
+        String,
+        &'static str,
+        Option<i32>,
+        Option<i32>,
+        Vec<Button>,
+    ) {
         let style = self.style.unwrap_or(TabStyle::Underline);
         let active_style = self.active_style;
         let inactive_style = self.inactive_style;
@@ -180,61 +200,95 @@ impl Tabs {
         let active_blur = self.active_blur;
         let has_fx = active_glass.is_some() || active_blur.is_some();
         let tab_size = self.size;
-        let buttons = self.items.into_iter().map(|(key, label, disabled)| {
-            let is_active = key == self.selected;
-            let mut btn = Button::themed(key, label).disabled(disabled);
-            match style {
-                TabStyle::Segmented => {
-                    btn = btn
-                        .variant(if is_active {
-                            if has_fx {
-                                ButtonVariant::Ghost
+        let buttons = self
+            .items
+            .into_iter()
+            .map(|(key, label, disabled)| {
+                let is_active = key == self.selected;
+                let mut btn = Button::themed(key, label).disabled(disabled);
+                if vertical {
+                    btn = btn.align(TextAlign::Start);
+                }
+                match style {
+                    TabStyle::Segmented => {
+                        btn = btn
+                            .variant(if is_active {
+                                if has_fx {
+                                    ButtonVariant::Ghost
+                                } else {
+                                    ButtonVariant::Primary
+                                }
                             } else {
-                                ButtonVariant::Primary
-                            }
-                        } else {
-                            ButtonVariant::Ghost
-                        })
-                        .size(tab_size.unwrap_or(if has_fx {
-                            ButtonSize::Medium
-                        } else {
-                            ButtonSize::Compact
-                        }));
-                }
-                TabStyle::Panel => {
-                    btn = btn
-                        .variant(if is_active {
-                            ButtonVariant::Secondary
-                        } else {
-                            ButtonVariant::Ghost
-                        })
-                        .size(tab_size.unwrap_or(ButtonSize::Compact));
-                }
-                TabStyle::Underline => {
-                    if let Some(sz) = tab_size {
-                        btn = btn.size(sz);
+                                ButtonVariant::Ghost
+                            })
+                            .size(tab_size.unwrap_or(if has_fx {
+                                ButtonSize::Medium
+                            } else {
+                                ButtonSize::Compact
+                            }));
+                    }
+                    TabStyle::Panel => {
+                        btn = btn
+                            .variant(if is_active {
+                                ButtonVariant::Secondary
+                            } else {
+                                ButtonVariant::Ghost
+                            })
+                            .size(tab_size.unwrap_or(ButtonSize::Compact));
+                    }
+                    TabStyle::Underline => {
+                        if let Some(sz) = tab_size {
+                            btn = btn.size(sz);
+                        }
                     }
                 }
-            }
-            if is_active {
-                if let Some(glass) = active_glass {
-                    btn = btn.liquid_glass(glass);
-                } else if let Some(blur) = active_blur {
-                    btn = btn.backdrop(blur);
-                }
-                if let Some(st) = active_style {
+                if is_active {
+                    if self.stretch && !has_fx {
+                        btn = btn.stretch_tab(true);
+                    }
+                    if let Some(glass) = active_glass {
+                        btn = btn.liquid_glass(glass);
+                    } else if let Some(blur) = active_blur {
+                        btn = btn.backdrop(blur);
+                    }
+                    if let Some(st) = active_style {
+                        btn = btn.style(st);
+                    }
+                } else if let Some(st) = inactive_style {
                     btn = btn.style(st);
                 }
-            } else if let Some(st) = inactive_style {
-                btn = btn.style(st);
-            }
-            btn
-        });
-        let row = Row::tabs(self.scope, self.label, self.selected, buttons);
-        if self.padding.is_some() || self.gap.is_some() {
-            row.spacing(self.padding.unwrap_or(0), self.gap.unwrap_or(4))
+                btn
+            })
+            .collect();
+        (
+            self.scope,
+            self.label,
+            self.selected,
+            self.padding,
+            self.gap,
+            buttons,
+        )
+    }
+
+    pub fn view(self) -> Row {
+        let (scope, label, selected, padding, gap, buttons) = self.build_buttons(false);
+        let row = Row::tabs(scope, label, selected, buttons);
+        if padding.is_some() || gap.is_some() {
+            row.spacing(padding.unwrap_or(0), gap.unwrap_or(4))
         } else {
             row
+        }
+    }
+
+    /// Build a vertical tab rail preserving [`Role::TabList`](crate::Role::TabList),
+    /// `ArrowUp`/`ArrowDown`/`Home`/`End` traversal, and full `TabStyle`/glass customization.
+    pub fn view_vertical(self) -> Column {
+        let (scope, label, selected, padding, gap, buttons) = self.build_buttons(true);
+        let col = Column::tabs(scope, label, selected, buttons);
+        if padding.is_some() || gap.is_some() {
+            col.spacing(padding.unwrap_or(0), gap.unwrap_or(4))
+        } else {
+            col
         }
     }
 
@@ -1615,6 +1669,27 @@ impl RangeSlider {
         self
     }
 
+    /// Show evenly spaced tick marks beneath the shared track (`2..=25`).
+    pub fn ticks(mut self, count: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.ticks(count);
+        self
+    }
+
+    /// Override tick mark color along the shared track.
+    pub fn tick_color(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.tick_color(color);
+        self
+    }
+
+    /// Show a floating value pill above the active thumb when hovered, focused, or dragged.
+    pub fn show_value_bubble(mut self, show: bool) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.show_value_bubble(show);
+        self
+    }
+
     /// Render both thumbs as optical [`crate::LiquidGlass`] lenses.
     pub fn thumb_liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
         let v = self.visual.get_or_insert_with(Default::default);
@@ -2761,7 +2836,8 @@ impl CopyButton {
         };
         let mut btn = Button::themed(self.key, text)
             .variant(self.variant)
-            .size(self.size);
+            .size(self.size)
+            .icon_motion(IconMotion::Pop);
         if let Some(src) = icon {
             btn = btn.icon_source(src);
         }
@@ -3222,5 +3298,1802 @@ impl KeyValue {
             .spacing(0, self.gap)
             .label(k)
             .label(v)
+    }
+}
+
+/// Interactive confirmation stage owned by the application for [`ConfirmButton`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConfirmStage {
+    #[default]
+    Idle,
+    Confirming,
+    Confirmed,
+}
+
+/// Safe two-step confirmation button with customizable labels, icons, variants, per-stage styles,
+/// typography, icon motion, and optional draining countdown bar while awaiting confirmation.
+pub struct ConfirmButton {
+    scope: &'static str,
+    stage: ConfirmStage,
+    idle_label: String,
+    confirm_label: String,
+    confirmed_label: String,
+    idle_icon: Option<IconSource>,
+    confirm_icon: Option<IconSource>,
+    confirmed_icon: Option<IconSource>,
+    progress: Option<f32>,
+    progress_fill: Option<Color>,
+    progress_track: Option<Color>,
+    progress_height: u16,
+    idle_variant: ButtonVariant,
+    confirm_variant: ButtonVariant,
+    confirmed_variant: ButtonVariant,
+    size: ButtonSize,
+    style: Option<ButtonStyle>,
+    confirm_style: Option<ButtonStyle>,
+    confirmed_style: Option<ButtonStyle>,
+    text_style: Option<TextStyle>,
+    icon_motion: IconMotion,
+    gap: i32,
+    disabled: bool,
+}
+
+impl ConfirmButton {
+    pub fn new(scope: &'static str, idle_label: impl Into<String>, stage: ConfirmStage) -> Self {
+        Self {
+            scope,
+            stage,
+            idle_label: idle_label.into(),
+            confirm_label: "Click again to confirm".to_owned(),
+            confirmed_label: "Confirmed".to_owned(),
+            idle_icon: Some(IconSource::Builtin(IconKind::Trash)),
+            confirm_icon: Some(IconSource::Builtin(IconKind::AlertTriangle)),
+            confirmed_icon: Some(IconSource::Builtin(IconKind::Check)),
+            progress: None,
+            progress_fill: None,
+            progress_track: None,
+            progress_height: 3,
+            idle_variant: ButtonVariant::Outline,
+            confirm_variant: ButtonVariant::Destructive,
+            confirmed_variant: ButtonVariant::Secondary,
+            size: ButtonSize::Medium,
+            style: None,
+            confirm_style: None,
+            confirmed_style: None,
+            text_style: None,
+            icon_motion: IconMotion::None,
+            gap: 2,
+            disabled: false,
+        }
+    }
+
+    pub fn confirm_label(mut self, label: impl Into<String>) -> Self {
+        self.confirm_label = label.into();
+        self
+    }
+
+    pub fn confirmed_label(mut self, label: impl Into<String>) -> Self {
+        self.confirmed_label = label.into();
+        self
+    }
+
+    pub fn labels(
+        mut self,
+        idle: impl Into<String>,
+        confirm: impl Into<String>,
+        confirmed: impl Into<String>,
+    ) -> Self {
+        self.idle_label = idle.into();
+        self.confirm_label = confirm.into();
+        self.confirmed_label = confirmed.into();
+        self
+    }
+
+    pub fn icons(
+        mut self,
+        idle: impl Into<IconSource>,
+        confirm: impl Into<IconSource>,
+        confirmed: impl Into<IconSource>,
+    ) -> Self {
+        self.idle_icon = Some(idle.into());
+        self.confirm_icon = Some(confirm.into());
+        self.confirmed_icon = Some(confirmed.into());
+        self
+    }
+
+    pub fn no_icon(mut self) -> Self {
+        self.idle_icon = None;
+        self.confirm_icon = None;
+        self.confirmed_icon = None;
+        self
+    }
+
+    /// Set remaining countdown fraction (`0.0..=1.0`) shown as a slim bar under the button during [`ConfirmStage::Confirming`].
+    pub fn progress(mut self, fraction: f32) -> Self {
+        self.progress = Some(if fraction.is_finite() {
+            fraction.clamp(0.0, 1.0)
+        } else {
+            0.0
+        });
+        self
+    }
+
+    pub fn progress_colors(mut self, fill: Color, track: Color) -> Self {
+        self.progress_fill = Some(fill);
+        self.progress_track = Some(track);
+        self
+    }
+
+    /// Set the countdown bar thickness in logical pixels (`2..=12`, default `3`).
+    pub fn progress_height(mut self, height: u16) -> Self {
+        self.progress_height = height.clamp(2, 12);
+        self
+    }
+
+    pub fn variant(mut self, idle: ButtonVariant) -> Self {
+        self.idle_variant = idle;
+        self
+    }
+
+    pub fn variants(
+        mut self,
+        idle: ButtonVariant,
+        confirm: ButtonVariant,
+        confirmed: ButtonVariant,
+    ) -> Self {
+        self.idle_variant = idle;
+        self.confirm_variant = confirm;
+        self.confirmed_variant = confirmed;
+        self
+    }
+
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn style(mut self, style: ButtonStyle) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    pub fn confirm_style(mut self, style: ButtonStyle) -> Self {
+        self.confirm_style = Some(style);
+        self
+    }
+
+    pub fn confirmed_style(mut self, style: ButtonStyle) -> Self {
+        self.confirmed_style = Some(style);
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    pub fn icon_motion(mut self, motion: IconMotion) -> Self {
+        self.icon_motion = motion;
+        self
+    }
+
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = pixels.max(0);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn view(self) -> Column {
+        let (text, variant, icon, stage_style) = match self.stage {
+            ConfirmStage::Idle => (
+                self.idle_label,
+                self.idle_variant,
+                self.idle_icon,
+                self.style,
+            ),
+            ConfirmStage::Confirming => (
+                self.confirm_label,
+                self.confirm_variant,
+                self.confirm_icon,
+                self.confirm_style.or(self.style),
+            ),
+            ConfirmStage::Confirmed => (
+                self.confirmed_label,
+                self.confirmed_variant,
+                self.confirmed_icon,
+                self.confirmed_style.or(self.style),
+            ),
+        };
+        let mut btn = Button::themed("confirm", text)
+            .variant(variant)
+            .size(self.size)
+            .disabled(self.disabled);
+        if let Some(src) = icon {
+            btn = btn.icon_source(src);
+        }
+        if let Some(st) = stage_style {
+            btn = btn.style(st);
+        }
+        if let Some(ts) = self.text_style {
+            btn = btn.text_style(ts);
+        }
+        if self.icon_motion != IconMotion::None {
+            btn = btn.icon_motion(self.icon_motion);
+        }
+        let mut col = Column::nested(self.scope)
+            .align(Align::Stretch)
+            .spacing(0, self.gap)
+            .button(btn);
+        if self.stage == ConfirmStage::Confirming
+            && let Some(frac) = self.progress
+        {
+            #[cfg_attr(not(feature = "text"), allow(unused_variables))]
+            let (fill_opt, track_opt, progress_r) = (
+                self.progress_fill,
+                self.progress_track,
+                (self.progress_height / 2).clamp(1, 6) as u8,
+            );
+            let bar = Custom::graphic(
+                "countdown",
+                format!("{}%", (frac * 100.0).round() as u8),
+                96,
+                self.progress_height,
+            );
+            #[cfg(feature = "text")]
+            let bar = {
+                use crate::core::RectExt;
+                bar.paint(move |ctx| {
+                    let b = ctx.bounds;
+                    let w = b.right().saturating_sub(b.left());
+                    let h = b.bottom().saturating_sub(b.top()).max(2);
+                    let track_col = track_opt.unwrap_or(ctx.theme.colors.border_subtle);
+                    let fill_col = fill_opt.unwrap_or(ctx.theme.colors.foreground);
+                    ctx.scene.rounded_rect(b, ctx.clip, progress_r, track_col);
+                    let fw = (w as f32 * frac).round() as i32;
+                    if fw > 0 {
+                        ctx.scene.rounded_rect(
+                            Rect::new(b.left(), b.top(), fw.min(w), h),
+                            ctx.clip,
+                            progress_r,
+                            fill_col,
+                        );
+                    }
+                    Ok(())
+                })
+            };
+            col = col.custom(bar);
+        }
+        col
+    }
+}
+
+/// Tactile design-tool numeric input supporting expression parsing (`+8`, `*2`, `1.5rem` -> `px`),
+/// inline prefix badge, unit suffix, custom stepper icons/styles/surfaces, and height-matched steppers.
+pub struct ScrubInput {
+    scope: &'static str,
+    label: String,
+    value: String,
+    prefix: Option<String>,
+    unit: Option<String>,
+    placeholder: Option<String>,
+    step_labels: Option<(String, String)>,
+    step_icons: Option<(IconSource, IconSource)>,
+    stepper_variant: ButtonVariant,
+    stepper_style: Option<ButtonStyle>,
+    show_steppers: bool,
+    surface: Option<SurfaceStyle>,
+    blur: Option<crate::BackdropBlur>,
+    glass: Option<crate::LiquidGlass>,
+    text_style: Option<TextStyle>,
+    text_align: TextAlign,
+    error: Option<String>,
+    read_only: bool,
+    disabled: bool,
+    gap: i32,
+}
+
+impl ScrubInput {
+    pub fn new(scope: &'static str, label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            scope,
+            label: label.into(),
+            value: value.into(),
+            prefix: None,
+            unit: None,
+            placeholder: None,
+            step_labels: None,
+            step_icons: None,
+            stepper_variant: ButtonVariant::Outline,
+            stepper_style: None,
+            show_steppers: true,
+            surface: None,
+            blur: None,
+            glass: None,
+            text_style: None,
+            text_align: TextAlign::End,
+            error: None,
+            read_only: false,
+            disabled: false,
+            gap: 4,
+        }
+    }
+
+    /// Evaluate arithmetic and unit expressions (`24*2`, `+8`, `1.5rem`, `0.5turn`) safely without `eval`.
+    pub fn parse_expression(text: &str, current: f64, unit: Option<&str>) -> Option<f64> {
+        lutara_core::parse_scrub_expression(text, current, unit)
+    }
+
+    pub fn prefix(mut self, text: impl Into<String>) -> Self {
+        self.prefix = Some(text.into());
+        self
+    }
+
+    pub fn unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
+        self
+    }
+
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.placeholder = Some(text.into());
+        self
+    }
+
+    pub fn step_labels(mut self, dec: impl Into<String>, inc: impl Into<String>) -> Self {
+        self.step_labels = Some((dec.into(), inc.into()));
+        self
+    }
+
+    pub fn stepper_icons(mut self, dec: impl Into<IconSource>, inc: impl Into<IconSource>) -> Self {
+        self.step_icons = Some((dec.into(), inc.into()));
+        self
+    }
+
+    pub fn stepper_variant(mut self, variant: ButtonVariant) -> Self {
+        self.stepper_variant = variant;
+        self
+    }
+
+    pub fn stepper_style(mut self, style: ButtonStyle) -> Self {
+        self.stepper_style = Some(style);
+        self
+    }
+
+    pub fn show_steppers(mut self, show: bool) -> Self {
+        self.show_steppers = show;
+        self
+    }
+
+    pub fn surface(mut self, surface: SurfaceStyle) -> Self {
+        self.surface = Some(surface);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    pub fn text_align(mut self, align: TextAlign) -> Self {
+        self.text_align = align;
+        self
+    }
+
+    pub fn error(mut self, message: impl Into<String>) -> Self {
+        self.error = Some(message.into());
+        self
+    }
+
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = pixels.max(0);
+        self
+    }
+
+    pub fn view(self) -> Row {
+        let mut input = TextInput::new("value", self.label, self.value)
+            .hide_label(true)
+            .text_align(self.text_align)
+            .read_only(self.read_only)
+            .disabled(self.disabled);
+        if let Some(pre) = self.prefix {
+            input = input.prefix(pre);
+        }
+        if let Some(u) = self.unit {
+            input = input.suffix(u);
+        }
+        if let Some(ph) = self.placeholder {
+            input = input.placeholder(ph);
+        }
+        if let Some(sf) = self.surface {
+            input = input.surface(sf);
+        }
+        if let Some(glass) = self.glass {
+            input = input.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            input = input.backdrop(blur);
+        }
+        if let Some(err) = self.error {
+            input = input.error(err);
+        }
+        if let Some(ts) = self.text_style {
+            input = input.text_style(ts);
+        }
+        // Match hidden-label TextInput vertical padding (`FIELD_PADDING == 8`) unless caller overrides padding.
+        let mut step_btn_style = self.stepper_style.unwrap_or_default();
+        if step_btn_style.padding.is_none() {
+            step_btn_style.padding = Some((10, 8));
+        }
+        let mut row = Row::new(self.scope)
+            .align(Align::Center)
+            .spacing(0, self.gap);
+        if self.show_steppers {
+            let mut dec = if let Some((d, _)) = &self.step_labels {
+                Button::themed("dec", d.clone())
+            } else if let Some((dec_icon, _)) = &self.step_icons {
+                Button::themed("dec", "").icon_source(dec_icon.clone())
+            } else {
+                Button::themed("dec", "").icon(IconKind::Minus)
+            }
+            .variant(self.stepper_variant)
+            .size(ButtonSize::Medium)
+            .style(step_btn_style)
+            .disabled(self.disabled);
+            if let Some(ts) = self.text_style {
+                dec = dec.text_style(ts);
+            }
+            row = row.button(dec).width(Width::Content);
+        }
+        row = row.text_input(input);
+        if self.show_steppers {
+            let mut inc = if let Some((_, i)) = &self.step_labels {
+                Button::themed("inc", i.clone())
+            } else if let Some((_, inc_icon)) = &self.step_icons {
+                Button::themed("inc", "").icon_source(inc_icon.clone())
+            } else {
+                Button::themed("inc", "").icon(IconKind::Plus)
+            }
+            .variant(self.stepper_variant)
+            .size(ButtonSize::Medium)
+            .style(step_btn_style)
+            .disabled(self.disabled);
+            if let Some(ts) = self.text_style {
+                inc = inc.text_style(ts);
+            }
+            row = row.button(inc).width(Width::Content);
+        }
+        row
+    }
+}
+
+/// Lifecycle state for an agent reasoning disclosure ([`Thinking`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThinkingStatus {
+    #[default]
+    Thinking,
+    Done,
+    Stopped,
+}
+
+/// Collapsible reasoning disclosure showing live spinner/status, formatted duration,
+/// collapsed preview line, or expanded step list, with customizable colors, styles, and surfaces.
+pub struct Thinking {
+    scope: &'static str,
+    title: String,
+    status: ThinkingStatus,
+    expanded: bool,
+    duration_secs: Option<u32>,
+    summary: Option<String>,
+    steps: Vec<String>,
+    status_labels: Option<[String; 3]>,
+    header_label: Option<String>,
+    done_color: Option<Color>,
+    stopped_color: Option<Color>,
+    spinner_variant: SpinnerVariant,
+    spinner_color: Option<Color>,
+    toggle_style: Option<ButtonStyle>,
+    card_style: Option<CardStyle>,
+    blur: Option<crate::BackdropBlur>,
+    glass: Option<crate::LiquidGlass>,
+    text_style: Option<TextStyle>,
+    gap: i32,
+}
+
+impl Thinking {
+    pub fn new(scope: &'static str, title: impl Into<String>, status: ThinkingStatus) -> Self {
+        Self {
+            scope,
+            title: title.into(),
+            status,
+            expanded: false,
+            duration_secs: None,
+            summary: None,
+            steps: Vec::new(),
+            status_labels: None,
+            header_label: None,
+            done_color: None,
+            stopped_color: None,
+            spinner_variant: SpinnerVariant::Ring,
+            spinner_color: None,
+            toggle_style: None,
+            card_style: None,
+            blur: None,
+            glass: None,
+            text_style: None,
+            gap: 6,
+        }
+    }
+
+    /// Format elapsed reasoning duration consistently (`"<1s"`, `"4s"`, `"1m 12s"`).
+    pub fn format_duration(seconds: u32) -> String {
+        if seconds == 0 {
+            "<1s".to_owned()
+        } else if seconds < 60 {
+            format!("{seconds}s")
+        } else {
+            format!("{}m {:02}s", seconds / 60, seconds % 60)
+        }
+    }
+
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
+        self
+    }
+
+    pub fn duration_seconds(mut self, seconds: u32) -> Self {
+        self.duration_secs = Some(seconds);
+        self
+    }
+
+    pub fn summary(mut self, summary: impl Into<String>) -> Self {
+        self.summary = Some(summary.into());
+        self
+    }
+
+    pub fn step(mut self, step: impl Into<String>) -> Self {
+        self.steps.push(step.into());
+        self
+    }
+
+    pub fn steps<I, S>(mut self, steps: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.steps.extend(steps.into_iter().map(Into::into));
+        self
+    }
+
+    pub fn status_labels(
+        mut self,
+        thinking: impl Into<String>,
+        done: impl Into<String>,
+        stopped: impl Into<String>,
+    ) -> Self {
+        self.status_labels = Some([thinking.into(), done.into(), stopped.into()]);
+        self
+    }
+
+    pub fn header_label(mut self, label: impl Into<String>) -> Self {
+        self.header_label = Some(label.into());
+        self
+    }
+
+    pub fn done_color(mut self, color: Color) -> Self {
+        self.done_color = Some(color);
+        self
+    }
+
+    pub fn stopped_color(mut self, color: Color) -> Self {
+        self.stopped_color = Some(color);
+        self
+    }
+
+    pub fn spinner_variant(mut self, variant: SpinnerVariant) -> Self {
+        self.spinner_variant = variant;
+        self
+    }
+
+    pub fn spinner_color(mut self, color: Color) -> Self {
+        self.spinner_color = Some(color);
+        self
+    }
+
+    pub fn toggle_style(mut self, style: ButtonStyle) -> Self {
+        self.toggle_style = Some(style);
+        self
+    }
+
+    pub fn card_style(mut self, style: CardStyle) -> Self {
+        self.card_style = Some(style);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = pixels.max(0);
+        self
+    }
+
+    pub fn view(self) -> Card {
+        let dur_suffix = self
+            .duration_secs
+            .map(|s| format!(" ({})", Self::format_duration(s)))
+            .unwrap_or_default();
+        let header_text = match (self.header_label, &self.status_labels, self.status) {
+            (Some(custom), _, _) => custom,
+            (None, Some(lbls), ThinkingStatus::Thinking) => format!("{}{dur_suffix}", lbls[0]),
+            (None, Some(lbls), ThinkingStatus::Done) => format!("{}{dur_suffix}", lbls[1]),
+            (None, Some(lbls), ThinkingStatus::Stopped) => format!("{}{dur_suffix}", lbls[2]),
+            (None, None, ThinkingStatus::Thinking) => format!("{}{dur_suffix}", self.title),
+            (None, None, ThinkingStatus::Done) => match self.duration_secs {
+                Some(s) => format!("Thought for {}", Self::format_duration(s)),
+                None => self.title.clone(),
+            },
+            (None, None, ThinkingStatus::Stopped) => match self.duration_secs {
+                Some(s) => format!("Stopped after {}", Self::format_duration(s)),
+                None => "Stopped".to_owned(),
+            },
+        };
+        let collapsible = !self.steps.is_empty();
+        let mut head = Row::new(self.scope).align(Align::Center).spacing(0, 8);
+        match self.status {
+            ThinkingStatus::Thinking => {
+                let mut sp = Spinner::new("spin", "")
+                    .variant(self.spinner_variant)
+                    .size(18);
+                if let Some(c) = self.spinner_color {
+                    sp = sp.color(c);
+                }
+                head = head.spinner(sp).width(Width::Fixed(20));
+            }
+            ThinkingStatus::Done => {
+                let col = self.done_color.unwrap_or(crate::palette::EMERALD_600);
+                head = head
+                    .icon(Icon::from_source(
+                        "status",
+                        "",
+                        IconSource::BuiltinStyled(
+                            IconKind::CheckCircle,
+                            IconStyle::new().size(16).color(col),
+                        ),
+                    ))
+                    .width(Width::Fixed(20));
+            }
+            ThinkingStatus::Stopped => {
+                let col = self.stopped_color.unwrap_or(crate::palette::AMBER_600);
+                head = head
+                    .icon(Icon::from_source(
+                        "status",
+                        "",
+                        IconSource::BuiltinStyled(
+                            IconKind::AlertCircle,
+                            IconStyle::new().size(16).color(col),
+                        ),
+                    ))
+                    .width(Width::Fixed(20));
+            }
+        }
+        let mut toggle = Button::themed("toggle", header_text)
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Compact)
+            .align(TextAlign::Start);
+        if collapsible {
+            toggle = toggle.trailing_icon(if self.expanded {
+                IconKind::ChevronDown
+            } else {
+                IconKind::ChevronRight
+            });
+        }
+        if let Some(st) = self.toggle_style {
+            toggle = toggle.style(st);
+        }
+        if let Some(ts) = self.text_style {
+            toggle = toggle.text_style(ts);
+        }
+        head = head.button(toggle);
+
+        let pad = self
+            .card_style
+            .and_then(|s| s.padding)
+            .map_or(12, i32::from);
+        let mut col = Column::nested("thinking_card")
+            .keyed(scope_item(self.scope))
+            .spacing(pad, self.gap)
+            .row(head);
+        if self.expanded {
+            for (i, step) in self.steps.into_iter().enumerate() {
+                let mut lbl = Label::themed("text", step).tone(LabelTone::Muted).wrap();
+                if let Some(ts) = self.text_style {
+                    lbl = lbl.text_style(ts);
+                }
+                col = col.row(
+                    Row::new("step")
+                        .keyed(i as u64 + 1)
+                        .spacing(0, 6)
+                        .label(lbl),
+                );
+            }
+        } else {
+            let preview = self.summary.or_else(|| self.steps.into_iter().last());
+            if let Some(p) = preview {
+                let mut lbl = Label::themed("summary", p).tone(LabelTone::Muted).wrap();
+                if let Some(ts) = self.text_style {
+                    lbl = lbl.text_style(ts);
+                }
+                col = col.label(lbl);
+            }
+        }
+        let mut card = Card::new(self.title, col);
+        if let Some(st) = self.card_style {
+            card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
+        card
+    }
+}
+
+/// Execution status of a single step inside [`AgentPlan`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlanStepStatus {
+    #[default]
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+/// Step definition inside an [`AgentPlan`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanStep {
+    pub title: String,
+    pub status: PlanStepStatus,
+    pub detail: Option<String>,
+}
+
+impl PlanStep {
+    pub fn new(title: impl Into<String>, status: PlanStepStatus) -> Self {
+        Self {
+            title: title.into(),
+            status,
+            detail: None,
+        }
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// Structured multi-step agent progress card with per-step status icons/spinners,
+/// optional details, customizable status/badge colors, typography, and completion counter badge.
+pub struct AgentPlan {
+    scope: &'static str,
+    title: String,
+    steps: Vec<PlanStep>,
+    counter_label: Option<String>,
+    badge_variant: Option<BadgeVariant>,
+    card_style: Option<CardStyle>,
+    blur: Option<crate::BackdropBlur>,
+    glass: Option<crate::LiquidGlass>,
+    text_style: Option<TextStyle>,
+    accent: Option<Color>,
+    failed_color: Option<Color>,
+    pending_color: Option<Color>,
+    spinner_variant: SpinnerVariant,
+    spinner_color: Option<Color>,
+    show_progress_bar: bool,
+    progress_bar_height: u16,
+    gap: i32,
+}
+
+impl AgentPlan {
+    pub fn new(scope: &'static str, title: impl Into<String>) -> Self {
+        Self {
+            scope,
+            title: title.into(),
+            steps: Vec::new(),
+            counter_label: None,
+            badge_variant: None,
+            card_style: None,
+            blur: None,
+            glass: None,
+            text_style: None,
+            accent: None,
+            failed_color: None,
+            pending_color: None,
+            spinner_variant: SpinnerVariant::Ring,
+            spinner_color: None,
+            show_progress_bar: true,
+            progress_bar_height: 4,
+            gap: 8,
+        }
+    }
+
+    pub fn step(mut self, step: PlanStep) -> Self {
+        self.steps.push(step);
+        self
+    }
+
+    pub fn steps(mut self, steps: impl IntoIterator<Item = PlanStep>) -> Self {
+        self.steps.extend(steps);
+        self
+    }
+
+    pub fn counter_label(mut self, label: impl Into<String>) -> Self {
+        self.counter_label = Some(label.into());
+        self
+    }
+
+    pub fn badge_variant(mut self, variant: BadgeVariant) -> Self {
+        self.badge_variant = Some(variant);
+        self
+    }
+
+    pub fn card_style(mut self, style: CardStyle) -> Self {
+        self.card_style = Some(style);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    pub fn accent(mut self, color: Color) -> Self {
+        self.accent = Some(color);
+        self
+    }
+
+    pub fn failed_color(mut self, color: Color) -> Self {
+        self.failed_color = Some(color);
+        self
+    }
+
+    pub fn pending_color(mut self, color: Color) -> Self {
+        self.pending_color = Some(color);
+        self
+    }
+
+    pub fn spinner_variant(mut self, variant: SpinnerVariant) -> Self {
+        self.spinner_variant = variant;
+        self
+    }
+
+    pub fn spinner_color(mut self, color: Color) -> Self {
+        self.spinner_color = Some(color);
+        self
+    }
+
+    pub fn show_progress_bar(mut self, show: bool) -> Self {
+        self.show_progress_bar = show;
+        self
+    }
+
+    /// Segmented step progress bar height in logical pixels (`2..=10`, default `4`).
+    pub fn progress_bar_height(mut self, height: u16) -> Self {
+        self.progress_bar_height = height.clamp(2, 10);
+        self
+    }
+
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = pixels.max(0);
+        self
+    }
+
+    pub fn view(self) -> Card {
+        let total = self.steps.len();
+        let done = self
+            .steps
+            .iter()
+            .filter(|s| s.status == PlanStepStatus::Done)
+            .count();
+        let running = self
+            .steps
+            .iter()
+            .any(|s| s.status == PlanStepStatus::Running);
+        let failed = self
+            .steps
+            .iter()
+            .any(|s| s.status == PlanStepStatus::Failed);
+        let counter_text = self
+            .counter_label
+            .unwrap_or_else(|| format!("{done}/{total}"));
+        let badge_variant = self.badge_variant.unwrap_or_else(|| {
+            if failed {
+                BadgeVariant::Danger
+            } else if running || (total > 0 && done == total) {
+                BadgeVariant::Accent
+            } else {
+                BadgeVariant::Neutral
+            }
+        });
+        let header = Row::new(self.scope)
+            .align(Align::Center)
+            .spacing(0, 8)
+            .label(Label::themed("title", self.title.clone()).tone(LabelTone::Subheading))
+            .badge(Badge::new("counter", counter_text).variant(badge_variant))
+            .width(Width::Content);
+        let pad = self
+            .card_style
+            .and_then(|s| s.padding)
+            .map_or(14, i32::from);
+        let mut col = Column::nested("agent_plan_card")
+            .keyed(scope_item(self.scope))
+            .spacing(pad, self.gap)
+            .row(header);
+        let failed_col = self.failed_color.unwrap_or(crate::palette::ROSE_600);
+        if self.show_progress_bar && total > 0 {
+            #[cfg_attr(not(feature = "text"), allow(unused_variables))]
+            let (statuses, done_col_opt, seg_h) = (
+                self.steps.iter().map(|s| s.status).collect::<Vec<_>>(),
+                self.accent,
+                self.progress_bar_height,
+            );
+            let bar = Custom::graphic("progress", format!("{done}/{total}"), 160, seg_h);
+            #[cfg(feature = "text")]
+            let bar = {
+                use crate::core::RectExt;
+                bar.paint(move |ctx| {
+                    let b = ctx.bounds;
+                    let w = b.right().saturating_sub(b.left());
+                    let h = b.bottom().saturating_sub(b.top()).max(2);
+                    let r = ((h / 2) as u8).clamp(1, 5);
+                    let n = statuses.len() as i32;
+                    let gap = 4_i32;
+                    let avail = w.saturating_sub((n - 1) * gap).max(n);
+                    let active_col = done_col_opt.unwrap_or(ctx.theme.colors.accent);
+                    for (idx, st) in statuses.iter().enumerate() {
+                        let i0 = idx as i32;
+                        let x0 = b.left().saturating_add((i0 * avail) / n + i0 * gap);
+                        let x1 = b
+                            .left()
+                            .saturating_add(((i0 + 1) * avail) / n + i0 * gap)
+                            .min(b.right());
+                        let sw = x1.saturating_sub(x0).max(1);
+                        let seg_r = Rect::new(x0, b.top(), sw, h);
+                        ctx.scene
+                            .rounded_rect(seg_r, ctx.clip, r, ctx.theme.colors.border_subtle);
+                        match st {
+                            PlanStepStatus::Done => {
+                                ctx.scene.rounded_rect(seg_r, ctx.clip, r, active_col);
+                            }
+                            PlanStepStatus::Running => {
+                                let fw = (sw * 3 / 4).max(h).min(sw);
+                                ctx.scene.rounded_rect(
+                                    Rect::new(x0, b.top(), fw, h),
+                                    ctx.clip,
+                                    r,
+                                    active_col,
+                                );
+                            }
+                            PlanStepStatus::Failed => {
+                                ctx.scene.rounded_rect(seg_r, ctx.clip, r, failed_col);
+                            }
+                            PlanStepStatus::Pending => {}
+                        }
+                    }
+                    Ok(())
+                })
+            };
+            col = col.custom(bar);
+        }
+        for (i, step) in self.steps.into_iter().enumerate() {
+            let mut row = Row::new("row").align(Align::Center).spacing(0, 8);
+            match step.status {
+                PlanStepStatus::Running => {
+                    let mut sp = Spinner::new("spin", "")
+                        .variant(self.spinner_variant)
+                        .size(18);
+                    if let Some(c) = self.spinner_color {
+                        sp = sp.color(c);
+                    }
+                    row = row.spinner(sp).width(Width::Fixed(20));
+                }
+                PlanStepStatus::Done => {
+                    let done_col = self.accent.unwrap_or(crate::palette::EMERALD_600);
+                    row = row
+                        .icon(Icon::from_source(
+                            "status",
+                            "",
+                            IconSource::BuiltinStyled(
+                                IconKind::CheckCircle,
+                                IconStyle::new().size(16).color(done_col),
+                            ),
+                        ))
+                        .width(Width::Fixed(20));
+                }
+                PlanStepStatus::Failed => {
+                    row = row
+                        .icon(Icon::from_source(
+                            "status",
+                            "",
+                            IconSource::BuiltinStyled(
+                                IconKind::AlertCircle,
+                                IconStyle::new().size(16).color(failed_col),
+                            ),
+                        ))
+                        .width(Width::Fixed(20));
+                }
+                PlanStepStatus::Pending => {
+                    #[cfg_attr(not(feature = "text"), allow(unused_variables))]
+                    let pending_col = self.pending_color;
+                    let circle = Custom::graphic("status", "Pending", 20, 16);
+                    #[cfg(feature = "text")]
+                    let circle = {
+                        use crate::core::RectExt;
+                        circle.paint(move |ctx| {
+                            let b = ctx.bounds;
+                            let ox = b.left().saturating_add((b.right() - b.left() - 14) / 2);
+                            let oy = b.top().saturating_add((b.bottom() - b.top() - 14) / 2);
+                            ctx.scene.rounded_border(
+                                Rect::new(ox, oy, 14, 14),
+                                ctx.clip,
+                                7,
+                                1,
+                                pending_col.unwrap_or(ctx.theme.colors.border),
+                            );
+                            Ok(())
+                        })
+                    };
+                    row = row.custom(circle).width(Width::Fixed(20));
+                }
+            }
+            let mut title_lbl = match step.status {
+                PlanStepStatus::Pending => {
+                    Label::themed("step_title", step.title).tone(LabelTone::Muted)
+                }
+                PlanStepStatus::Running | PlanStepStatus::Done => {
+                    Label::themed("step_title", step.title).tone(LabelTone::Body)
+                }
+                PlanStepStatus::Failed => Label::themed("step_title", step.title).color(failed_col),
+            };
+            if let Some(mut ts) = self.text_style {
+                if step.status == PlanStepStatus::Failed {
+                    ts.color = failed_col;
+                }
+                title_lbl = title_lbl.text_style(ts);
+            }
+            row = row.label(title_lbl);
+            let mut item = Column::nested("plan_step")
+                .keyed(i as u64 + 1)
+                .spacing(0, 2)
+                .row(row);
+            if let Some(detail) = step.detail {
+                item = item.label(
+                    Label::themed("detail", detail)
+                        .tone(LabelTone::Caption)
+                        .wrap(),
+                );
+            }
+            col = col.column(item);
+        }
+        let mut card = Card::new(self.title, col);
+        if let Some(st) = self.card_style {
+            card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
+        card
+    }
+}
+
+/// Span category inside [`TraceWaterfall`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TraceSpanKind {
+    #[default]
+    Agent,
+    Model,
+    Tool,
+    Retrieval,
+}
+
+impl TraceSpanKind {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Agent => "AG",
+            Self::Model => "LLM",
+            Self::Tool => "TOOL",
+            Self::Retrieval => "RAG",
+        }
+    }
+
+    fn default_color(self) -> Color {
+        match self {
+            Self::Agent => crate::palette::SLATE_600,
+            Self::Model => crate::palette::BLUE_600,
+            Self::Tool => crate::palette::EMERALD_600,
+            Self::Retrieval => crate::palette::VIOLET_600,
+        }
+    }
+}
+
+/// Execution outcome for a span inside [`TraceWaterfall`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TraceSpanStatus {
+    #[default]
+    Ok,
+    Running,
+    Error,
+}
+
+/// Timeline span record inside a [`TraceWaterfall`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraceSpan {
+    pub name: String,
+    pub start_ms: u32,
+    pub duration_ms: u32,
+    pub depth: u8,
+    pub kind: TraceSpanKind,
+    pub status: TraceSpanStatus,
+    pub meta: Option<String>,
+    pub tag: Option<String>,
+    pub color: Option<Color>,
+}
+
+impl TraceSpan {
+    pub fn new(name: impl Into<String>, start_ms: u32, duration_ms: u32) -> Self {
+        Self {
+            name: name.into(),
+            start_ms,
+            duration_ms,
+            depth: 0,
+            kind: TraceSpanKind::Agent,
+            status: TraceSpanStatus::Ok,
+            meta: None,
+            tag: None,
+            color: None,
+        }
+    }
+
+    pub fn depth(mut self, depth: u8) -> Self {
+        self.depth = depth.min(8);
+        self
+    }
+
+    pub fn kind(mut self, kind: TraceSpanKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn status(mut self, status: TraceSpanStatus) -> Self {
+        self.status = status;
+        self
+    }
+
+    pub fn meta(mut self, meta: impl Into<String>) -> Self {
+        self.meta = Some(meta.into());
+        self
+    }
+
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        self.tag = Some(tag.into());
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = Some(color);
+        self
+    }
+}
+
+const TRACE_AXIS_STEPS: [u32; 15] = [
+    10, 20, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 30000, 60000,
+];
+
+fn format_span_ms(ms: u32) -> String {
+    if ms < 1000 {
+        format!("{ms}ms")
+    } else if ms < 10_000 {
+        format!("{:.2}s", f64::from(ms) / 1000.0)
+    } else {
+        format!("{:.1}s", f64::from(ms) / 1000.0)
+    }
+}
+
+/// APM-style waterfall timeline for nested agent, model, tool, and retrieval spans
+/// with proportional bars on a shared auto-stepped time axis and customizable colors, sizes, and surfaces.
+pub struct TraceWaterfall {
+    scope: &'static str,
+    title: String,
+    spans: Vec<TraceSpan>,
+    total_ms: Option<u32>,
+    name_width: u16,
+    bar_width: u16,
+    bar_height: u16,
+    error_label: Option<String>,
+    track_color: Option<Color>,
+    error_color: Option<Color>,
+    card_style: Option<CardStyle>,
+    blur: Option<crate::BackdropBlur>,
+    glass: Option<crate::LiquidGlass>,
+    text_style: Option<TextStyle>,
+    kind_colors: Option<[Color; 4]>,
+    gap: i32,
+}
+
+impl TraceWaterfall {
+    pub fn new(scope: &'static str, title: impl Into<String>) -> Self {
+        Self {
+            scope,
+            title: title.into(),
+            spans: Vec::new(),
+            total_ms: None,
+            name_width: 220,
+            bar_width: 160,
+            bar_height: 10,
+            error_label: None,
+            track_color: None,
+            error_color: None,
+            card_style: None,
+            blur: None,
+            glass: None,
+            text_style: None,
+            kind_colors: None,
+            gap: 6,
+        }
+    }
+
+    pub fn span(mut self, span: TraceSpan) -> Self {
+        self.spans.push(span);
+        self
+    }
+
+    pub fn spans(mut self, spans: impl IntoIterator<Item = TraceSpan>) -> Self {
+        self.spans.extend(spans);
+        self
+    }
+
+    pub fn total_ms(mut self, total_ms: u32) -> Self {
+        self.total_ms = Some(total_ms.max(1));
+        self
+    }
+
+    pub fn name_width(mut self, width: u16) -> Self {
+        self.name_width = width.clamp(80, 480);
+        self
+    }
+
+    pub fn bar_width(mut self, width: u16) -> Self {
+        self.bar_width = width.clamp(60, 480);
+        self
+    }
+
+    pub fn bar_height(mut self, height: u16) -> Self {
+        self.bar_height = height.clamp(4, 20);
+        self
+    }
+
+    pub fn error_label(mut self, label: impl Into<String>) -> Self {
+        self.error_label = Some(label.into());
+        self
+    }
+
+    pub fn track_color(mut self, color: Color) -> Self {
+        self.track_color = Some(color);
+        self
+    }
+
+    pub fn error_color(mut self, color: Color) -> Self {
+        self.error_color = Some(color);
+        self
+    }
+
+    pub fn card_style(mut self, style: CardStyle) -> Self {
+        self.card_style = Some(style);
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    /// Override fill colors for `[Agent, Model, Tool, Retrieval]` spans.
+    pub fn kind_colors(mut self, colors: [Color; 4]) -> Self {
+        self.kind_colors = Some(colors);
+        self
+    }
+
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = pixels.max(0);
+        self
+    }
+
+    pub fn view(self) -> Card {
+        let max_end = self
+            .spans
+            .iter()
+            .map(|s| s.start_ms.saturating_add(s.duration_ms))
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let effective_total = self.total_ms.unwrap_or(max_end).max(1);
+        let step = TRACE_AXIS_STEPS
+            .iter()
+            .copied()
+            .find(|&st| (effective_total as f32 / st as f32) <= 5.0)
+            .unwrap_or(60_000);
+        #[cfg_attr(not(feature = "text"), allow(unused_variables))]
+        let axis = effective_total.div_ceil(step).saturating_mul(step).max(1);
+        let errors = self
+            .spans
+            .iter()
+            .filter(|s| s.status == TraceSpanStatus::Error)
+            .count();
+
+        let mut header = Row::new(self.scope)
+            .align(Align::Center)
+            .spacing(0, 8)
+            .label(Label::themed("title", self.title.clone()).tone(LabelTone::Subheading))
+            .badge(
+                Badge::new("total", format_span_ms(effective_total)).variant(BadgeVariant::Neutral),
+            )
+            .width(Width::Content);
+        if errors > 0 {
+            let err_text = self.error_label.unwrap_or_else(|| format!("{errors} err"));
+            header = header
+                .badge(Badge::new("errors", err_text).variant(BadgeVariant::Danger))
+                .width(Width::Content);
+        }
+
+        let lat_col_w = self
+            .spans
+            .iter()
+            .map(|span| match &span.meta {
+                Some(m) if !m.is_empty() => {
+                    format!("{} · {m}", format_span_ms(span.duration_ms)).len()
+                }
+                _ => format_span_ms(span.duration_ms).len(),
+            })
+            .max()
+            .unwrap_or(5)
+            .saturating_mul(8)
+            .saturating_add(16)
+            .clamp(68, 128) as u16;
+        let name_col_w = self.name_width;
+
+        let pad = self
+            .card_style
+            .and_then(|s| s.padding)
+            .map_or(14, i32::from);
+        let mut col = Column::nested("trace_card")
+            .keyed(scope_item(self.scope))
+            .spacing(pad, self.gap)
+            .row(header);
+        let timeline_row_h = (self.bar_height + 6).max(16);
+        for (i, span) in self.spans.into_iter().enumerate() {
+            let mut left = Row::new("left").align(Align::Center).spacing(0, 6);
+            if span.depth > 0 {
+                let indent_px = u16::from(span.depth.min(6)) * 12;
+                let spacer = Custom::graphic("indent", "", indent_px, 16);
+                #[cfg(feature = "text")]
+                let spacer = {
+                    use crate::core::RectExt;
+                    let levels = usize::from(span.depth.min(6));
+                    spacer.paint(move |ctx| {
+                        let b = ctx.bounds;
+                        let h = b.bottom().saturating_sub(b.top());
+                        for d in 0..levels {
+                            let gx = b.left().saturating_add((d as i32) * 12 + 5);
+                            ctx.scene.rect(
+                                Rect::new(gx, b.top(), 1, h),
+                                ctx.clip,
+                                ctx.theme.colors.border_subtle,
+                            );
+                        }
+                        Ok(())
+                    })
+                };
+                left = left.custom(spacer).width(Width::Fixed(indent_px));
+            }
+            let kind_idx = match span.kind {
+                TraceSpanKind::Agent => 0,
+                TraceSpanKind::Model => 1,
+                TraceSpanKind::Tool => 2,
+                TraceSpanKind::Retrieval => 3,
+            };
+            #[cfg_attr(not(feature = "text"), allow(unused_variables))]
+            let (start_ms, dur_ms, span_status, span_col, bar_height, track_opt, error_opt) = (
+                span.start_ms,
+                span.duration_ms,
+                span.status,
+                span.color
+                    .or_else(|| self.kind_colors.map(|c| c[kind_idx]))
+                    .unwrap_or_else(|| span.kind.default_color()),
+                self.bar_height,
+                self.track_color,
+                self.error_color,
+            );
+            let tag_text = span.tag.unwrap_or_else(|| span.kind.tag().to_owned());
+            let kind_badge = if span.status == TraceSpanStatus::Error {
+                Badge::new("kind", tag_text).variant(BadgeVariant::Danger)
+            } else {
+                Badge::new("kind", tag_text).variant(match span.kind {
+                    TraceSpanKind::Model => BadgeVariant::Accent,
+                    TraceSpanKind::Retrieval => BadgeVariant::Success,
+                    TraceSpanKind::Agent | TraceSpanKind::Tool => BadgeVariant::Neutral,
+                })
+            };
+            let mut name_lbl = Label::themed("name", span.name).tone(LabelTone::Body);
+            if let Some(ts) = self.text_style {
+                name_lbl = name_lbl.text_style(ts);
+            }
+            left = left
+                .badge(kind_badge)
+                .width(Width::Content)
+                .label(name_lbl)
+                .width(Width::flex(40));
+
+            let readout = match &span.meta {
+                Some(m) if !m.is_empty() => format!("{} · {m}", format_span_ms(span.duration_ms)),
+                _ => format_span_ms(span.duration_ms),
+            };
+            let timeline =
+                Custom::graphic("timeline", readout.clone(), self.bar_width, timeline_row_h);
+            #[cfg(feature = "text")]
+            let timeline = {
+                use crate::core::RectExt;
+                timeline.paint(move |ctx| {
+                    let b = ctx.bounds;
+                    let w = b.right().saturating_sub(b.left()).max(1);
+                    let cy = b
+                        .top()
+                        .saturating_add(b.bottom().saturating_sub(b.top()) / 2);
+                    let bar_h = i32::from(bar_height);
+                    let track_h = (bar_h * 3 / 5).max(4);
+                    let track_r = ((track_h / 2) as u8).clamp(2, 6);
+                    let bar_r = ((bar_h / 2) as u8).clamp(2, 8);
+                    let track_col =
+                        track_opt.unwrap_or(ctx.theme.colors.border_subtle.opacity(140));
+                    ctx.scene.rounded_rect(
+                        Rect::new(b.left(), cy.saturating_sub(track_h / 2), w, track_h),
+                        ctx.clip,
+                        track_r,
+                        track_col,
+                    );
+                    let x0 = (w as f32 * (start_ms as f32 / axis as f32)).round() as i32;
+                    let bx = b.left().saturating_add(x0.clamp(0, w.saturating_sub(4)));
+                    let bw = ((w as f32 * (dur_ms as f32 / axis as f32)).round() as i32)
+                        .max(4)
+                        .min(b.right().saturating_sub(bx).max(0));
+                    if bw > 0 {
+                        let fill = if span_status == TraceSpanStatus::Error {
+                            error_opt.unwrap_or(ctx.theme.colors.danger)
+                        } else {
+                            span_col
+                        };
+                        ctx.scene.rounded_rect(
+                            Rect::new(bx, cy.saturating_sub(bar_h / 2), bw, bar_h),
+                            ctx.clip,
+                            bar_r,
+                            fill,
+                        );
+                    }
+                    Ok(())
+                })
+            };
+            let row = Row::new("span")
+                .keyed(i as u64 + 1)
+                .align(Align::Center)
+                .spacing(0, 8)
+                .row(left)
+                .width(Width::Fixed(name_col_w))
+                .custom(timeline)
+                .width(Width::flex(self.bar_width))
+                .label(
+                    Label::themed("latency", readout)
+                        .tone(LabelTone::Caption)
+                        .align(TextAlign::End),
+                )
+                .width(Width::Fixed(lat_col_w));
+            col = col.row(row);
+        }
+        let mut card = Card::new(self.title, col);
+        if let Some(st) = self.card_style {
+            card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
+        card
+    }
+}
+
+/// Tool button specification inside a [`ToolDock`].
+#[derive(Clone, Debug)]
+pub struct DockTool {
+    pub key: &'static str,
+    pub label: String,
+    pub icon: IconSource,
+    pub shortcut: Option<String>,
+    pub disabled: bool,
+}
+
+impl DockTool {
+    pub fn new(key: &'static str, label: impl Into<String>, icon: IconKind) -> Self {
+        Self {
+            key,
+            label: label.into(),
+            icon: IconSource::BuiltinStyled(icon, IconStyle::new().size(16)),
+            shortcut: None,
+            disabled: false,
+        }
+    }
+
+    pub fn icon_source(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = icon.into();
+        self
+    }
+
+    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+enum DockEntry {
+    Tool(DockTool),
+    Separator,
+}
+
+/// Floating editor tool bar backed by `Role::TabList` with spring active indicator,
+/// keyboard arrow navigation, configurable icon motion/labels, and solid/blur/glass surface support.
+pub struct ToolDock {
+    scope: &'static str,
+    label: String,
+    active: &'static str,
+    entries: Vec<DockEntry>,
+    size: ButtonSize,
+    card_style: Option<CardStyle>,
+    active_style: Option<ButtonStyle>,
+    inactive_style: Option<ButtonStyle>,
+    text_style: Option<TextStyle>,
+    glass: Option<crate::LiquidGlass>,
+    blur: Option<crate::BackdropBlur>,
+    stretch: bool,
+    show_labels: bool,
+    icon_motion: IconMotion,
+    gap: Option<i32>,
+}
+
+impl ToolDock {
+    pub fn new(scope: &'static str, active: &'static str) -> Self {
+        Self {
+            scope,
+            label: "Tools".to_owned(),
+            active,
+            entries: Vec::new(),
+            size: ButtonSize::Compact,
+            card_style: None,
+            active_style: None,
+            inactive_style: None,
+            text_style: None,
+            glass: None,
+            blur: None,
+            stretch: true,
+            show_labels: false,
+            icon_motion: IconMotion::Pop,
+            gap: None,
+        }
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    pub fn tool(mut self, tool: DockTool) -> Self {
+        self.entries.push(DockEntry::Tool(tool));
+        self
+    }
+
+    pub fn separator(mut self) -> Self {
+        self.entries.push(DockEntry::Separator);
+        self
+    }
+
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn card_style(mut self, style: CardStyle) -> Self {
+        self.card_style = Some(style);
+        self
+    }
+
+    pub fn active_style(mut self, style: ButtonStyle) -> Self {
+        self.active_style = Some(style);
+        self
+    }
+
+    pub fn inactive_style(mut self, style: ButtonStyle) -> Self {
+        self.inactive_style = Some(style);
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.text_style = Some(style);
+        self
+    }
+
+    pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
+        self.glass = Some(glass);
+        self.blur = None;
+        self
+    }
+
+    pub fn backdrop(mut self, blur: crate::BackdropBlur) -> Self {
+        self.blur = Some(blur);
+        self.glass = None;
+        self
+    }
+
+    pub fn stretch_indicator(mut self, enabled: bool) -> Self {
+        self.stretch = enabled;
+        self
+    }
+
+    pub fn show_labels(mut self, show: bool) -> Self {
+        self.show_labels = show;
+        self
+    }
+
+    pub fn icon_motion(mut self, motion: IconMotion) -> Self {
+        self.icon_motion = motion;
+        self
+    }
+
+    pub fn gap(mut self, pixels: i32) -> Self {
+        self.gap = Some(pixels.max(0));
+        self
+    }
+
+    pub fn view(self) -> Card {
+        let active = self.active;
+        let size = self.size;
+        let active_style = self.active_style;
+        let inactive_style = self.inactive_style;
+        let text_style = self.text_style;
+        let stretch = self.stretch;
+        let show_labels = self.show_labels;
+        let icon_motion = self.icon_motion;
+        let items = self.entries.into_iter().map(|entry| match entry {
+            DockEntry::Separator => None,
+            DockEntry::Tool(t) => {
+                let is_active = t.key == active;
+                let text = if show_labels { t.label } else { String::new() };
+                let mut btn = Button::themed(t.key, text)
+                    .variant(if is_active {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Ghost
+                    })
+                    .size(size)
+                    .icon_source(t.icon)
+                    .disabled(t.disabled);
+                if icon_motion != IconMotion::None {
+                    btn = btn.icon_motion(icon_motion);
+                }
+                if let Some(kbd) = t.shortcut {
+                    btn = btn.shortcut(kbd);
+                }
+                if let Some(ts) = text_style {
+                    btn = btn.text_style(ts);
+                }
+                if is_active {
+                    if stretch {
+                        btn = btn.stretch_tab(true);
+                    }
+                    if let Some(st) = active_style {
+                        btn = btn.style(st);
+                    }
+                } else if let Some(st) = inactive_style {
+                    btn = btn.style(st);
+                }
+                Some(btn)
+            }
+        });
+        let mut dock_row = Row::tabs_with_separators(self.scope, self.label.clone(), active, items);
+        if let Some(g) = self.gap {
+            dock_row = dock_row.spacing(0, g);
+        }
+        let pad = self.card_style.and_then(|s| s.padding).map_or(4, i32::from);
+        let mut card = Card::new(
+            self.label,
+            Column::nested("dock_wrap")
+                .keyed(scope_item(self.scope))
+                .spacing(pad, 0)
+                .row(dock_row),
+        );
+        if let Some(st) = self.card_style {
+            card = card.style(st);
+        }
+        if let Some(glass) = self.glass {
+            card = card.liquid_glass(glass);
+        } else if let Some(blur) = self.blur {
+            card = card.backdrop(blur);
+        }
+        card
     }
 }

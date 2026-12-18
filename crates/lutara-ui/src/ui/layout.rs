@@ -358,7 +358,13 @@ macro_rules! visual_children {
         pub fn skeleton(mut self, block: Skeleton) -> Self {
             self.$group.children.push(Child::Leaf(Leaf::Visual(
                 block.label,
-                Visual::Skeleton(block.height),
+                Visual::Skeleton {
+                    height: block.height,
+                    radius: block.radius,
+                    shimmer: block.shimmer,
+                    color: block.color,
+                    highlight: block.highlight,
+                },
             )));
             self
         }
@@ -372,7 +378,7 @@ macro_rules! visual_children {
         pub fn spinner(mut self, spinner: super::Spinner) -> Self {
             self.$group.children.push(Child::Leaf(Leaf::Visual(
                 spinner.label,
-                Visual::Spinner(spinner.active),
+                Visual::Spinner(spinner.spec),
             )));
             self
         }
@@ -942,6 +948,7 @@ pub(super) struct GroupNode {
     pub parent: Option<usize>,
     pub owner: Option<usize>,
     pub(super) internal: bool,
+    pub(super) vertical_axis: bool,
     pub(super) collection_row: Option<usize>,
     pub(super) is_header: bool,
     pub(super) headers: Vec<ElementId>,
@@ -1139,7 +1146,7 @@ fn is_decorative_leaf(leaf: &Leaf) -> bool {
         Leaf::Visual(label, visual) => {
             matches!(
                 visual,
-                Visual::Separator | Visual::Icon(_) | Visual::Image(_) | Visual::Skeleton(_)
+                Visual::Separator | Visual::Icon(_) | Visual::Image(_) | Visual::Skeleton { .. }
             ) && label.is_empty()
         }
         _ => false,
@@ -1215,6 +1222,7 @@ impl Mount<'_> {
             lineage,
             radio: None,
             internal,
+            vertical_axis: matches!(axis, Axis::Vertical),
             collection_row: row_index,
             is_header,
             headers: Vec::new(),

@@ -47,13 +47,8 @@ impl TextEngine {
             style.surface.border.unwrap_or(colors.border)
         };
         let surface_fill = style.surface.fill.unwrap_or(colors.surface);
-        scene.rounded_rect(node.bounds, visible, radius, border_ink);
-        scene.rounded_rect(
-            node.bounds.inset(1),
-            visible,
-            radius.saturating_sub(1),
-            surface_fill,
-        );
+        let inner_r = radius.saturating_sub(1);
+        scene.rounded_rect(node.bounds.inset(1), visible, inner_r, surface_fill);
         if hex.accents.is_some() {
             ui.paint_accents(scene, index);
         }
@@ -103,7 +98,7 @@ impl TextEngine {
 
         // 1. Header strip (Offset | 00 01 ... 0F | ASCII)
         if let Some(hc) = g.header.intersect(visible) {
-            scene.rect(g.header, hc, header_fill);
+            scene.rounded_rect(g.inner, hc, inner_r, header_fill);
             let lh = hdr_style.line_height();
             let ty = g
                 .header
@@ -160,16 +155,16 @@ impl TextEngine {
             } else {
                 surface_fill.mix(colors.background, 100)
             };
-            scene.rect(
-                Rect::new(
-                    g.offset_x,
-                    g.body.top(),
-                    g.offset_w,
-                    g.body.bottom() - g.body.top(),
-                ),
-                bc,
-                gutter_bg,
-            );
+            if let Some(gc) = Rect::new(
+                g.offset_x,
+                g.body.top(),
+                g.offset_w,
+                g.body.bottom() - g.body.top(),
+            )
+            .intersect(bc)
+            {
+                scene.rounded_rect(g.inner, gc, inner_r, gutter_bg);
+            }
             scene.rect(
                 Rect::new(
                     g.offset_x + g.offset_w,
@@ -224,17 +219,16 @@ impl TextEngine {
                 if y >= bc.bottom() {
                     break;
                 }
-                if row_idx % 2 == 1 {
-                    scene.rect(
-                        Rect::new(
-                            g.offset_x + g.offset_w + 1,
-                            y,
-                            g.body.right().saturating_sub(g.offset_x + g.offset_w + 1),
-                            rh,
-                        ),
-                        bc,
-                        zebra,
-                    );
+                if row_idx % 2 == 1
+                    && let Some(rc) = Rect::new(
+                        g.offset_x + g.offset_w + 1,
+                        y,
+                        g.body.right().saturating_sub(g.offset_x + g.offset_w + 1),
+                        rh,
+                    )
+                    .intersect(bc)
+                {
+                    scene.rounded_rect(g.inner, rc, inner_r, zebra);
                 }
 
                 // Format offset deterministically without heap allocation
@@ -395,7 +389,7 @@ impl TextEngine {
         if let Some(sb) = g.scrollbar
             && let Some(sc) = sb.intersect(visible)
         {
-            scene.rect(sb, sc, colors.secondary);
+            scene.rounded_rect(g.inner, sc, inner_r, colors.secondary);
             let track_h = sb.bottom().saturating_sub(sb.top()).max(1) as u64;
             let full_rows = (g.body.bottom().saturating_sub(g.body.top())
                 / i32::from(hex.row_height.max(1)))
@@ -425,6 +419,9 @@ impl TextEngine {
                 thumb_ink,
             );
         }
+
+        // 5. Outer rounded frame drawn last so headers, gutters, and dividers never clip corners.
+        scene.rounded_border(node.bounds, visible, radius, 1, border_ink);
 
         Ok(())
     }
