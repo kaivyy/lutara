@@ -85,6 +85,7 @@ def summarize_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
             "min": round(float(min(vals)), 4),
             "max": round(float(max(vals)), 4),
             "p95": round(percentile(vals, 95.0), 4),
+            "p99": round(percentile(vals, 99.0), 4),
         }
     return {"sample_count": len(samples), "metrics": metrics_summary}
 
@@ -204,12 +205,16 @@ def _execute_once(cmd: list[str], cwd: pathlib.Path) -> tuple[float, int, dict[s
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     peak_metrics: dict[str, int] = {}
     if sys.platform.startswith("linux"):
-        while proc.poll() is None:
-            cur = _read_linux_proc_metrics(proc.pid)
-            for k, v in cur.items():
+        while True:
+            for k, v in _read_linux_proc_metrics(proc.pid).items():
                 peak_metrics[k] = max(peak_metrics.get(k, 0), v)
-            time.sleep(0.01)
-    stdout, stderr = proc.communicate()
+            try:
+                stdout, stderr = proc.communicate(timeout=0.01)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    else:
+        stdout, stderr = proc.communicate()
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     parsed_metrics: dict[str, Any] = dict(peak_metrics)
     alloc_report: dict[str, Any] | None = None

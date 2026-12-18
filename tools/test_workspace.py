@@ -1,9 +1,11 @@
 """Offline tests for dependency order and pre-upload safeguards."""
 from graphlib import CycleError
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 import workspace
 
@@ -30,6 +32,34 @@ class ReleaseChecks(unittest.TestCase):
             order(app, base, model)
         with self.assertRaises(CycleError):
             order(package("a", "b"), package("b", "a"))
+
+    def test_path_dependencies_name_the_release_version(self):
+        version = "0.1.0-dev.6"
+        root = package("lutara", "lutara-core")
+        core = package("lutara-core")
+        metadata = dict(packages=[root, core], workspace_members=[root["id"], core["id"]])
+        dependency = root["dependencies"][0]
+        dependency["req"] = "^0.1.0-dev.5"
+        with self.assertRaisesRegex(ValueError, "must name release version"):
+            workspace.publish_order(metadata, version)
+        dependency["req"] = "^" + version
+        self.assertEqual(workspace.publish_order(metadata, version), ["lutara-core", "lutara"])
+
+    def test_registry_probe_blocks_partial_publication_and_registry_failure(self):
+        verify = runpy.run_path(str(workspace.ROOT / "tools/verify-packages.py"))["verify_unpublished"]
+        version = "0.1.0-dev.6"
+        response = MagicMock()
+        response.__enter__.return_value.status = 200
+        missing = HTTPError("", 404, "not found", {}, None)
+        throttled = HTTPError("", 429, "rate limited", {}, None)
+        with patch.dict(verify.__globals__, urlopen=MagicMock(side_effect=[missing, response])):
+            with self.assertRaisesRegex(ValueError, "already exists.*lutara$"):
+                verify(["lutara-core", "lutara"], version)
+        with patch.dict(verify.__globals__, urlopen=MagicMock(side_effect=throttled)):
+            with self.assertRaisesRegex(ValueError, "HTTP 429"):
+                verify(["lutara"], version)
+        with patch.dict(verify.__globals__, urlopen=MagicMock(side_effect=[missing, missing])):
+            verify(["lutara-core", "lutara"], version)
 
     def test_manifest_guards_before_upload(self):
         version = "0.1.0-dev.5"

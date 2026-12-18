@@ -36,8 +36,14 @@ def catalog():
     index = declarations()
     result = {}
     contracts = {}
+    in_contract_table = False
     for line in (ROOT / "docs/api-design-guidelines.md").read_text().splitlines():
-        if line.startswith("| ") and not line.startswith("| API "):
+        if line.startswith("| API | Semantics |"):
+            in_contract_table = True
+            continue
+        if not line.startswith("|"):
+            in_contract_table = False
+        if in_contract_table and line.startswith("| "):
             api, roles, interaction, cost = (v.strip() for v in line[1:-1].split("|"))
             if api in contracts:
                 raise ValueError(f"duplicate contract: {api}")
@@ -66,7 +72,10 @@ def catalog():
             raise ValueError(f"missing interaction contract: {api}")
         if api in contracts:
             entry.update(contracts[api])
-        entry["contract_version"] = "0.1.0-dev.5" if api in contracts else "0.1.0-dev.4"
+        entry["contract_version"] = (
+            "unreleased" if behavior.startswith("**Unreleased entry point.**")
+            else "0.1.0-dev.5" if api in contracts else "0.1.0-dev.4"
+        )
         prefix = api.split("::")[0]
         feature = {"visual": "visualization", "Canvas": "visualization", "editor": "editor",
                    "viewport": "viewport-3d", "CustomPaint": "visualization or cpu-headless or desktop-cpu or desktop-gpu"}.get(prefix, "default")

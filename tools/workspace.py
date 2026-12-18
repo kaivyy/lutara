@@ -10,7 +10,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def publish_order(metadata):
+def publish_order(metadata, version=None):
     members = set(metadata["workspace_members"])
     packages = {p["name"]: p for p in metadata["packages"]
                 if p["id"] in members and p["publish"] != []}
@@ -22,6 +22,10 @@ def publish_order(metadata):
                 continue
             if dep["name"] not in packages:
                 raise ValueError(f"{name}: unpublished path dependency {dep['name']}")
+            if version is not None and dep.get("req") not in (version, f"^{version}", f"={version}"):
+                raise ValueError(
+                    f"{name}: path dependency {dep['name']} must name release version {version}"
+                )
             dependencies.add(dep["name"])
         graph[name] = sorted(dependencies)
     return list(TopologicalSorter(graph).static_order())
@@ -58,7 +62,7 @@ if __name__ == "__main__":
     if "--manifest-only" not in sys.argv:
         metadata = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1"], cwd=ROOT))
-        order = publish_order(metadata)
+        order = publish_order(metadata, sys.argv[1])
         if sorted(packages) != sorted(order):
             raise ValueError("Cargo and manifest package sets disagree")
         print(*order, sep="\n")

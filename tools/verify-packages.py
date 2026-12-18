@@ -13,6 +13,8 @@ import tarfile
 import tempfile
 import tomllib
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATES_IO_MAX_TARBALL_BYTES = 10 * 1024 * 1024
@@ -48,12 +50,38 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def verify_unpublished(names: list[str], version: str) -> None:
+    """Check the entire release before requesting a publishing token."""
+    conflicts = []
+    for name in names:
+        request = Request(
+            f"https://crates.io/api/v1/crates/{name}/{version}",
+            headers={"User-Agent": "Lutara package preflight (https://github.com/kaivyy/lutara)"},
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                if response.status != 200:
+                    raise ValueError(f"{name}: unexpected registry HTTP {response.status}")
+                conflicts.append(name)
+        except HTTPError as error:
+            if error.code != 404:
+                raise ValueError(f"{name}: registry preflight returned HTTP {error.code}") from error
+        except (URLError, TimeoutError) as error:
+            raise ValueError(f"{name}: registry preflight could not confirm availability") from error
+    if conflicts:
+        raise ValueError(f"{version} already exists on crates.io for: {', '.join(conflicts)}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-dir", default=None, help="Cargo target directory for package output")
     parser.add_argument("--allow-dirty", action="store_true", help="Pass --allow-dirty to cargo package")
     parser.add_argument("--online", action="store_true", help="Omit --offline when needed outside offline caches")
     parser.add_argument("--json-out", default=None, help="Optional path to write verification summary JSON")
+    parser.add_argument(
+        "--require-unpublished", action="store_true",
+        help="Check the registry for existing versions across the entire release plan",
+    )
     args = parser.parse_args()
 
     manifest_toml = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
@@ -72,12 +100,17 @@ def main() -> int:
         sys.exit(f"cargo metadata failed with exit code {meta_proc.returncode}")
     metadata = json.loads(meta_proc.stdout)
     ws_pkgs = {pkg["name"]: pkg for pkg in metadata.get("packages", [])}
-    order = publish_order(metadata)
+    order = publish_order(metadata, version)
     for name in order:
         if ws_pkgs[name]["version"] != version:
             sys.exit(f"Crate {name} version mismatch")
     if not order:
         sys.exit("No publishable packages")
+    if args.require_unpublished:
+        try:
+            verify_unpublished(order, version)
+        except ValueError as error:
+            sys.exit(str(error))
     created_temp = None
     if args.target_dir:
         target_dir = Path(args.target_dir)
@@ -152,11 +185,15 @@ def main() -> int:
                 sys.exit(f"{name}: description length {len(desc)} outside 1..=1000 crates.io limit")
             prefix = f"{name}-{version}/"
             with tarfile.open(tarball, "r:gz") as tf:
-                members = [m for m in tf.getmembers() if m.isfile()]
-                rel_paths = [
-                    m.name[len(prefix) :] if m.name.startswith(prefix) else m.name
-                    for m in members
-                ]
+                rel_paths = []
+                for member in tf:
+                    relative = member.name.removeprefix(prefix)
+                    if (not member.isfile() or relative == member.name
+                            or ".." in Path(relative).parts or Path(relative).is_absolute()):
+                        sys.exit(f"{tarball.name} contains unexpected member: {member.name}")
+                    rel_paths.append(relative)
+                if len(rel_paths) != len(set(rel_paths)):
+                    sys.exit(f"{tarball.name} contains duplicate paths")
                 for needed in ("LICENSE-MIT", "LICENSE-APACHE"):
                     if needed not in rel_paths:
                         sys.exit(f"{tarball.name} missing required license file {needed}")

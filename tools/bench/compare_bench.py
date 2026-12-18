@@ -28,7 +28,7 @@ def check_comparability(
 
     b_env = baseline.get("environment", {})
     c_env = candidate.get("environment", {})
-    for key in ("os", "arch", "backend", "session_type", "presentation_mode"):
+    for key in ("os", "arch", "target_triple", "cpu_model", "backend", "session_type", "presentation_mode"):
         if b_env.get(key) != c_env.get(key):
             reasons.append(f"environment.{key} mismatch: {b_env.get(key)!r} != {c_env.get(key)!r}")
     if not allow_shader_diff and b_env.get("shader_cache_state") != c_env.get("shader_cache_state"):
@@ -37,7 +37,7 @@ def check_comparability(
         )
     b_adp = b_env.get("adapter", {})
     c_adp = c_env.get("adapter", {})
-    for key in ("vendor_id", "device_id"):
+    for key in ("vendor_id", "device_id", "driver"):
         if b_adp.get(key) != c_adp.get(key):
             reasons.append(f"environment.adapter.{key} mismatch: {b_adp.get(key)!r} != {c_adp.get(key)!r}")
 
@@ -45,6 +45,10 @@ def check_comparability(
     c_w = candidate.get("workload", {})
     if b_w.get("id") != c_w.get("id"):
         reasons.append(f"workload.id mismatch: {b_w.get('id')!r} != {c_w.get('id')!r}")
+    if b_w.get("profile") != c_w.get("profile"):
+        reasons.append("workload.profile mismatch")
+    if set(b_w.get("features", [])) != set(c_w.get("features", [])):
+        reasons.append("workload.features mismatch")
 
     if not allow_policy_diff:
         b_pol = (baseline.get("device_policy") or {}).get("policy_id")
