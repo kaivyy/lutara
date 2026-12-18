@@ -155,6 +155,7 @@ jobs:
           cargo check --locked -p lutara --no-default-features --features desktop-cpu
           cargo check --locked -p lutara --no-default-features --features desktop-gpu,visualization,viewport-3d
           cargo check --locked -p lutara --no-default-features --features accessibility,native-clipboard
+          cargo check --locked -p lutara --no-default-features --features cpu-headless,desktop-gpu --test component_pixels
       - name: Run Windows headless unit tests for platform & GPU crates (non-physical session)
         run: |
           cargo test --locked -p lutara-platform --all-features --lib

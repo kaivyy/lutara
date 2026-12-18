@@ -653,14 +653,14 @@ impl SceneRenderer {
                         && offset + padded <= self.batch.masks.len()
                         && let Some(masks_buf) = self.masks.as_ref()
                     {
-                        self.batch.masks[offset..offset + coverage.len()].copy_from_slice(coverage);
-                        self.batch.masks[offset + coverage.len()..offset + padded].fill(0);
-                        self.queue.write_buffer(
-                            masks_buf,
-                            offset as u64,
-                            &self.batch.masks[offset..offset + padded],
-                        );
-                        extra += padded;
+                        let packed = &mut self.batch.masks[offset..offset + padded];
+                        let (previous, padding) = packed.split_at_mut(coverage.len());
+                        if previous != coverage.as_ref() {
+                            previous.copy_from_slice(coverage);
+                            padding.fill(0);
+                            self.queue.write_buffer(masks_buf, offset as u64, packed);
+                            extra += padded;
+                        }
                         color
                     } else {
                         self.uploaded_viewport = None;

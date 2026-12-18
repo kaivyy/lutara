@@ -338,14 +338,14 @@ impl OffscreenCapture {
         slice.map_async(w::MapMode::Read, move |result| {
             let _ = send.send(result);
         });
-        scene_renderer.device.poll(w::PollType::Wait {
-            submission_index: Some(submission),
-            timeout: Some(Duration::from_secs(10)),
-        })?;
-        recv.try_recv()??;
-        let ready = started.elapsed();
-        let mapped = Instant::now();
-        let write = (|| -> std::io::Result<Duration> {
+        let readback = (|| -> Result<_, Box<dyn std::error::Error>> {
+            scene_renderer.device.poll(w::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(Duration::from_secs(10)),
+            })?;
+            recv.try_recv()??;
+            let ready = started.elapsed();
+            let mapped = Instant::now();
             let bytes = slice.get_mapped_range().map_err(std::io::Error::other)?;
             let ppm_started = Instant::now();
             let mut writer = writer()?;
@@ -355,25 +355,38 @@ impl OffscreenCapture {
                     .chunks_exact(4)
                     .zip(self.rgb.chunks_exact_mut(3))
                 {
-                    if let Some(a) = self.alpha {
-                        assert_eq!(rgba[3], a);
+                    if let Some(alpha) = self.alpha
+                        && rgba[3] != alpha
+                    {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "unexpected alpha in GPU readback",
+                        )
+                        .into());
                     }
                     rgb.copy_from_slice(&rgba[..3]);
                 }
                 writer.write_all(&self.rgb)?;
             }
             writer.flush()?;
-            Ok(ppm_started.elapsed())
+            Ok((ready, mapped.elapsed(), ppm_started.elapsed()))
         })();
         self.buffer.unmap();
+        let (ready, mapped, ppm) = match readback {
+            Ok(timing) => timing,
+            Err(error) => {
+                eprintln!("capture_error unmapped=true");
+                return Err(error);
+            }
+        };
         eprintln!(
             "capture {} record_us={} finish_submit_us={} ready_us={} mapped_us={} ppm_us={} unmapped=true",
             label.display(),
             record_time.as_micros(),
             submit_time.as_micros(),
             ready.as_micros(),
-            mapped.elapsed().as_micros(),
-            write?.as_micros(),
+            mapped.as_micros(),
+            ppm.as_micros(),
         );
         Ok(())
     }

@@ -71,13 +71,15 @@ pub enum DateChange {
     Select(Date),
 }
 
-/// Monday-first month view. Tab moves between buttons, Space or Enter activates.
+/// Monday-first month view. Arrows move focus within the visible month.
+/// Tab moves between buttons. Space or Enter activates the focused button.
 /// Every visible label, month/weekday name, spacing, and button variant can be customized.
 pub struct DatePicker {
     scope: &'static str,
     visible: Date,
     start: Date,
     end: Date,
+    limits: Option<(Date, Date)>,
     prev_label: String,
     next_label: String,
     custom_nav: bool,
@@ -95,6 +97,7 @@ impl DatePicker {
             visible: selected,
             start: selected,
             end: selected,
+            limits: None,
             prev_label: "Previous".to_owned(),
             next_label: "Next".to_owned(),
             custom_nav: false,
@@ -115,6 +118,37 @@ impl DatePicker {
         self.end = self.start.max(other);
         self.start = self.start.min(other);
         self
+    }
+    /// Restrict selection and month navigation to an inclusive interval.
+    /// Existing committed values stay under application control.
+    pub fn limits(mut self, a: Date, b: Date) -> Self {
+        self.limits = Some((a.min(b), a.max(b)));
+        self
+    }
+
+    fn allows(&self, date: Date) -> bool {
+        self.limits
+            .is_none_or(|(first, last)| (first..=last).contains(&date))
+    }
+
+    fn visible_date(&self) -> Date {
+        self.limits.map_or(self.visible, |(first, last)| {
+            self.visible.clamp(first, last)
+        })
+    }
+
+    fn browse(&self, delta: i32) -> Option<Date> {
+        let date = self.visible_date().shift(delta)?;
+        if let Some((first, last)) = self.limits {
+            let month = (date.0, date.1);
+            if month < (first.0, first.1) || month > (last.0, last.1) {
+                return None;
+            }
+        }
+        Some(
+            self.limits
+                .map_or(date, |(first, last)| date.clamp(first, last)),
+        )
     }
     /// Customize the previous/next month button text (e.g., localized labels).
     pub fn nav_labels(mut self, prev: impl Into<String>, next: impl Into<String>) -> Self {
@@ -156,28 +190,30 @@ impl DatePicker {
             return None;
         }
         match id.key() {
-            "previous_month" => Some(DateChange::Browse(self.visible.shift(-1)?)),
-            "next_month" => Some(DateChange::Browse(self.visible.shift(1)?)),
+            "previous_month" => Some(DateChange::Browse(self.browse(-1)?)),
+            "next_month" => Some(DateChange::Browse(self.browse(1)?)),
             "day" => {
                 let n = id.item()?;
-                let d = Date::new(self.visible.0, self.visible.1, (n % 100) as u8)?;
-                (d.code() == n).then_some(DateChange::Select(d))
+                let visible = self.visible_date();
+                let d = Date::new(visible.0, visible.1, (n % 100) as u8)?;
+                (d.code() == n && self.allows(d)).then_some(DateChange::Select(d))
             }
             _ => None,
         }
     }
     pub fn view(&self) -> Column {
-        let date = self.visible;
+        let date = self.visible_date();
         let (year, month, _) = date.parts();
         let mut calendar = Column::nested(self.scope).keyed(0).spacing(0, self.gap);
         let nav = |key, label: &str, icon: IconKind, delta| {
             let mut b = Button::themed(key, if self.custom_nav { label } else { "" })
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Compact)
-                .disabled(date.shift(delta).is_none());
+                .disabled(self.browse(delta).is_none());
             if !self.custom_nav {
                 b = b
                     .icon(icon)
+                    .accessible_name(label)
                     .style(ButtonStyle::new().padding(6, 5).radius(8));
             }
             b
@@ -229,6 +265,7 @@ impl DatePicker {
                     row.label(Label::themed(key, ""))
                 } else {
                     let d = Date(year, month, pos - offset + 1);
+                    let selected = (self.start..=self.end).contains(&d);
                     let variant = if d == self.start || d == self.end {
                         self.selected_variant
                     } else if (self.start..self.end).contains(&d) {
@@ -244,6 +281,13 @@ impl DatePicker {
                                 Button::themed("day", d.2.to_string())
                                     .size(ButtonSize::Compact)
                                     .variant(variant)
+                                    .disabled(!self.allows(d))
+                                    .accessible_name(format!(
+                                        "{} {} {year}",
+                                        d.2,
+                                        self.months[month as usize - 1]
+                                    ))
+                                    .calendar_day(d.2, selected)
                                     .style(ButtonStyle::new().padding(4, 4).radius(8)),
                             ),
                     )

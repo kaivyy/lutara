@@ -1,9 +1,88 @@
 //! Explicit deterministic captures. The fixture and font stay outside packages.
-#![cfg(all(feature = "cpu-headless", feature = "desktop-gpu", target_os = "linux"))]
+#![cfg(all(
+    feature = "cpu-headless",
+    feature = "desktop-gpu",
+    any(target_os = "linux", target_os = "windows")
+))]
 use lutara::{MenuItem, TextEngine, prelude::*};
 use lutara_render_gpu::offscreen::OffscreenRenderer;
 use std::path::PathBuf;
 const SCREEN: Rect = Rect::new(0, 0, 1080, 630);
+
+fn capture_dir() -> std::io::Result<PathBuf> {
+    let path = std::env::var_os("LUTARA_CAPTURE_DIR")
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "set LUTARA_CAPTURE_DIR to a new evidence directory",
+            )
+        })?;
+    std::fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+#[test]
+#[ignore = "requires a Vulkan or DX12 adapter"]
+fn readback_can_reuse_buffer_after_capture_error() -> Result<(), Box<dyn std::error::Error>> {
+    let mut gpu = OffscreenRenderer::qualification()?;
+    let mut capture = gpu.capture(17, 9);
+    let mut scene = Scene::default();
+    let viewport = Rect::new(0, 0, 17, 9);
+    scene.rect(viewport, viewport, Color(9, 15, 22, 255));
+    let path = std::path::Path::new("readback-error-check");
+    let mut pixels = Vec::new();
+    capture.set_alpha_check(Some(0));
+    assert!(
+        capture
+            .write_ppm_vec(&mut gpu, &scene, path, &mut pixels)
+            .is_err()
+    );
+    capture.set_alpha_check(Some(255));
+    pixels.clear();
+    capture.write_ppm_vec(&mut gpu, &scene, path, &mut pixels)?;
+    assert_eq!(&pixels[..12], b"P6\n17 9\n255\n");
+    assert_eq!(pixels.len(), 12 + 17 * 9 * 3);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan or DX12 adapter"]
+fn motion_mask_reuses_unchanged_bytes() -> Result<(), Box<dyn std::error::Error>> {
+    use lutara_core::internal::{scene_mask, scene_push_motion};
+    let mut gpu = OffscreenRenderer::qualification()?;
+    let mut capture = gpu.capture(17, 9);
+    let viewport = Rect::new(0, 0, 17, 9);
+    let mask_bounds = Rect::new(2, 2, 3, 2);
+    let scene = |coverage: [u8; 6]| {
+        let mut scene = Scene::default();
+        scene_mask(
+            &mut scene,
+            mask_bounds,
+            viewport,
+            Color(255, 255, 255, 255),
+            coverage.into(),
+        );
+        scene_push_motion(&mut scene, 0, 0, None);
+        scene
+    };
+    let first = scene([0, 0, 0, 0, 0, 255]);
+    let second = scene([255, 0, 0, 0, 0, 0]);
+    let name = std::path::Path::new("motion-mask");
+    let mut before = Vec::new();
+    capture.write_ppm_vec(&mut gpu, &first, name, &mut before)?;
+    assert_eq!(gpu.update_colors(&first), 0);
+    assert_eq!(gpu.update_colors(&second), 8);
+    assert_eq!(gpu.update_colors(&second), 0);
+    let mut after = Vec::new();
+    capture.write_ppm_vec(&mut gpu, &second, name, &mut after)?;
+    gpu.invalidate_scene();
+    let mut rebuilt = Vec::new();
+    capture.write_ppm_vec(&mut gpu, &second, name, &mut rebuilt)?;
+    assert_ne!(before, after);
+    assert_eq!(after, rebuilt);
+    Ok(())
+}
 
 fn schedule(theme: Theme, glass: bool) -> Column {
     let fields = Column::settings_group(
@@ -93,8 +172,7 @@ fn planner(theme: Theme, name: &str) -> Column {
 #[test]
 #[ignore = "explicit CPU and GPU evidence"]
 fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
     let mut gpu = OffscreenRenderer::qualification()?;
     let mut capture = gpu.capture(1080, 630);
     let mut cpu = CpuSurface::new(1080, 630)?;
@@ -201,8 +279,7 @@ fn liquid_glass_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{Accent, BackdropBlur, Mesh, SurfaceStyle, TabStyle};
 
-    let dir = PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
     let w = 1280u32;
     let h = 560u32;
     let full = Rect::new(0, 0, w as i32, h as i32);
@@ -688,11 +765,7 @@ fn liquid_glass_slide_motion() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{Accent, Mesh, TabStyle};
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
 
     let w = 1280u32;
     let strip_h = 220u32;
@@ -925,11 +998,7 @@ fn icon_and_centering_audit() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{TabStyle, palette};
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
 
     let w = 1280u32;
     let h = 880u32;
@@ -1209,11 +1278,7 @@ fn slider_customization_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::{BackdropBlur, LiquidGlass, Mesh, SliderStyle, palette};
     use std::time::Duration;
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
 
     let w = 1280u32;
     let h = 560u32;
@@ -1541,11 +1606,7 @@ fn circular_slider_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::{BackdropBlur, CircularSlider, LiquidGlass, Mesh, color, palette};
     use std::time::Duration;
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
 
     let w = 1280u32;
     let h = 580u32;
@@ -1859,11 +1920,7 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
         LineChart, Mesh, RadarChart, RadialBarChart, Sparkline, color, palette,
     };
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir()?;
 
     let w = 1440u32;
     let h = 1120u32;
@@ -2145,7 +2202,7 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
                         .label(
                             Label::themed(
                                 "sub",
-                                "Zero external chart crates · Analytic anti-aliased SDF curves, arcs, trapezoids & splines · 100% customizable",
+                                "Synthetic dashboard data · Timing, throughput and session values are illustrative",
                             )
                             .tone(LabelTone::Muted),
                         ),

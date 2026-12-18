@@ -43,6 +43,64 @@ fn two_months_and_time() {
     assert!(Row::time_choices("t", 0, 0, &[(12, 30), (12, 30)]).is_none());
     assert!(Row::time_choices("t", 0, 0, &[(23, 59)]).is_some());
 }
+
+#[test]
+fn calendar_keyboard_navigation_respects_limits_and_scope() {
+    let date = |day| Date::new(2028, 2, day).unwrap();
+    let bounded = DatePicker::new("delivery", date(12)).limits(date(9), date(24));
+    let mut ui = Ui::default();
+    ui.set_view(
+        Column::new("form", Rect::new(0, 0, 1080, 600)).row(
+            Row::new("calendars")
+                .column(bounded.view())
+                .column(DatePicker::new("review", date(12)).view()),
+        ),
+    );
+    let day = |day: u8| format!("{day} February 2028");
+    let focus = |ui: &Ui| {
+        ui.semantics()
+            .find(|node| node.focused)
+            .map(|node| (node.id.scope(), node.label.to_owned()))
+    };
+    let selected = ui
+        .semantics()
+        .find(|node| node.id.scope() == "delivery" && node.label == day(12))
+        .unwrap();
+    assert_eq!(selected.selected, Some(true));
+    assert!(ui.perform(selected.target, Action::Focus).is_none());
+    assert_eq!(focus(&ui), Some(("delivery", day(12))));
+    for (key, expected) in [
+        (Key::ArrowDown, 19),
+        (Key::ArrowRight, 20),
+        (Key::End, 24),
+        (Key::ArrowRight, 24),
+        (Key::Home, 9),
+        (Key::ArrowLeft, 9),
+    ] {
+        assert!(ui.dispatch(Input::Key(key, KeyState::Down)).is_none());
+        assert_eq!(focus(&ui), Some(("delivery", day(expected))));
+    }
+    assert!(
+        ui.dispatch(Input::Key(Key::Enter, KeyState::Down))
+            .is_none()
+    );
+    let action = ui.dispatch(Input::Key(Key::Enter, KeyState::Up)).unwrap();
+    assert_eq!(bounded.change(action), Some(DateChange::Select(date(9))));
+    let unavailable = ui
+        .semantics()
+        .find(|node| node.id.scope() == "delivery" && node.label == day(8))
+        .unwrap();
+    assert!(unavailable.disabled);
+    assert_eq!(bounded.change(unavailable.id), None);
+    assert!(ui.perform(unavailable.target, Action::Activate).is_none());
+    let nav = ui
+        .semantics()
+        .find(|node| node.id.scope() == "delivery" && node.id.key() == "previous_month")
+        .unwrap();
+    assert_eq!(nav.label, "Previous");
+    assert!(nav.disabled);
+    assert_eq!(bounded.change(nav.id), None);
+}
 #[test]
 fn filtered_selection() {
     let data = [(2, "Review", true, false), (3, "Archive", false, true)];

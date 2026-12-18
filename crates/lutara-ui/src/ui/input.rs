@@ -272,6 +272,15 @@ impl Ui {
             ) if self.focus.is_some_and(|id| id.role == Role::RadioOption) => {
                 return self.move_radio_focus(matches!(key, Key::ArrowLeft | Key::ArrowUp));
             }
+            Input::Key(
+                key @ (Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::Home
+                | Key::End),
+                KeyState::Down | KeyState::Repeat,
+            ) if self.move_calendar_focus(key) => {}
             Input::Text(text) | Input::Paste(text)
                 if self.focus.is_some_and(|id| id.role == Role::DataGrid) =>
             {
@@ -601,6 +610,66 @@ impl Ui {
             .find(|node| node.hit_area().is_some_and(|bounds| bounds.contains(x, y)))
             .filter(|node| node.leaf.actionable())
             .map(|node| node.leaf.id)
+    }
+
+    fn move_calendar_focus(&mut self, key: Key) -> bool {
+        let Some(focus) = self
+            .focus
+            .filter(|id| id.key() == "day" && id.role == Role::Button)
+        else {
+            return false;
+        };
+        // Each day belongs to a keyed column inside a week row.
+        let calendar_group = |group: usize| {
+            let row = self.layout.groups[group].parent?;
+            self.layout.groups[row].parent
+        };
+        let first = self.blocking_overlay().map_or(0, |open| open.first);
+        let nodes = &self.layout.nodes[first..];
+        let Some(node) = nodes.iter().find(|node| node.leaf.id == focus) else {
+            return false;
+        };
+        let Some((day, _)) = node
+            .leaf
+            .button_extras()
+            .and_then(|extras| extras.calendar_day)
+        else {
+            return false;
+        };
+        let Some(group) = calendar_group(node.group) else {
+            return false;
+        };
+        let direction: i16 = match key {
+            Key::ArrowLeft => -1,
+            Key::ArrowRight => 1,
+            Key::ArrowUp => -7,
+            Key::ArrowDown => 7,
+            Key::Home | Key::End => 0,
+            _ => return false,
+        };
+        let next = nodes
+            .iter()
+            .filter_map(|node| {
+                let (candidate, _) = node.leaf.button_extras()?.calendar_day?;
+                if calendar_group(node.group) != Some(group) || !node.available() {
+                    return None;
+                }
+                let delta = i16::from(candidate) - i16::from(day);
+                let distance = match key {
+                    Key::Home => candidate,
+                    Key::End => 31 - candidate,
+                    _ if delta.signum() == direction.signum() && delta % direction == 0 => {
+                        delta.unsigned_abs() as u8
+                    }
+                    _ => return None,
+                };
+                Some((distance, node.leaf.id))
+            })
+            .min_by_key(|&(distance, _)| distance);
+        if let Some((_, id)) = next {
+            self.set_focus(Some(id));
+        }
+        true
     }
 
     pub(super) fn set_focus(&mut self, focus: Option<ElementId>) {

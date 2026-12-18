@@ -706,7 +706,10 @@ impl Ui {
                         components::Appearance::Entry(selected) => id.option.map(|_| selected),
                         components::Appearance::Item { selected } => selected,
                         components::Appearance::Custom(ref c) => c.selected,
-                        _ => None,
+                        _ => node
+                            .leaf
+                            .button_extras()
+                            .and_then(|extras| extras.calendar_day.map(|(_, selected)| selected)),
                     },
                     option: id.option,
                     current: spec
@@ -727,7 +730,11 @@ impl Ui {
                     }),
                     id: node.leaf.id,
                     role: node.leaf.id.role,
-                    label: &node.leaf.text,
+                    label: node
+                        .leaf
+                        .button_extras()
+                        .and_then(|extras| extras.accessible_name.as_deref())
+                        .unwrap_or(&node.leaf.text),
                     bounds: if is_group {
                         group.visible_bounds?
                     } else {

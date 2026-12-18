@@ -127,6 +127,8 @@ pub(super) struct ButtonExtras {
     pub(super) icon_motion: IconMotion,
     pub(super) shortcut: Option<String>,
     pub(super) tab_stretch: bool,
+    pub(super) accessible_name: Option<String>,
+    pub(super) calendar_day: Option<(u8, bool)>,
 }
 
 pub(super) enum ButtonAppearance {
@@ -147,6 +149,20 @@ pub(super) enum ButtonAppearance {
 }
 
 impl Button {
+    /// Supply a semantic label for a themed button whose visible content is abbreviated.
+    pub fn accessible_name(mut self, name: impl Into<String>) -> Self {
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).accessible_name = Some(name.into());
+        }
+        self
+    }
+
+    pub(crate) fn calendar_day(mut self, day: u8, selected: bool) -> Self {
+        if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras.get_or_insert_with(Default::default).calendar_day = Some((day, selected));
+        }
+        self
+    }
     pub(super) fn navigation(mut self, role: Role, selected: Option<&str>) -> Self {
         self.role = role;
         self.active = selected == Some(self.label.key);
@@ -860,6 +876,13 @@ pub(super) struct LeafNode {
 }
 
 impl LeafNode {
+    pub(super) fn button_extras(&self) -> Option<&ButtonExtras> {
+        match &self.appearance {
+            Appearance::Button(ButtonAppearance::Themed { extras, .. }, _) => extras.as_deref(),
+            _ => None,
+        }
+    }
+
     pub(super) fn intrinsic(&self, measure: &mut dyn FnMut(&str, TextStyle) -> i32) -> i32 {
         let extra = match &self.appearance {
             Appearance::Visual(Visual::Image(image)) => return image.dimensions().0 as i32,
