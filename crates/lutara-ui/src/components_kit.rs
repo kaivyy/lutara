@@ -1944,11 +1944,12 @@ impl UploadFile {
 pub struct FileUpload {
     scope: &'static str,
     title: String,
-    hint: String,
+    hint: Option<String>,
     browse_label: String,
     retry_label: String,
     done_label: String,
     dragging: bool,
+    native_drop: bool,
     disabled: bool,
     files: Vec<UploadFile>,
     card_style: Option<CardStyle>,
@@ -1960,11 +1961,12 @@ impl FileUpload {
         Self {
             scope,
             title: title.into(),
-            hint: "Drop files here or click Browse (max 25 MB)".to_owned(),
+            hint: None,
             browse_label: "Browse files".to_owned(),
             retry_label: "Retry".to_owned(),
             done_label: "Uploaded".to_owned(),
             dragging: false,
+            native_drop: false,
             disabled: false,
             files: Vec::new(),
             card_style: None,
@@ -1973,7 +1975,7 @@ impl FileUpload {
     }
 
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = hint.into();
+        self.hint = Some(hint.into());
         self
     }
 
@@ -1994,6 +1996,14 @@ impl FileUpload {
 
     pub fn dragging(mut self, dragging: bool) -> Self {
         self.dragging = dragging;
+        self
+    }
+
+    /// Accept native file proposals in supported desktop windows. The Browse
+    /// activation receives a path through [`crate::Ui::take_dropped_file`].
+    /// If several upload controls are available, focus disambiguates the target.
+    pub fn native_drop(mut self, enabled: bool) -> Self {
+        self.native_drop = enabled;
         self
     }
 
@@ -2044,16 +2054,26 @@ impl FileUpload {
                     .label(Label::themed("title", self.title.clone()).tone(LabelTone::Subheading)),
             )
             .label(
-                Label::themed("hint", self.hint)
-                    .tone(LabelTone::Caption)
-                    .align(TextAlign::Center)
-                    .wrap(),
+                Label::themed(
+                    "hint",
+                    self.hint.unwrap_or_else(|| {
+                        if self.native_drop {
+                            "Drop files into this window or choose files to add.".to_owned()
+                        } else {
+                            "Choose files to add.".to_owned()
+                        }
+                    }),
+                )
+                .tone(LabelTone::Caption)
+                .align(TextAlign::Center)
+                .wrap(),
             )
             .button(
                 Button::themed("browse", self.browse_label)
                     .variant(ButtonVariant::Outline)
                     .size(ButtonSize::Compact)
                     .icon(IconKind::Plus)
+                    .accepts_file_drop(self.native_drop)
                     .disabled(self.disabled),
             )
             .width(Width::Content);

@@ -115,6 +115,99 @@ fn schedule(theme: Theme, glass: bool) -> Column {
         })
 }
 
+#[test]
+#[ignore = "explicit CPU and GPU evidence"]
+fn review_calendar_and_submenu() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = capture_dir()?;
+    let area = Rect::new(0, 0, 920, 696);
+    let mut gpu = OffscreenRenderer::qualification()?;
+    let mut text = TextEngine::new(
+        include_bytes!("../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"),
+        "IBM Plex Sans",
+    )?;
+    for (slug, theme, scale) in [
+        ("review-calendar-light", Theme::light(), 1.0),
+        ("review-calendar-dark-125", Theme::studio(), 1.25),
+    ] {
+        let (w, h) = ((920.0 * scale) as u32, (696.0 * scale) as u32);
+        text.set_scale(scale);
+        let mut cpu = CpuSurface::new(w, h)?;
+        let mut capture = gpu.capture(w, h);
+        let calendar = DatePicker::new("dates", Date::new(2028, 2, 26).unwrap())
+            .range(Date::new(2028, 3, 3).unwrap())
+            .months(2);
+        let menu = Submenu::new("export", "Export proof")
+            .branch(1, "Document", vec![MenuItem::new(11, "PDF proof")])
+            .branch(2, "Image", vec![MenuItem::new(22, "PNG proof")]);
+        let left = Column::nested("schedule")
+            .spacing(16, 10)
+            .label(Label::themed("section", "Review window").tone(LabelTone::Subheading))
+            .column(calendar.view());
+        let right = Column::nested("attachments")
+            .spacing(16, 12)
+            .label(Label::themed("section", "Attachments").tone(LabelTone::Subheading))
+            .column(
+                FileUpload::new("upload", "Reference files")
+                    .native_drop(true)
+                    .view(),
+            )
+            .overlay(menu.view());
+        let mut ui = Ui::default();
+        ui.set_measured_view(
+            Column::new("proof", area)
+                .theme(theme)
+                .spacing(30, 16)
+                .label(Label::themed("title", "Publication review").tone(LabelTone::Heading))
+                .row(Row::new("body").spacing(0, 12).column(left).column(right)),
+            &mut text,
+        );
+        for label in ["Export proof", "Document"] {
+            let target = ui
+                .semantics()
+                .find(|node| node.label == label)
+                .unwrap()
+                .target;
+            ui.perform(target, Action::Activate);
+        }
+        assert!(ui.semantics().any(|node| node.label == "March 2028"));
+        assert!(
+            ui.semantics()
+                .any(|node| node.label == "PDF proof" && node.focused)
+        );
+        let mut scene = Scene::default();
+        scene.rect(area, area, theme.colors.background);
+        text.append_ui_sync(&mut scene, &mut ui)?;
+        capture.set_scale(scale);
+        gpu.invalidate_scene();
+        let path = dir.join(format!("{slug}.ppm"));
+        let mut first = (Vec::new(), Vec::new());
+        for repeat in [false, true] {
+            cpu.render_scaled(&scene, scale);
+            let mut soft = Vec::new();
+            cpu.write_ppm(&mut soft)?;
+            let mut pixels = Vec::new();
+            capture.write_ppm_vec(&mut gpu, &scene, &path, &mut pixels)?;
+            assert_eq!(pixels.len(), soft.len());
+            let max = pixels
+                .iter()
+                .zip(&soft)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            println!("{slug} repeat={repeat} max_cpu_gpu_rgb_delta={max}");
+            assert!(max <= 3);
+            if repeat {
+                assert!(first == (pixels, soft), "unstable repeat in {slug}");
+            } else {
+                std::fs::write(&path, &pixels)?;
+                std::fs::write(dir.join(format!("cpu-{slug}.ppm")), &soft)?;
+                first = (pixels, soft);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn planner(theme: Theme, name: &str) -> Column {
     let dense = matches!(name, "studio" | "enterprise");
     let space = if dense { 12 } else { 20 };

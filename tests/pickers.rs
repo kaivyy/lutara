@@ -45,6 +45,40 @@ fn two_months_and_time() {
 }
 
 #[test]
+fn arrow_navigation_across_leap_day_and_visible_months() {
+    let feb28 = Date::new(2028, 2, 28).unwrap();
+    let leap_day = Date::new(2028, 2, 29).unwrap();
+    let march = Date::new(2028, 3, 1).unwrap();
+    let july = Date::new(2028, 7, 1).unwrap();
+    let mut ui = Ui::default();
+    let picker = DatePicker::new("range", feb28).limits(feb28, july);
+    let bounds = Rect::new(0, 0, 640, 1000);
+    ui.set_view(Column::new("root", bounds).column(picker.view()));
+    assert!(picker.focus_date(&mut ui, leap_day));
+    assert!(
+        ui.dispatch(Input::Key(Key::ArrowRight, KeyState::Down))
+            .is_none()
+    );
+    assert_eq!(picker.navigation(&ui), Some(DateChange::Browse(march)));
+    let picker = picker.month(march);
+    ui.set_view(Column::new("root", bounds).column(picker.view()));
+    assert!(picker.focus_date(&mut ui, march));
+    assert_eq!(picker.navigation(&ui), None);
+    ui.dispatch(Input::Key(Key::ArrowLeft, KeyState::Down));
+    assert_eq!(picker.navigation(&ui), Some(DateChange::Browse(leap_day)));
+
+    let picker = picker.month(feb28).range(march).months(2);
+    ui.set_view(Column::new("root", bounds).column(picker.view()));
+    assert!(picker.focus_date(&mut ui, leap_day));
+    ui.dispatch(Input::Key(Key::ArrowRight, KeyState::Down));
+    assert_eq!(picker.navigation(&ui), None);
+    let n = ui.semantics().find(|node| node.focused).unwrap();
+    assert_eq!((n.label, n.selected), ("1 March 2028", Some(true)));
+    let id = ui.perform(n.target, Action::Activate).unwrap();
+    assert_eq!(picker.change(id), Some(DateChange::Select(march)));
+}
+
+#[test]
 fn calendar_keyboard_navigation_respects_limits_and_scope() {
     let date = |day| Date::new(2028, 2, day).unwrap();
     let bounded = DatePicker::new("delivery", date(12)).limits(date(9), date(24));

@@ -77,6 +77,34 @@ impl TextEngine {
             let mut style = node.leaf.text_style;
             let mut centered = false;
             let content = match &node.leaf.appearance {
+                Appearance::Overlay(spec) if spec.role == super::Role::MenuItem => {
+                    let mut text = self.paint_entry_node(
+                        scene,
+                        ui,
+                        node,
+                        index,
+                        clip,
+                        false,
+                        state,
+                        &mut style,
+                        &mut centered,
+                    );
+                    let mark = Rect::new(
+                        text.right().saturating_sub(12),
+                        text.top().saturating_add((style.line_height() - 12) / 2),
+                        12,
+                        12,
+                    );
+                    self.paint_icon(
+                        scene,
+                        mark,
+                        clip,
+                        crate::IconKind::ChevronRight,
+                        style.color,
+                    );
+                    text.set_right(mark.left().saturating_sub(4));
+                    text
+                }
                 Appearance::Overlay(spec) => {
                     self.paint_overlay_node(scene, node, clip, spec, state, &mut style)?
                 }

@@ -68,6 +68,13 @@ pub use ui::{
 
 #[doc(hidden)]
 pub mod __platform {
+    pub fn propose_dropped_file(
+        ui: &mut crate::Ui,
+        path: std::path::PathBuf,
+    ) -> Option<crate::ElementId> {
+        ui.propose_dropped_file(path)
+    }
+
     pub fn ime_allowed(ui: &crate::Ui) -> bool {
         ui.ime_allowed()
     }

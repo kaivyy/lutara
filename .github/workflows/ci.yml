@@ -60,7 +60,7 @@ jobs:
       - name: Verify lock provenance, 22 cross-platform feature graphs, and zero unsafe
         run: python3 tools/check-ci-isolation.py
       - name: Run core, UI, editor, and public API-only logic tests
-        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
       - name: Run logic-only beginner examples
         run: |
           cargo run --locked --no-default-features --example customize
@@ -84,7 +84,7 @@ jobs:
       - name: Test CPU renderer crate
         run: cargo test --locked -p lutara-render-cpu --features canvas
       - name: Test CPU headless, visualization, and public API render suite
-        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
 
   linux-workspace-and-package:
     name: Linux All-Features Check & Cargo Packaging
@@ -121,9 +121,9 @@ jobs:
         with:
           key: portable-${{ matrix.os }}
       - name: Verify portable logic and editor crates build and pass tests
-        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
       - name: Verify portable CPU headless profile compiles
-        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
   windows-native-compile-and-unit:
     name: Windows Native Feature Profiles & Unit Check (Non-Physical Host)
     # Enabled for integrated Windows native candidate verification (compile + unit checks).

@@ -129,6 +129,7 @@ pub(super) struct ButtonExtras {
     pub(super) tab_stretch: bool,
     pub(super) accessible_name: Option<String>,
     pub(super) calendar_day: Option<(u8, bool)>,
+    pub(super) accepts_file_drop: bool,
 }
 
 pub(super) enum ButtonAppearance {
@@ -160,6 +161,15 @@ impl Button {
     pub(crate) fn calendar_day(mut self, day: u8, selected: bool) -> Self {
         if let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
             extras.get_or_insert_with(Default::default).calendar_day = Some((day, selected));
+        }
+        self
+    }
+
+    pub(crate) fn accepts_file_drop(mut self, enabled: bool) -> Self {
+        if enabled && let ButtonAppearance::Themed { extras, .. } = &mut self.appearance {
+            extras
+                .get_or_insert_with(Default::default)
+                .accepts_file_drop = true;
         }
         self
     }

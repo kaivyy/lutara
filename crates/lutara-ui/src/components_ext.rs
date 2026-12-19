@@ -1782,8 +1782,8 @@ impl RangeSlider {
     }
 }
 
-/// Nested menu builder flattened deterministically with path separators onto Lutara's
-/// shared keyboard-accessible [`Overlay::dropdown`] stack.
+/// Build a dropdown with keyed branches and ordinary menu commands.
+/// Labels added with [`Self::group`] retain the flat path presentation.
 pub struct Submenu {
     key: &'static str,
     label: String,
@@ -1820,6 +1820,14 @@ impl Submenu {
     pub fn group(mut self, group_label: impl Into<String>, children: Vec<MenuItem>) -> Self {
         self.items
             .push(SubmenuEntry::Branch(group_label.into(), children));
+        self
+    }
+
+    /// Add a nested panel. Right arrow or activation opens it. Left arrow or
+    /// Escape closes it. Selecting a leaf reports its key to the root menu.
+    pub fn branch(mut self, id: u64, label: impl Into<String>, children: Vec<MenuItem>) -> Self {
+        self.items
+            .push(SubmenuEntry::Leaf(MenuItem::submenu(id, label, children)));
         self
     }
 

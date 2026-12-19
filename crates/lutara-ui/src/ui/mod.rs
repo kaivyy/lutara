@@ -358,6 +358,8 @@ pub struct Ui {
     revision: u64,
     open: Vec<overlay::Open>,
     command: Option<MenuChange>,
+    pub(crate) calendar_navigation: Option<(ElementId, crate::Date)>,
+    dropped_file: Option<(ElementId, std::path::PathBuf)>,
     resize: scroll::Resize,
     collection: scroll::CollectionTracker,
     layout: Layout,
@@ -502,6 +504,8 @@ impl Ui {
         let old_focus = self.focus;
         let old_origin = old_focus.and_then(|id| self.collection_origin(&self.layout, id));
         self.command = None;
+        self.calendar_navigation = None;
+        self.dropped_file = None;
         self.collection.navigation = None;
         self.drawings.clear();
         self.drawing_action = None;

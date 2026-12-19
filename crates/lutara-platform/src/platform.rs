@@ -822,6 +822,15 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     self.dispatch(Input::PointerMove { x, y });
                 }
             }
+            WindowEvent::DroppedFile(path) if live.drawable() => {
+                if let Some(id) = __platform::propose_dropped_file(&mut self.ui, path) {
+                    self.activate.call(id, &mut self.ui);
+                    let _ = self.ui.take_dropped_file(id);
+                    self.sync_ime();
+                    self.sync_cursor();
+                    self.sync_accessibility();
+                }
+            }
             WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
                 self.dispatch(Input::PreeditRange {
                     text: &text,
