@@ -16,6 +16,12 @@ Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain 
 | `native-clipboard` | Off | Linux and experimental Windows | `+ arboard =3.7.0` (defaults off) | Lazy X11 or Win32 text clipboard. No Wayland data-control or image feature. |
 | `accessibility` | Off | Linux and experimental Windows | `+ accesskit =0.25.2`, `accesskit_unix =0.24.2` (`async-io`) or `accesskit_windows =0.35.3` | Strictly opt-in AT-SPI or UIA bridge. Never enabled in default builds. |
 
+The unreleased single-window desktop path forwards a file drop to an opt-in
+`FileUpload` through its Browse activation. The framework passes the path to the
+application and performs no filesystem I/O. Deterministic routing tests cover
+ambiguity, disabled controls and modal blocking. Physical X11, Wayland and
+Windows desktop drop behavior remains unqualified.
+
 ## Verified Active Package Counts
 
 Measured offline via `cargo tree -p lutara --locked --offline --target x86_64-unknown-linux-gnu --no-default-features -e normal,build,dev` and checked via [tools/verify-cpu-inputs.py](../tools/verify-cpu-inputs.py):
@@ -85,7 +91,7 @@ The [accent, material, and glass builders](architecture.md#local-accents-and-mot
 
 For non-equivalence across Windows `WorkingSetPrivate` / `WorkingSetPeak` / `GPUProcessMemory`, Linux `PSS` / `VmRSS` / `VmHWM`, Session `0` offscreen limits (verified on `windows-native-compile-and-unit` CI & local Session `0` DX12) vs Console Session `1+` (currently `BLOCKED` by SID mismatch under zero-impersonation rules; narrow `InteractiveToken` SID-matched Task Scheduler policy), the hardware attribution ladder (`b0`–`b13`), and Phase 5 (`P5-P0`..`P5-I` + `P5-R`) provisional vs stretch targets, see [performance methodology](performance-methodology.md).
 
-## Phase 4F development (`0.1.0-dev.5` prepared)
+## Phase 4F and the published `0.1.0-dev.5` preview
 
 [4F compositions and chart widgets](component-catalog.md) use existing profiles (`0` new external crates; `329` locked pins unchanged). Diff rows and gradient controls use `editor`. Declarative and low-level chart marks use `visualization` (`cpu-headless` / `desktop-gpu` for pixels). Constructing groups does not enable native services. Windows and Linux graph checks do not qualify physical input, presentation or assistive technology.
 

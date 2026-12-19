@@ -1,6 +1,6 @@
 # Lutara — Engineering Constitution
 
-**Current directive.** Public preview `0.1.0-dev.5` is live across seven crates (`v0.1.0-dev.5`, `bfa97e9`). Qualify post-dev.5 Phase 4F work against the published baseline, then follow [current priorities](ROADMAP.md) through Phase 5, 4D, 6 and 7. Keep owner review, physical platforms, performance and release gates independent. Check the [API vocabulary](docs/api-design-guidelines.md) and run `python3 -B tools/components.py` before advertising an API. Keep unreleased entry points distinct from published contracts. Use the reviewed release list independently from Cargo graph discovery.
+**Current directive.** Public preview `0.1.0-dev.5` is live across seven crates (`v0.1.0-dev.5`, `bfa97e9`). Qualify post-dev.5 Phase 4F work against the published baseline, then follow [current priorities](ROADMAP.md) through Phase 5, 4D, 6 and 7. Keep owner review, physical platforms, performance and release gates independent. Check the [API vocabulary](docs/api-design-guidelines.md) and run `python3 -B tools/components.py` before advertising an API. Keep unreleased entry points distinct from published contracts. Use the reviewed release list independently from Cargo graph discovery. Preserve byte-exact enhanced-scene output when optimizing CPU effects. Compare public and development binaries with paired release workloads. Keep physical drop and assistive-technology qualification separate from deterministic dispatch.
 
 ## Identity
 

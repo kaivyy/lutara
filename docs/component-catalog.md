@@ -33,7 +33,7 @@ Keyboard actions on composites apply to their individual children.
 | ButtonGroup | ButtonGroup::new | new | **Unreleased entry point.** Bordered toolbar group of related command/view buttons (`Row::toolbar` preserved) with selected highlight, active/inactive `ButtonStyle`, and optional blur/glass surface |
 | InlineEdit | InlineEdit::new | new | **Unreleased entry point.** Click-to-edit inline text field: compact `trigger` button expands into `input` `TextInput` plus `save`/`cancel` buttons; app owns committed string and editing flag |
 | PasswordStrength | PasswordStrength::new | new | **Unreleased entry point.** Redacted `PasswordInput` (`password`) paired with 4-segment strength bar, localized level badge, rule checklist, and pure `PasswordStrength::score` helper |
-| FileUpload | FileUpload::new | new | **Unreleased entry point.** Pure UI file drop-zone card (`browse`) and keyed upload queue (`retry`/`remove` buttons and `ProgressBar`/status badges). Zero filesystem I/O |
+| FileUpload | FileUpload::new | new | **Unreleased entry point.** Drop-zone card and keyed upload queue. Opt into desktop file proposals with `native_drop(true)` and consume the path with `Ui::take_dropped_file`. Zero filesystem I/O |
 | ToggleGroup | ToggleGroup::new | new | Single- or multi-choice toggle bar with customizable active/inactive variants, `ButtonStyle`, and optional `.liquid_glass(...)` |
 | CopyButton | CopyButton::new | new | Stateful copy trigger with crisp `Copy`/`Check` icons (`.icons(...)` / `.no_icon()`), customizable idle/copied text and button style |
 | Label | Label::themed | existing | Heading (700), subheading (600), body, muted or caption tone with `.text()`, `.color()`, `.font_size()`, `.text_style()`, and `.align(TextAlign)` |
@@ -57,7 +57,7 @@ Keyboard actions on composites apply to their individual children.
 | MultiSelect | MultiSelect::new | new | Search, selection summary and removable checks up to 128 unique IDs (`SelectOption`, localized labels); use `List::checklist` for larger sources |
 | ComboBox | ComboBox::new | new | Searchable `TextInput` paired with filtered `Overlay::select` menu up to 128 options, customizable placeholder/trigger |
 | Autocomplete | Row::suggestions | composed | Local query and explicit results menu, no asynchronous completion or inline IME candidate list |
-| DatePicker | DatePicker::new | new | Monday-first Gregorian month (years 1–9999) with crisp chevron nav icons (overridable via `.nav_labels()`), centered headers, and customizable month/weekday/variant styles. Development adds in-month arrow focus, semantic date labels and inclusive limits. Numeric entry remains available via `Row::date_picker` |
+| DatePicker | DatePicker::new | new | Monday-first Gregorian month (years 1–9999) with crisp chevron nav icons (overridable via `.nav_labels()`), centered headers, and customizable month/weekday/variant styles. Development adds across-month arrow proposals, up to three displayed months, semantic date labels and inclusive limits. Numeric entry remains available via `Row::date_picker` |
 | DateFields | Row::date_picker | composed | Direct Gregorian numeric entry |
 | TimeFields | Row::time_picker | composed | Direct 24-hour numeric entry |
 | DateRangePicker | DateRange::picker | composed | Anchor and second date in either order. App commits proposals |
@@ -83,7 +83,7 @@ Keyboard actions on composites apply to their individual children.
 | MenuBar | Row::menu_bar | existing | Accepts dropdowns |
 | DropdownMenu | Overlay::dropdown | existing | Arrow navigation, Enter and Escape |
 | ContextMenu | Overlay::context_menu | existing | Shared menu stack |
-| Submenu | Submenu::new | new | Nested menu groups flattened deterministically with customizable separator onto shared `Overlay::dropdown` |
+| Submenu | Submenu::new | new | Groups stay flat with customizable separators. Development adds real nested branches with `Submenu::branch` and `MenuItem::submenu` |
 | Pagination | Pagination::new | new | One-based previous and next with customizable nav/of labels (`Row::pagination` preserved) |
 | Stepper | Stepper::new | new | Back and continue with customizable step/nav labels (`Row::stepper` preserved) |
 | CommandPalette | editor::CommandRegistry::search | enhanced | Stable top 12, pair with workspace::command_palette |
@@ -136,7 +136,7 @@ Keyboard actions on composites apply to their individual children.
 | Kbd | Kbd::new | new | Keyboard shortcut keycap badge with customizable text and typography |
 | KeyValue | KeyValue::new | new | Aligned key-value display row with customizable key/value typography |
 | SectionHeader | SectionHeader::new | new | Section heading with optional subtitle and trailing action button |
-| Calendar | DatePicker::view | composed | Month navigation via buttons. No locale or grid role |
+| Calendar | DatePicker::view | composed | Month buttons and up to three consecutive months in development. Applications supply localized labels. Uses individual button roles |
 | Countdown | Countdown::new | new | **Unreleased entry point.** Application-owned remaining-time tiles (`CountdownStyle::{Boxed, Inline}`), customizable unit labels, optional `completed_text`, zero background timers |
 | Timeline | ActivityTimeline::new | new | **Unreleased entry point.** Chronological vertical event feed (`TimelineEntry`, `TimelineEntryState::{Done, Active, Pending}`) with rail connectors, status dots, timestamps, and details (distinct from `editor::TimelineState`) |
 | ImageCompare | ImageCompare::new | new | **Unreleased entry point.** Interactive before/after split preview canvas (`RgbaImage` or swatches) paired with accessible `split` `Slider` (`0..=100%`) |

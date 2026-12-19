@@ -5,7 +5,10 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
-- Gregorian calendars on the development branch expose full date labels, committed selection, optional inclusive limits, and in-month keyboard focus movement. Existing numeric date entry remains available.
+- Gregorian calendars on the development branch expose full date labels, committed selection, optional inclusive limits, and keyboard focus movement within and across months. `DatePicker::months` displays up to three consecutive months. Applications can accept a browse proposal and restore date focus after rebuilding. Existing numeric date entry remains available.
+- Dropdowns and context menus support nested `MenuItem::submenu` branches and shared pointer and keyboard dismissal.
+- `FileUpload::native_drop` opts a Browse control into window file proposals. Applications consume a path with `Ui::take_dropped_file`.
+- CPU shadow rasterization blends constant-coverage spans without repeating distance calculations per pixel.
 - Component pixel fixtures support Linux Vulkan and experimental Windows DX12. Qualification records distinguish offscreen execution and physical presentation.
 - Offscreen capture cleans up its mapping after capture errors. Repeated identical motion masks avoid buffer uploads.
 - The component index distinguishes unreleased entry points from dev.5. Release preflight checks the complete package plan for existing versions before requesting upload credentials.

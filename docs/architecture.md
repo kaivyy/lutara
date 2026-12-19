@@ -8,11 +8,32 @@ Lutara is structured as an acyclic Cargo workspace under `#![forbid(unsafe_code)
 | --- | --- | --- | --- |
 | `crates/lutara-core` (`src/{lib,accent,fx,fx/crop,image,scene,style}.rs`) | Always on (`0` external crates) | *(none)* | Backend-neutral `Rect`, `Color` (with `luminance` & `contrast_ratio`), `Gradient`, `RgbaImage`, ordered 2D `Scene`, `EffectDiagnostic`/`EffectLimit`/`EffectOutcome`, `BackdropBlur`, `LiquidGlass`, `FlutedGlass`, `Ramp`, `MultiGradient`, `Accent`/`Electric`/`Glow`/`Light`/`Mesh`/`Material`/`Ripple`, WCAG AA `Theme`/`Palette` (17 tokens)/`Typography`/`Spacing`, `LabelTone`, `ButtonVariant`/`ButtonSize`/`ButtonStyle`, `CardStyle`, `BadgeVariant`, plus `#[doc(hidden)] pub mod internal` keeping geometry and image invariants encapsulated. |
 | `crates/lutara-ui` (`src/core.rs`, `src/text.rs`, `src/ui/*`) | Always on (`text` feature enables `cosmic-text`) | `lutara-core` | Typed builders, composite scoped identity (`ElementId`), private Taffy flex resolution (`flow.rs`, `layout.rs`), fixed-extent `List`/`Table`/`ScrollArea` mounting, shared grapheme/BiDi editor, stacked `Overlay` management, dispatch, generalized spring/eased motion clock (`Easing`, `Spring`), semantic tree export, ordered `Scene` assembly, and single `TextEngine` (`#[cfg(feature = "text")]`) with native physical-scale HiDPI glyph mask reuse (`set_scale`/`mask_stats`). |
-| `crates/lutara-render-cpu` (`src/{lib,accent,glass}.rs`) | Enabled by `cpu-headless`, `desktop-cpu` or `visualization` | `lutara-core` | `CpuSurface` (`render`, `render_scaled`) using `tiny-skia` (`Pixmap`, source-over fills, clips, physical-scale masks, rounded gradients/shadows), cropped reduced backdrop glass, non-refractive liquid/fluted fallback, bounded foreground blur, hoisted analytic accent/material rasterizer, auto-trim & 4x shrink hysteresis, and P6 PPM export. Zero GPU or UI dependencies. |
+| `crates/lutara-render-cpu` (`src/{lib,accent,glass,shadow}.rs`) | Enabled by `cpu-headless`, `desktop-cpu` or `visualization` | `lutara-core` | `CpuSurface` (`render`, `render_scaled`) using `tiny-skia` (`Pixmap`, source-over fills, clips, physical-scale masks, rounded gradients and constant-coverage span blending for shadows), cropped reduced backdrop glass, non-refractive liquid/fluted fallback, bounded foreground blur, hoisted analytic accent/material rasterizer, auto-trim & 4x shrink hysteresis, and P6 PPM export. Zero GPU or UI dependencies. |
 | `crates/lutara-render-gpu` (`src/{lib,accent,glass,offscreen}.rs`, `src/{vertex,quad,accent,glass}.wgsl`) | Linux `desktop-gpu` + experimental Windows DX12 (`window` feature adds `winit`) | `lutara-core` | `SceneRenderer` (60 B instanced `wgpu` quad pipeline, packed mask/image upload prefix reuse, 1:1 physical HiDPI masks, lazy ordered backdrop/fluted/foreground-blur passes sharing one `16 MiB` pool, lazy analytic accent/material pipeline, `m3_16k` allocator/descriptor policy with unified `DevicePolicyInfo` & `AllocatorReportSummary`), `Renderer` surface wrapper under `window`, `#[doc(hidden)] pub mod offscreen` readback harness, and unsupported-target guards. |
 | `crates/lutara-platform` (`src/{lib,platform,multi_window,soft,clipboard,accessibility}.rs`, bundled `THIRD_PARTY_NOTICES.md`, `BSL-1.0-LICENSE`) | Linux `desktop-gpu`/`desktop-cpu`/`native-clipboard`/`accessibility` + experimental Windows Win32/UIA/clipboard | Optional `lutara-core`, `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu` | Concrete non-generic `Desktop` `winit` event loop & `run_*_concrete` (`platform.rs`), non-generic multi-window coordinator (`multi_window.rs`, eliminating downstream generic monomorphization), HiDPI-aware `SoftPresenter` (`soft.rs` via `softbuffer`), lazy clipboard (`clipboard.rs` via `arboard =3.7.0`), opt-in accessibility (`accessibility.rs` via `accesskit` + `accesskit_unix` / `accesskit_windows`), and unsupported-target guards. Zero dependencies with `--no-default-features`. |
 | `lutara` root facade (`src/lib.rs`, `src/accents.rs`, `src/phase4c1.rs`, `src/gpu/offscreen.rs`, `examples/`) | Always on (`0` direct external crates) | `lutara-core`, `lutara-ui`, optional `lutara-editor`/backends/platform | Public typed API re-exports matching the single developer facade, Cargo feature propagation, non-Linux compile guards in `0.1.0-dev.2` (Windows DX12/Win32 gated in unreleased `platform/windows-native`), runnable examples, and cross-crate CPU/GPU offscreen qualification tests. |
 | `crates/lutara-editor` (`src/{timeline,node_graph,inspector,hierarchy,commands,gizmo,assets,linked,diff,gradient}.rs`) | Enabled by `editor` or `visualization` (`0` extra external crates) | `lutara-core`, `lutara-ui` | Optional application-owned editor toolkit models (`TimelineState`, `NodeGraphState`, `PropertyInspector`, `SceneHierarchy`, `CommandRegistry`, `GizmoState`, `ThumbnailCache`, `LinkedSession`). |
+
+## Menu, calendar and desktop file proposals
+
+The shared overlay stack mounts only the open path of a hierarchical menu.
+Child panels use the same clipping, geometry, dispatch and accessibility nodes
+as the parent. Menu leaves route the original root command key. Branch depth is
+bounded at four. Use unique sibling keys and distinct command keys when the
+application must distinguish commands across branches.
+
+Calendar state belongs to the application. Display up to three consecutive
+months, read `DatePicker::navigation` after dispatch for an arrow that exits
+the displayed months, and install the accepted view before restoring date
+focus. No locale service or native date picker is used.
+
+The single-window desktop event loop translates the native drop into a Browse
+activation. An opt-in, visible enabled upload control receives one proposed
+path. Focus disambiguates when several targets qualify. A blocking overlay
+keeps underlying controls out of routing. The application takes the path while
+handling that activation. Path validation, opening files and upload quotas
+belong to the application. Physical drop handling and multi-window routing
+have separate qualification requirements.
 
 ## Core Architectural Invariants
 

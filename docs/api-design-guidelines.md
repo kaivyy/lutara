@@ -73,8 +73,8 @@ snapshot. Keep decorative marks out of the focus chain.
 | editor::gradient_editor | NumericInput or fixed Label plus color sliders | numeric_change and slider_change | One selected stop and bounded ramp |
 | editor::AssetBrowserState::matches | Data iterator | Caller controls query and selection | Lazy linear scan |
 | editor::CommandRegistry::search | Ranked results | Caller mounts command palette | Scans commands, keeps up to 12 |
-| DatePicker::new | Month label and individual day buttons | Tab then Space or Enter, DateChange::Browse or Select. The development branch also supports in-month arrows and Home/End | At most 31 day buttons |
-| DatePicker::view | Child buttons, no ARIA grid | Route fresh activations through change. The development branch supports an inclusive limits interval | One month |
+| DatePicker::new | Month label and individual day buttons | Tab then Space or Enter, DateChange::Browse or Select. Development arrows propose a browse when crossing outside the displayed months. Home/End select the first or last available day of the current month for focus | At most three months with up to 31 day buttons each |
+| DatePicker::view | Child buttons, no ARIA grid | Route activated buttons through `change`. Poll `navigation` after a dispatch. Accept by rebuilding with `month`, then call `focus_date` | One month by default, at most three |
 | DateRange::picker | Same buttons with highlighted interval | First click anchors, second completes, next restarts | Two dates |
 | MultiSelect::new | Query, summary and checkbox rows | Clear query or uncheck with Space. Commit by item ID | Up to 128 options |
 | Row::time_choices | Hour, minute and menu | Numeric edit or menu_change in minutes since midnight | Up to six presets |
@@ -97,7 +97,7 @@ snapshot. Keep decorative marks out of the focus chain.
 | OtpInput::new | 4–8 single-slot TextInput or PasswordInput | Tab across slots, sanitize_paste helper | 4–8 input slots |
 | ComboBox::new | Query TextInput plus filtered Select overlay | take_text_change + menu_change on select | Input plus up to 32 mounted options |
 | RangeSlider::new | Interval bar plus lower/upper Sliders | Arrows, Home, End, slider_change on lower/upper | One progress bar plus two rails |
-| Submenu::new | Flattened grouped Dropdown overlay | Arrow keys, Enter, Escape, menu_change | Shared overlay menu |
+| Submenu::new | Grouped Dropdown overlay, with nested branches in development | Right or activation opens branches, Left and Escape restore parent focus, leaf activation proposes `menu_change` | Mounts open panels only, up to four branch levels |
 | Drawer::new | Edge-anchored modal Dialog overlay | Escape or close action (key 0), lazy content | Mounted only while open |
 | Sheet::new | Anchored sheet Dialog with title/description | Escape or close action (key 0), lazy content | Mounted only while open |
 | HoverCard::new | Rich preview Popover overlay | Activate trigger, Escape dismisses, lazy content | Mounted only while open |
@@ -140,7 +140,7 @@ snapshot. Keep decorative marks out of the focus chain.
 | ImageCompare::new | Custom split before/after canvas plus `split` Slider (`0..=100`) | Arrow/Home/End/pointer `slider_change` on `split` updates comparison position | One graphic canvas plus one slider |
 | ActivityTimeline::new | Column of keyed event Rows with rail marker graphic, timestamp, detail | Display only; caller supplies ordered `TimelineEntry` records | Mounted entries plus rail graphics |
 | FileCard::new | Card with thumbnail/icon, filename/meta, optional Badge, `star` and `action` Buttons | Activate `star` or `action` button keys | One card with up to two buttons |
-| FileUpload::new | Drop-zone Card (`browse`) plus keyed file queue Cards (`retry`/`remove`, progress) | Activate `browse`, per-file `retry`, or `remove`; zero filesystem I/O | Drop zone card plus mounted file cards |
+| FileUpload::new | Drop-zone Card (`browse`) plus keyed file queue Cards (`retry`/`remove`, progress) | Activate `browse`, `retry`, or `remove`. The opt-in desktop drop receiver proposes a path under the Browse ID. Consume it before dispatching or rebuilding. The application owns validation and I/O | Drop zone card plus mounted file cards |
 | SortableList::new | Column of keyed item Cards (`rank`, label, `up`/`down`/`remove` Buttons) | Activate `up`/`down`/`remove` within item scope (`item = id`) | Mounted item cards |
 | LoadingOverlay::new | Stack wrapping caller `Column`; active mode adds dim veil, `Spinner` Card, optional `cancel` | Activate `cancel` when shown; zero extra nodes or redraws when inactive | Zero overhead inactive; veil + spinner card when active |
 | AutosaveIndicator::new | Row with status icon/label, active `Spinner` only in `Saving`, `retry` Button in `Error` | Activate `retry` on error; zero idle redraws in settled states | Single compact row; spinner mounted only in `Saving` |
