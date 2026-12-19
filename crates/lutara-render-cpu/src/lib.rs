@@ -709,11 +709,10 @@ impl CpuSurface {
             self.pixels.width(),
             self.pixels.height()
         )?;
-        let mut row = Vec::with_capacity(self.pixels.width() as usize * 3);
+        let mut row = vec![0; self.pixels.width() as usize * 3];
         for pixels in self.rgba().chunks_exact(self.pixels.width() as usize * 4) {
-            row.clear();
-            for pixel in pixels.chunks_exact(4) {
-                row.extend_from_slice(&pixel[..3]);
+            for (rgb, rgba) in row.chunks_exact_mut(3).zip(pixels.chunks_exact(4)) {
+                rgb.copy_from_slice(&rgba[..3]);
             }
             output.write_all(&row)?;
         }

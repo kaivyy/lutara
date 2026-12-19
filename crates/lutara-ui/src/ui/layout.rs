@@ -961,6 +961,8 @@ pub(super) struct GroupNode {
 
 #[derive(Default)]
 pub(super) struct Layout {
+    // Only the inputs to a flat, stretched column. Geometry stays in committed nodes.
+    flat_column: Option<(Rect, i32, i32)>,
     #[cfg(test)]
     pub(super) solve_counts: super::flow::Counts,
     pub(super) nodes: Vec<Node>,
@@ -968,6 +970,14 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    #[cfg(feature = "text")]
+    pub(super) fn previous_node(&mut self, index: usize, id: ElementId) -> Option<&mut Node> {
+        if self.nodes.get(index).is_some_and(|n| n.leaf.id == id) {
+            return self.nodes.get_mut(index);
+        }
+        self.nodes.iter_mut().find(|n| n.leaf.id == id)
+    }
+
     /// Nearest enclosing scroll-viewport or root visible clip for floating lenses
     /// that intentionally swell slightly past their immediate compact track padding.
     #[cfg(feature = "text")]
@@ -994,6 +1004,14 @@ impl Layout {
     }
 
     pub(super) fn resolve(view: Column, measure: &mut Measure<'_>) -> Self {
+        Self::resolve_again(view, measure, None)
+    }
+
+    pub(super) fn resolve_again(
+        view: Column,
+        measure: &mut Measure<'_>,
+        previous: Option<&Self>,
+    ) -> Self {
         let mut bounds = view
             .bounds
             .expect("root column requires explicit bounds")
@@ -1012,6 +1030,27 @@ impl Layout {
             viewport: bounds,
         }
         .group(view.group, Axis::Vertical, 0, Parent::default());
+        // Mount first, so key validation, content and semantic state are always fresh.
+        // Fixed-height, full-width leaves depend only on position in the column.
+        if let Some(old) = previous
+            && layout.flat_column.is_some()
+            && old.flat_column == layout.flat_column
+            && old.groups.len() == 1
+            && old.nodes.len() == layout.nodes.len()
+            && layout
+                .nodes
+                .iter()
+                .zip(&old.nodes)
+                .all(|(a, b)| a.leaf.size(0).1 == b.leaf.size(0).1)
+        {
+            layout.groups[0].geometry.layout_bounds = old.groups[0].geometry.layout_bounds;
+            layout.groups[0].geometry.visible_bounds = old.groups[0].geometry.visible_bounds;
+            for (node, prior) in layout.nodes.iter_mut().zip(&old.nodes) {
+                node.bounds = prior.bounds;
+                node.visible = prior.visible;
+            }
+            return layout;
+        }
         plan.solve(&mut layout, bounds, measure);
         let root_clip = bounds.intersect(bounds);
         layout.place(
@@ -1217,6 +1256,30 @@ impl Mount<'_> {
             || group.scroll.is_some()
             || group.is_radio
             || group.collection_row.is_some();
+        if index == 0
+            && !has_owner
+            && !internal
+            && group.split.is_none()
+            && group.widths.is_empty()
+            && !group.children.is_empty()
+            && matches!(
+                group.flow,
+                Flow {
+                    align: Align::Start,
+                    justify: Justify::Start,
+                    wrap: false,
+                    height: None,
+                    flex_height: None,
+                    margin: 0
+                }
+            )
+            && group
+                .children
+                .iter()
+                .all(|child| matches!(child, Child::Leaf(_)))
+        {
+            self.layout.flat_column = Some((self.viewport, padding, gap));
+        }
         let row_index = group.collection_row.map(|(i, _, _)| i);
         let is_table_row = matches!(group.collection_row, Some((_, super::Role::Row, _)));
         let is_header = group.is_header;
@@ -1417,6 +1480,14 @@ impl Mount<'_> {
                         if let Some(tg) = table_group {
                             self.layout.groups[tg].headers.push(node.leaf.id);
                         }
+                    }
+                    if intrinsic
+                        || matches!(
+                            node.leaf.appearance,
+                            Appearance::Visual(_) | Appearance::Label { wrap: true, .. }
+                        )
+                    {
+                        self.layout.flat_column = None;
                     }
                     self.plan.leaf(i, self.layout.nodes.len(), &node, intrinsic);
                     self.layout.nodes.push(node);

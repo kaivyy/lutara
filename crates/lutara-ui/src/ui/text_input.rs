@@ -257,6 +257,12 @@ impl Field {
         }
     }
 
+    #[cfg(feature = "text")]
+    pub(super) fn wrap_width(&self, bounds: Rect, style: TextStyle) -> i32 {
+        let content = self.content_for(bounds, style);
+        content.right().saturating_sub(content.left()).max(1)
+    }
+
     pub(super) fn content_for(&self, bounds: Rect, style: TextStyle) -> Rect {
         let frame = self.frame_for(bounds, style);
         if matches!(self.kind, Kind::Area(_)) {

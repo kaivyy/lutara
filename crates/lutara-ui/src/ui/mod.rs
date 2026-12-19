@@ -72,8 +72,6 @@ pub use slider::{CircularSlider, Slider, SliderState};
 pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
 
 use crate::Rect;
-#[cfg(feature = "text")]
-use crate::core::RectExt;
 use crate::core::TextStyleExt;
 use layout::Layout;
 
@@ -411,7 +409,11 @@ impl Ui {
         {
             self.measured_by = std::sync::Weak::new();
         }
-        self.install(Layout::resolve(view, &mut Self::estimate_measure));
+        self.install(Layout::resolve_again(
+            view,
+            &mut Self::estimate_measure,
+            Some(&self.layout),
+        ));
     }
 
     #[cfg(feature = "text")]
@@ -421,8 +423,7 @@ impl Ui {
         style: TextStyle,
         text: &mut crate::TextEngine,
     ) {
-        let content = field.content_for(bounds, style);
-        let width = content.right().saturating_sub(content.left()).max(1);
+        let width = field.wrap_width(bounds, style);
         let value = field.display();
         let points = text.styled_positions(
             field.runs(),
@@ -455,27 +456,28 @@ impl Ui {
 
     #[cfg(feature = "text")]
     pub fn set_measured_view(&mut self, view: Column, text: &mut crate::TextEngine) {
-        let mut layout =
-            Layout::resolve(view, &mut |s, style, width| text.measure(s, style, width));
+        let mut layout = Layout::resolve_again(
+            view,
+            &mut |s, style, width| text.measure(s, style, width),
+            Some(&self.layout),
+        );
         let engine = std::sync::Arc::downgrade(&text.identity);
         let reuse = self.measured_by.ptr_eq(&engine);
         self.measured_by = engine;
-        for node in &mut layout.nodes {
+        for (index, node) in layout.nodes.iter_mut().enumerate() {
             if let components::Appearance::TextInput(field) = &mut node.leaf.appearance
                 && node.visible.is_some()
             {
                 let style = node.leaf.text_style;
                 // Move only the previous matching field's positions. No document cache.
                 if reuse
-                    && let Some(old) = self
-                        .layout
-                        .nodes
-                        .iter_mut()
-                        .find(|n| n.leaf.id == node.leaf.id)
-                    && old.bounds == node.bounds
+                    && let Some(old) = self.layout.previous_node(index, node.leaf.id)
                     && old.leaf.text_style == style
                     && let components::Appearance::TextInput(prev) = &mut old.leaf.appearance
                     && prev.kind == field.kind
+                    // Stops are local coordinates. Only multiline shaping takes a width.
+                    && (!matches!(field.kind, forms::Kind::Area(_))
+                        || prev.wrap_width(old.bounds, style) == field.wrap_width(node.bounds, style))
                     && prev.value == field.value
                     && prev.runs() == field.runs()
                     && !prev.stops.is_empty()

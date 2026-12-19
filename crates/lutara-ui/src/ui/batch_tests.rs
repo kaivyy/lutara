@@ -1119,3 +1119,23 @@ fn repeated_lifecycle_resize_theme_overlay_collection_text_and_motion_stay_bound
     assert!(!ui.advance_motion(Duration::from_secs(5)));
     assert!(!ui.needs_redraw());
 }
+
+#[cfg(feature = "text")]
+#[test]
+fn measured_notes_reuse_local_positions_after_translation_and_reorder() {
+    let font = include_bytes!(
+        "../../../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+    );
+    let mut text = crate::TextEngine::new(font, "IBM Plex Sans").unwrap();
+    let mut ui = Ui::default();
+    let area = || TextArea::new("a", "Title", "word one two three four five", 4);
+    ui.set_measured_view(root(160, 400).text_area(area()), &mut text);
+    let ptr = ui.layout.nodes[0].leaf.field().unwrap().stops.as_ptr();
+    ui.set_measured_view(
+        Column::new("root", Rect::new(20, 30, 160, 400))
+            .button(Button::themed("b", "Go"))
+            .text_area(area()),
+        &mut text,
+    );
+    assert_eq!(ptr, ui.layout.nodes[1].leaf.field().unwrap().stops.as_ptr());
+}
