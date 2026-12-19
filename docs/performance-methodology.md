@@ -219,3 +219,24 @@ rounded rectangles into a translated surface and checked the complete output.
 A full-size tile added a copy. Backdrop dependencies, damage propagation,
 animation and arbitrary clips still require validation before partial redraw
 can enter the renderer.
+
+For a separate renderer-free check on `332efee`, build the `rich_text`
+example with `--no-default-features` using a new target for each profile.
+Edit the label and restore it, then change history depth from 16 to 15
+**in the disposable copy only** and restore it. The observed values below
+are supervised wall seconds on one Linux i3-8100T host (Rust 1.100.1).
+The app row uses Cargo's own seconds because the supervisor's sampling
+interval dominates subsecond tasks.
+
+| Work | Standard release | Incremental override |
+| --- | ---: | ---: |
+| Empty target, one build | 24.708 | 27.127 |
+| Warm no-op | 1.334 | 1.337 |
+| Label edit / restore, Cargo only | 0.46 / 0.53 | 0.22 / 0.22 |
+| Document edit / restore | 21.343 / 22.361 | 4.195 / 4.273 |
+| Incremental directory after restore, allocated bytes | 4,096 | 70,602,752 |
+| Stripped example, bytes | 843,992 | 858,584 |
+
+The two examples measure different feature graphs and edit locations.
+Keep the earlier CPU capture workload as its own series. These observations
+support a local iteration option, with no change to the release profile.

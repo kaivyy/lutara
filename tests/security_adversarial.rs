@@ -330,3 +330,35 @@ fn cpu_headless_renders_clipped_gradients_and_images_without_panic() {
     surface.render(&scene);
     assert_eq!(surface.rgba().len(), 64 * 64 * 4);
 }
+
+#[test]
+fn replacing_clipped_forms_matches_fresh_layout_and_expires_old_actions() {
+    // Each pair changes values and order without moving slots. The next pair
+    // changes geometry, including narrow clips and extreme logical origins.
+    let mut ui = Ui::default();
+    for i in 0..256 {
+        let x = [0, -17, i32::MAX - 32, i32::MIN + 32][i % 4];
+        let build = |reverse| {
+            let (a, b) = if reverse { ("b", "a") } else { ("a", "b") };
+            Column::new("panel", Rect::new(x, 5, 1 + i as i32, 9 + (i % 96) as i32))
+                .spacing((i % 7) as i32, (i % 13) as i32)
+                .checkbox(Checkbox::new(a, "First", reverse))
+                .checkbox(Checkbox::new(b, "Second", !reverse))
+        };
+        ui.set_view(build(false));
+        let stale = ui.semantics().next().map(|n| n.target);
+        ui.set_view(build(true));
+        let mut fresh = Ui::default();
+        fresh.set_view(build(true));
+        let snapshot = |ui: &Ui| {
+            ui.semantics()
+                .map(|n| (n.id, n.layout_bounds, n.bounds, n.checked))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(snapshot(&ui), snapshot(&fresh));
+        if let Some(old) = stale {
+            assert_eq!(ui.perform(old, Action::Focus), None);
+            assert!(!ui.semantics().any(|n| n.focused));
+        }
+    }
+}
