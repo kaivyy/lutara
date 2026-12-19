@@ -69,3 +69,9 @@ can miss the lifetime peak. Use independent lifetime peak counters where needed.
 Match the CPU model, target triple, feature set, build profile and GPU driver
 for paired records. A process exit duration includes startup and any capture
 or file output performed by that workload. Frame latency requires frame events.
+
+For UI edit trials retain the modified source scope, profile overrides, target
+reuse policy, paired order and Cargo timing sections with the observations.
+Keep uninstrumented linker time unknown. Record isolated linker wrappers as
+separate trials. Keep the per-client DRM system-memory region distinct from
+process RSS and dedicated hardware memory.

@@ -98,3 +98,9 @@ For non-equivalence across Windows `WorkingSetPrivate` / `WorkingSetPeak` / `GPU
 ## Phase 4F picker contracts (`0.1.0-dev.5`)
 
 Calendar and search compositions use the default logic profile. Their child roles do not establish a native calendar accessibility bridge.
+
+Development-only attributed notes use the default logic profile and existing
+text-enabled renderer profiles. Linux and Windows share the multiline AccessKit
+mapping. Physical IME, screen readers and window-specific file drops require live
+testing. Windows qualification is suspended pending confirmed credential rotation,
+verified SSH authentication and, for interactive presentation, a matching session.

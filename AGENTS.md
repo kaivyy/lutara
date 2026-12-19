@@ -1,6 +1,6 @@
 # Lutara — Engineering Constitution
 
-**Current directive.** Public preview `0.1.0-dev.5` is live across seven crates (`v0.1.0-dev.5`, `bfa97e9`). Qualify post-dev.5 Phase 4F work against the published baseline, then follow [current priorities](ROADMAP.md) through Phase 5, 4D, 6 and 7. Keep owner review, physical platforms, performance and release gates independent. Check the [API vocabulary](docs/api-design-guidelines.md) and run `python3 -B tools/components.py` before advertising an API. Keep unreleased entry points distinct from published contracts. Use the reviewed release list independently from Cargo graph discovery. Preserve byte-exact enhanced-scene output when optimizing CPU effects. Compare public and development binaries with paired release workloads. Keep physical drop and assistive-technology qualification separate from deterministic dispatch.
+**Current directive.** Public preview `0.1.0-dev.5` is live across seven crates (`v0.1.0-dev.5`, `bfa97e9`). Qualify post-dev.5 Phase 4F work against the published baseline, then follow [current priorities](ROADMAP.md) through Phase 5, 4D, 6 and 7. Keep owner review, physical platforms, performance and release gates independent. Check the [API vocabulary](docs/api-design-guidelines.md) and run `python3 -B tools/components.py` before advertising an API. Keep unreleased entry points distinct from published contracts. Use the reviewed release list independently from Cargo graph discovery. Preserve byte-exact enhanced-scene output when optimizing CPU effects. Compare public and development binaries with paired release workloads. Require revision-checked rich document proposals and consistent runs for measurement and painting. Keep physical drop and assistive-technology qualification separate from deterministic dispatch.
 
 ## Identity
 
@@ -81,7 +81,7 @@ implemented capability as fully qualified across all dimensions:
    VRAM residency, memory pressure, and physical energy/watt measurements.
 6. **License approval and production readiness:** Unresolved third-party notice
    gates (such as macOS `dispatch 0.2.0`), security/privacy closure, and stability
-   requirements above the current `0.1.0-dev.2` development preview.
+   requirements above the current `0.1.0-dev.5` development preview.
 
 ## Independent project boundaries
 
@@ -117,13 +117,13 @@ implemented capability as fully qualified across all dimensions:
 
 ## Architecture direction
 
-- Preserve strict five-way status clarity (`published 0.1.0-dev.2`, `unreleased platform/windows-native candidate`, `experimental P5-P0`, `qualified integration candidate`, `planned Phase 5/P5-R research`) across all documentation and reviews.
+- Distinguish public dev.5, local changes, experiments, qualified integrations and future research across all documentation and reviews.
 - Apply consistent Rust conventions (`PascalCase` types/traits, `snake_case` modules/functions/variables/examples, `SCREAMING_SNAKE_CASE` constants, descriptive `kebab-case` Cargo packages/features), clear contextual error messages, no unreviewed public API breaks for cosmetic renaming, and zero leakage of third-party types.
 - Keep the UI core and ordinary Rust API independent of concrete GPU types.
   Use a small backend-neutral 2D scene and keep device resources and
   presentation inside the renderer. Define boundaries by ownership and
   responsibility. Start with internal modules.
-- Use approved wgpu on Linux Vulkan only inside the currently published `0.1.0-dev.2` crates (with native Windows DX12 integration gated in unreleased candidate `platform/windows-native`). Preserve a
+- Use approved wgpu on Linux Vulkan and experimental Windows DX12. Keep physical desktop qualification separate. Preserve a
   separate CPU software path for headless pixels and supported 2D fallback.
   Keep 3D optional and evaluate sharing resources with 2D where supported.
 - Distinguish Session `0` non-interactive headless/offscreen runs from physical Console Session `1+` interactive swapchain qualification; allow temporary `InteractiveToken` Scheduled Task launch only when the authorized account SID matches Console Session `1+` with unconditional `try/finally` removal and zero password storage or lock bypass, otherwise report `BLOCKED`. Follow [performance methodology](docs/performance-methodology.md) before changing production allocator or descriptor policies (`P5-P0..P5-I` & `P5-R`).
@@ -360,8 +360,7 @@ Independent standalone historical reports `00..14`, `16`, `17`, and `phase-1-*`
 intact) and preserved transparently without fabrication. **Phase 7A.4** (`kaivyy/lutara-web`,
 `https://lutara.kaivylabs.com`, initial host Vercel) was deployed independently per
 owner confirmation while website doc sync and quality qualification remain open;
-Phase 4D Gallery & Lab and Phase 5 implementation (`P5-A`+) remain gated on
-explicit approval.
+Targeted Phase 5 measurements are authorized during 4F closure. Phase 4D Gallery & Lab follows Phase 5 and requires separate approval.
 
 ## Anti-bloat rules
 

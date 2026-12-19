@@ -10,6 +10,7 @@ Lutara treats security, input robustness, and supply-chain discipline as core en
   - `ShaderSpec` / `CustomMaterial` validate non-empty bounded shader source (`32 KiB`), finite uniform floats, and per-scene custom shader caps.
   - `RgbaImage::new` and `Scene::image` enforce zero/overflow checks, image dimension ceilings (`<= 512px`), and per-scene decoded byte budgets (`2 MiB`).
   - `DataGrid` and `HexView` clamp viewport rows, 64-bit byte offsets, selection ranges, and clipboard byte limits without materializing unbounded virtual storage.
+  - Development attributed notes accept 16 KiB of LF text and at most 256 runs. Use plain text for clipboard exchange. Treat notes as public to semantic inspection. Use PasswordInput for secrets.
 - **Sensitive UI state protection:**
   - `PasswordInput` and `Custom::sensitive(true)` suppress cleartext value exposure in `Ui::semantics()`, `Ui::export_hierarchy()`, `Ui::ime_cursor_area()`, and copy/cut actions (`Ui::take_copy()`).
 - **Regression testing:** [`tests/security_adversarial.rs`](../tests/security_adversarial.rs) validates extreme coordinates, NaN/Inf floats, malformed SVG/shader/image payloads, hostile Unicode/BiDi/control sequences, overlay lifecycle limits, and secret redaction across feature profiles.

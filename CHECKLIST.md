@@ -8,7 +8,10 @@
 - [x] Exercise hierarchical menu branches, cross-month calendar focus proposals, and application-owned multi-month range display through the public API.
 - [x] Verify file-drop routing, modal blocking, ambiguous targets, and ephemeral paths in deterministic dispatch tests.
 - [x] Verify the CPU shadow optimization against the same enhanced scenes. All 63 gallery frames are byte-identical to the pre-optimization candidate.
-- [ ] Qualify physical file drops, native assistive technology, and owner visual acceptance. Windows Session 0 remains separate from Console Session 1+. Rich text editing remains open.
+- [x] Implement bounded attributed notes and application-controlled history with stale revision rejection.
+- [x] Check DataGrid range collapse events and bidirectional HexView caret reveal. Check read-only AccessKit mapping and file proposal isolation between two independent UI instances.
+- [x] Compare UI-only incremental codegen, lower optimization and an isolated chart/workspace boundary using two real layout edits. Keep crate restructuring subject to owner review.
+- [ ] Qualify physical file drops, native assistive technology, and owner visual acceptance. Windows Session 0 remains separate from Console Session 1+. Rich text still needs live IME, assistive technology and owner review.
 - [ ] Complete the approved Phase 5 measurement and optimization gates after 4F. Gate dev.6 on current package preflight, technical and platform requirements, and owner review where required.
 
 ### Historical dev.5 and Phase 4F checkpoints

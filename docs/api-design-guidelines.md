@@ -140,6 +140,7 @@ snapshot. Keep decorative marks out of the focus chain.
 | ImageCompare::new | Custom split before/after canvas plus `split` Slider (`0..=100`) | Arrow/Home/End/pointer `slider_change` on `split` updates comparison position | One graphic canvas plus one slider |
 | ActivityTimeline::new | Column of keyed event Rows with rail marker graphic, timestamp, detail | Display only; caller supplies ordered `TimelineEntry` records | Mounted entries plus rail graphics |
 | FileCard::new | Card with thumbnail/icon, filename/meta, optional Badge, `star` and `action` Buttons | Activate `star` or `action` button keys | One card with up to two buttons |
+| RichTextEditor::new | TextArea, visible text, focused UTF-8 caret and selection, Target::is_read_only | Select, type, compose or paste. Accept take_rich_change through RichDocument::apply and rebuild. Application commands call undo or redo | 16 KiB UTF-8, 256 merged runs, 16 history steps |
 | FileUpload::new | Drop-zone Card (`browse`) plus keyed file queue Cards (`retry`/`remove`, progress) | Activate `browse`, `retry`, or `remove`. The opt-in desktop drop receiver proposes a path under the Browse ID. Consume it before dispatching or rebuilding. The application owns validation and I/O | Drop zone card plus mounted file cards |
 | SortableList::new | Column of keyed item Cards (`rank`, label, `up`/`down`/`remove` Buttons) | Activate `up`/`down`/`remove` within item scope (`item = id`) | Mounted item cards |
 | LoadingOverlay::new | Stack wrapping caller `Column`; active mode adds dim veil, `Spinner` Card, optional `cancel` | Activate `cancel` when shown; zero extra nodes or redraws when inactive | Zero overhead inactive; veil + spinner card when active |
@@ -179,3 +180,14 @@ New development customization helpers on the `dev` branch (unreleased after `0.1
 - `Palette::highlight()` token plus automatic dual contact + ambient shadows on elevated `Card` and `Overlay` surfaces when custom shadow offsets/colors are omitted.
 - Visual-only receding ghost exit shells for closed overlays when `ui.set_transitions(true)` and reduced motion is off (semantics, focus, and hit-testing release immediately).
 - `CopyButton` ships with crisp `IconMotion::Pop` tactile icon feedback.
+
+## Attributed notes (unreleased)
+
+Start with [the runnable example](../examples/rich_text.rs). Use `RichDocument::new`
+with LF text. Select an entire grapheme range in UTF-8 bytes and pass it to
+`format` with a `RunStyle`. Color, weight (1–1000) and italic default to inheritance.
+Use the focused node's selection from the current revision. Pass the document
+to `RichTextEditor::new` and mount with `rich_text_editor`. Consume the proposal
+once with `take_rich_change`, apply to the original document and resubmit the view.
+Taking a plain text change first consumes the same event and loses formatting.
+Use `read_only(true)` for selectable proofs and `disabled(true)` to skip focus.

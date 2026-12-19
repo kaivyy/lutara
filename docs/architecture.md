@@ -27,7 +27,7 @@ months, read `DatePicker::navigation` after dispatch for an arrow that exits
 the displayed months, and install the accepted view before restoring date
 focus. No locale service or native date picker is used.
 
-The single-window desktop event loop translates the native drop into a Browse
+Each desktop event loop translates the native drop into a Browse
 activation. An opt-in, visible enabled upload control receives one proposed
 path. Focus disambiguates when several targets qualify. A blocking overlay
 keeps underlying controls out of routing. The application takes the path while
@@ -288,3 +288,26 @@ The GPU renderer owns its mapped readback buffers and retained packed masks.
 Capture unmaps after normal and error returns. Unchanged mask bytes reuse
 the existing upload while color changes can still update the packed quad.
 The readback test covers a rejected capture followed by reuse of that buffer.
+
+## Attributed notes (unreleased)
+
+The application owns a `RichDocument`. A snapshot covers at most 16,384 UTF-8
+bytes and 256 adjacent, coalesced runs. A fresh shared identity invalidates
+proposals after every commit, undo and redo, including a return to equal text.
+History retains up to 16 previous or future snapshots combined, plus the current
+document. Form-sized edits scan the new graphemes to handle joins across a splice.
+The field shares immutable runs and takes its usual text snapshot. Large documents,
+persistent formats, rich clipboard interchange and collaborative revisions are outside this contract.
+
+The same cosmic-text spans drive measured caret stops, wrapping and paint. Run
+weight and italic depend on available font faces. Each run inherits missing
+attributes. Selection replacement takes the first selected style and insertion
+inherits the preceding style, or the first at offset zero. The agent and AccessKit
+receive ordinary multiline text. Screen-reader transport of formatting is open.
+A read-only target still permits selection and copy. Programmatic history commands
+belong to the app. Undo restores content and styles, with the field's current caret
+clamped to the new value.
+
+The multi-window coordinator selects a live desktop by window ID before
+forwarding native drops. Each desktop routes the proposal through its own Ui.
+Real desktop delivery is a separate qualification requirement.

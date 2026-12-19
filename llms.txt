@@ -19,3 +19,7 @@ fresh action targets after replacing a view. Capture rendered pixels on demand.
 Generate searchable metadata with `python3 -B tools/components.py`. Honor
 unreleased flags and feature requirements. Native platform and assistive
 technology qualification follows the platform matrix.
+
+Development only: use [attributed notes](examples/rich_text.rs) for bounded
+formatting. Read Target::is_read_only and commit through RichDocument::apply.
+Public dev.5 supplies TextArea for plain multiline text.

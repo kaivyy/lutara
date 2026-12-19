@@ -217,7 +217,7 @@ Keyboard actions on composites apply to their individual children.
 | GradientEditor | editor::gradient_editor | new | Ordered stop editing, app owns selection |
 | CodeEditor | TextArea::new | composed | Small plain documents only, no language server |
 | DiffViewer | editor::diff_view | new | Virtual paired lines, caller aligns rows |
-| RichTextEditor | - | deferred | Requires a document and selection model |
+| RichTextEditor | RichTextEditor::new | new | **Unreleased entry point.** Form-sized attributed LF text. Use RichDocument and take_rich_change. Plain-text clipboard and application-owned history |
 | CommandHistory | editor::HistoryStack | existing | Caller snapshots and validates |
 | Viewport3D | viewport::Viewport | existing | Optional GPU, four slots and 40 MiB budget |
 | Gizmo | editor::TransformGizmo2D | existing | App transform proposals |

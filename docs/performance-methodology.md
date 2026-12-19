@@ -136,3 +136,25 @@ follows 4F, before Phase 4D.
 ## Phase 4F picker & chart workload notes (`0.1.0-dev.5`)
 
 Separate query filtering (up to 128 records) from viewport mounting. Measure calendar replacement, input and paint separately. Never reuse a target across archived source revisions.
+
+### UI edit experiment after ce0948f
+
+Keep the normal release profile for qualification. To iterate on the UI in
+an optimized build, reuse one local target directory and run
+
+```sh
+cargo build --locked --offline -j1 --release --features cpu-headless --example cpu_gallery --timings --config profile.release.package.lutara-ui.incremental=true
+```
+
+On one Linux host the same two layout edits (clamp a gap, then restore it)
+took 34.068 and 34.477 s using the standard release profile, 18.741 and
+18.323 s with this override. These are supervised wall times including storage
+sampling. Cargo attributed 11.84 and 11.70 s to the UI unit with incremental
+reuse. Cache population still costs time and disk. The two observations do
+not establish a portable threshold. Keep the first build, unchanged build,
+changed compilation, downstream compilation and linker measurements separate.
+
+A private experiment placed the UI foundation below charts, plot and workspace
+in a separate compilation unit. Editing that foundation rebuilt both units.
+The same edits took 34.725 and 33.782 s. This workload does not support a new
+published crate. Leaf-only edit costs and other platforms remain separate gates.
