@@ -158,3 +158,16 @@ A private experiment placed the UI foundation below charts, plot and workspace
 in a separate compilation unit. Editing that foundation rebuilt both units.
 The same edits took 34.725 and 33.782 s. This workload does not support a new
 published crate. Leaf-only edit costs and other platforms remain separate gates.
+
+For repeated edits to both a UI library and its example, the more effective
+local override in this trial was workspace-wide incremental compilation.
+
+```sh
+cargo build --release --locked --offline -j1 --features cpu-headless --example cpu_gallery --timings --config profile.release.incremental=true
+```
+
+The same layout changes on ce0948f took 12.633 and 12.714 s under supervision.
+Cargo's downstream example unit fell from 5.76/5.61 s to 0.24/0.25 s and
+lutara-ui took 11.10/11.26 s. This is an iteration command. Keep release CI
+and distribution builds on the standard profile. Reusing an incremental
+target requires writable local storage. A new cache has an initial cost.
