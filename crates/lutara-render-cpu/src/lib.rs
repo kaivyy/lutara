@@ -4,6 +4,7 @@ pub mod canvas;
 
 mod accent;
 mod glass;
+mod shadow;
 use std::io::{self, Write};
 
 use lutara_core::internal::{
@@ -227,6 +228,18 @@ impl CpuSurface {
                         self.glass(bounds, area, r_px, *blur, *optics, scale);
                         continue;
                     }
+                    if let Effect::Shadow(softness) = effect {
+                        shadow::paint(
+                            &mut self.pixels,
+                            bounds,
+                            area,
+                            *radius,
+                            *softness,
+                            *color,
+                            scale,
+                        );
+                        continue;
+                    }
                     if let Effect::ExternalSurface(surf) = effect
                         && let Some(img) = &surf.fallback
                     {
@@ -370,6 +383,7 @@ impl CpuSurface {
                             let (ink, coverage) = match effect {
                                 Effect::Accent(_)
                                 | Effect::Backdrop(..)
+                                | Effect::Shadow(_)
                                 | Effect::LayerBegin(_)
                                 | Effect::LayerEnd => unreachable!(),
                                 Effect::CustomShader(mat) => {
@@ -431,25 +445,6 @@ impl CpuSurface {
                                         continue;
                                     }
                                     (*color, cov)
-                                }
-                                Effect::Shadow(blur) => {
-                                    let b_px = (f32::from(*blur) * scale).max(0.5);
-                                    if distance <= -b_px {
-                                        let dst = &mut pixels[row + x as usize];
-                                        *dst = over(*dst, *color, 255);
-                                        continue;
-                                    }
-                                    let t = (0.5 - 0.5 * distance / b_px).clamp(0.0, 1.0);
-                                    if t <= 0.0 {
-                                        continue;
-                                    }
-                                    // Narrow contact and broader ambient lobes share the same SDF.
-                                    let contact = (3. * t - 1.).clamp(0., 1.);
-                                    (
-                                        *color,
-                                        0.55 * t * t * (3. - 2. * t)
-                                            + 0.45 * contact * contact * (3. - 2. * contact),
-                                    )
                                 }
                                 Effect::Gradient(g) => {
                                     let cov = (0.5 - distance).clamp(0.0, 1.0);
