@@ -80,10 +80,11 @@ pub use lutara_ui::{
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea,
-    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
-    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
-    Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
+    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
+    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
+    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
+    TextInput, TextRun, Ui, Width,
 };
 
 #[cfg(all(
@@ -126,11 +127,12 @@ pub mod prelude {
         IconMotion, IconProvider, IconRegistry, IconSource, IconStyle, Input, Interaction, Justify,
         Key, KeyState, Label, LabelTone, LineCap, LiquidGlass, LiquidMotion, LoadingIndicator,
         Material, MultiGradient, NumericInput, Overlay, Palette, ProgressBar, RadioGroup,
-        RadioOption, Ramp, Rect, ResizeEdge, Role, Row, Scene, ScrollArea, ScrollbarStyle,
-        Separator, Skeleton, Slider, SliderStyle, Spacing, Spinner, SpinnerVariant, SplitPane,
-        Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea, TextInput, TextStyle, Theme,
-        Typography, Ui, VectorIcon, VectorOp, VectorPaint, Width, WindowAction, WindowChrome,
-        WindowDecorations, color, palette,
+        RadioOption, Ramp, Rect, ResizeEdge, RichChange, RichDocument, RichTextEditor, Role, Row,
+        RunStyle, Scene, ScrollArea, ScrollbarStyle, Separator, Skeleton, Slider, SliderStyle,
+        Spacing, Spinner, SpinnerVariant, SplitPane, Spring, Stack, SurfaceStyle, Switch,
+        TextAlign, TextArea, TextInput, TextRun, TextStyle, Theme, Typography, Ui, VectorIcon,
+        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, color,
+        palette,
     };
     pub use crate::{
         ActionBar, ActivityTimeline, AgentPlan, AlertDialog, AreaChart, AspectRatioContainer,

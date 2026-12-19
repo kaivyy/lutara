@@ -1216,7 +1216,7 @@ impl Ui {
         let bounds = node.bounds;
         let sr = self.hexes.get(id).map_or(0, |s| s.scroll_row);
         let g = hex.geometry(bounds, sr);
-        let next_sr = hex.reveal_row(&g, s);
+        let next_sr = hex.reveal_row(&g, e);
         let st = self.hexes.get_mut(id);
         st.caret = e;
         st.nibble = 0;

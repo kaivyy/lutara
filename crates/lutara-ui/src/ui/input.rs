@@ -170,6 +170,7 @@ impl Ui {
         self.editor.clipboard = None;
         self.editor.number = None;
         self.editor.change = None;
+        self.editor.proposed_runs = None;
         self.editor.proposed_caret = None;
         let before = self.visual_interaction();
         let previous = self.motion_state();

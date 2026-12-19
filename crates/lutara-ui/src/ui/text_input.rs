@@ -190,6 +190,7 @@ impl TextInput {
 #[derive(Default)]
 #[cfg_attr(not(feature = "text"), allow(dead_code))]
 pub(super) struct FieldDecor {
+    pub(super) rich: Option<super::rich_text::Attributes>,
     pub(super) prefix: Option<String>,
     pub(super) suffix: Option<String>,
     pub(super) error: Option<String>,
@@ -214,6 +215,14 @@ pub(super) struct Field {
 }
 
 impl Field {
+    #[cfg(feature = "text")]
+    pub(super) fn runs(&self) -> &[super::TextRun] {
+        self.decor
+            .as_ref()
+            .and_then(|d| d.rich.as_ref())
+            .map_or(&[], |a| &a.runs)
+    }
+
     pub(super) fn hides_label(&self) -> bool {
         self.decor.as_deref().is_some_and(|d| d.hide_label)
     }
@@ -292,6 +301,7 @@ pub struct EditableText<'a> {
 
 #[derive(Default)]
 pub(super) struct Editor {
+    pub(super) proposed_runs: Option<std::sync::Arc<[super::TextRun]>>,
     pub anchor: Option<usize>,
     pub clipboard: Option<String>,
     pub preedit: String,
@@ -356,6 +366,15 @@ impl Ui {
             .focus
             .is_some_and(|id| id.role == super::Role::PasswordInput)
             || !s.chars().all(single_line_char)
+        {
+            return;
+        }
+        if !s.is_empty()
+            && let Some(field) = self.focus.and_then(|id| self.field(id))
+            && let Some(decor) = &field.decor
+            && (decor.read_only
+                || (decor.rich.is_some()
+                    && s.len() > super::rich_text::MAX_BYTES - field.value.len()))
         {
             return;
         }
@@ -477,7 +496,7 @@ impl Ui {
             false
         }
     }
-    fn field(&self, id: ElementId) -> Option<&Field> {
+    pub(super) fn field(&self, id: ElementId) -> Option<&Field> {
         self.layout
             .nodes
             .iter()
@@ -735,12 +754,20 @@ impl Ui {
         if value[start..end] == *text {
             return None;
         }
-        let mut next = String::with_capacity(value.len() - (end - start) + text.len());
+        let rich = self.field(id)?.decor.as_ref().and_then(|d| d.rich.as_ref());
+        let len = (value.len() - (end - start)).checked_add(text.len())?;
+        if rich.is_some() && len > super::rich_text::MAX_BYTES {
+            return None;
+        }
+        let mut next = String::with_capacity(len);
         next.push_str(&value[..start]);
         next.push_str(text);
         next.push_str(&value[end..]);
         if id.role == super::Role::NumericInput && !valid_draft(&next) {
             return None;
+        }
+        if let Some(attrs) = rich {
+            self.editor.proposed_runs = Some(attrs.edited(&next, start..end, text.len())?.into());
         }
         self.editor.proposed_caret = Some(boundary(&next, start + text.len()));
         self.editor.change = Some(TextChange { id, value: next });

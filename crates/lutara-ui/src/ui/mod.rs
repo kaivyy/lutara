@@ -51,6 +51,8 @@ pub use scroll::{
 };
 pub(crate) mod slider;
 pub use forms::{NumericInput, PasswordInput, TextArea};
+mod rich_text;
+pub use rich_text::{RichChange, RichDocument, RichTextEditor, RunStyle, TextRun};
 mod text_input;
 mod visual;
 #[cfg(feature = "text")]
@@ -422,7 +424,8 @@ impl Ui {
         let content = field.content_for(bounds, style);
         let width = content.right().saturating_sub(content.left()).max(1);
         let value = field.display();
-        let points = text.positions(
+        let points = text.styled_positions(
+            field.runs(),
             &value,
             style,
             matches!(field.kind, forms::Kind::Area(_)).then_some(width),
@@ -474,6 +477,7 @@ impl Ui {
                     && let components::Appearance::TextInput(prev) = &mut old.leaf.appearance
                     && prev.kind == field.kind
                     && prev.value == field.value
+                    && prev.runs() == field.runs()
                     && !prev.stops.is_empty()
                 {
                     field.stops = std::mem::take(&mut prev.stops);
@@ -544,6 +548,7 @@ impl Ui {
         };
         let proposed = self.editor.proposed_caret.take();
         self.editor.change = None;
+        self.editor.proposed_runs = None;
         self.editor.caret = self
             .focus
             .and_then(|id| {

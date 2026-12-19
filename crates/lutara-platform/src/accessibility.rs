@@ -109,6 +109,9 @@ impl AccessKitBridge {
             node.set_label(src.label.clone());
         }
         node.set_bounds(ak_rect(src.bounds));
+        if src.target.is_read_only() {
+            node.set_read_only();
+        }
         if src.disabled || src.modal_blocked {
             node.set_disabled();
         }
@@ -197,6 +200,9 @@ impl AccessKitBridge {
             );
             dnode.set_bounds(ak_rect(item.bounds));
             dnode.set_selected(item.selected);
+            if src.target.is_read_only() {
+                node.set_read_only();
+            }
             if src.disabled || src.modal_blocked {
                 dnode.set_disabled();
             } else {
@@ -577,7 +583,7 @@ mod tests {
 
     fn sample_view(checked: bool, vol: i32, offset: i32) -> Column {
         Column::new("root", Rect::new(0, 0, 560, 480))
-            .text_input(TextInput::new("note", "Note", "Tune map A"))
+            .text_input(TextInput::new("note", "Note", "Tune map A").read_only(true))
             .password_input(PasswordInput::new(
                 "secret",
                 "API Token",
@@ -640,6 +646,7 @@ mod tests {
             .map(|(_, n)| n)
             .expect("text input");
         assert_eq!(text.value(), Some("Tune map A"));
+        assert!(text.is_read_only());
         assert_ne!(upd1.focus, ROOT_ID);
 
         // 4. Stable NodeId across scrolling out and back, with O(mounted) map size.

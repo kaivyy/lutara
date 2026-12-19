@@ -60,10 +60,11 @@ pub use ui::{
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea,
-    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
-    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
-    Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
+    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
+    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
+    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
+    TextInput, TextRun, Ui, Width,
 };
 
 #[doc(hidden)]

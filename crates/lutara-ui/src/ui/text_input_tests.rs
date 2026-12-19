@@ -443,6 +443,7 @@ fn multilingual_shaping_missing_glyph_crlf_and_unfocused_selection_safety() {
         0..mixed.len(),
         0..0,
         true,
+        &[],
     )
     .unwrap();
     assert!(!scene_paint(&doc_scene).is_empty());

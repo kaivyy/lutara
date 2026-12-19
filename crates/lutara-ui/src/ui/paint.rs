@@ -1089,6 +1089,7 @@ impl TextEngine {
                         0..0,
                         0..0,
                         true,
+                        &[],
                     )?;
                     continue;
                 }
@@ -1808,6 +1809,18 @@ impl TextEngine {
             } else {
                 0
             };
+            let preview;
+            let runs = if !preedit_range.is_empty()
+                && let Some(attrs) = field.decor.as_ref().and_then(|d| d.rich.as_ref())
+            {
+                let offset = preedit_range.start;
+                preview = attrs
+                    .edited(&value, offset..offset, preedit_range.len())
+                    .unwrap_or_default();
+                &preview[..]
+            } else {
+                field.runs()
+            };
             return self.document(
                 scene,
                 &value,
@@ -1820,6 +1833,7 @@ impl TextEngine {
                 selection,
                 preedit_range,
                 is_area,
+                runs,
             );
         }
         let value = if value.is_empty() {

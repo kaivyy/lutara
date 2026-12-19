@@ -236,6 +236,9 @@ macro_rules! visual_children {
             self.row(row)
         }
 
+        pub fn rich_text_editor(self, editor: super::RichTextEditor) -> Self {
+            self.text_area(editor.0)
+        }
         pub fn text_area(self, field: super::TextArea) -> Self {
             self.text_input(field.0)
         }

@@ -64,3 +64,17 @@ fn window_drop_requires_an_unambiguous_target_and_obeys_modal_blocking() {
     assert_eq!(ui.take_dropped_file(id), None);
     assert_eq!(propose_dropped_file(&mut ui, path), None);
 }
+
+#[test]
+fn same_key_in_two_windows_keeps_drop_proposals_separate() {
+    let mut a = Ui::default();
+    let mut b = Ui::default();
+    a.set_view(view(None));
+    b.set_view(view(None));
+    let id = propose_dropped_file(&mut b, "second.txt".into()).unwrap();
+    assert!(a.take_dropped_file(id).is_none());
+    assert_eq!(propose_dropped_file(&mut a, "first.txt".into()), Some(id));
+    a.dispatch(Input::Cancel);
+    assert_eq!(b.take_dropped_file(id), Some("second.txt".into()));
+    assert!(a.take_dropped_file(id).is_none());
+}

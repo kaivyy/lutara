@@ -126,6 +126,8 @@ fn review_calendar_and_submenu() -> Result<(), Box<dyn std::error::Error>> {
         "IBM Plex Sans",
     )?;
     for (slug, theme, scale) in [
+        ("review-rich-light", Theme::light(), 1.0),
+        ("review-rich-dark-125", Theme::studio(), 1.25),
         ("review-calendar-light", Theme::light(), 1.0),
         ("review-calendar-dark-125", Theme::studio(), 1.25),
     ] {
@@ -133,47 +135,95 @@ fn review_calendar_and_submenu() -> Result<(), Box<dyn std::error::Error>> {
         text.set_scale(scale);
         let mut cpu = CpuSurface::new(w, h)?;
         let mut capture = gpu.capture(w, h);
-        let calendar = DatePicker::new("dates", Date::new(2028, 2, 26).unwrap())
-            .range(Date::new(2028, 3, 3).unwrap())
-            .months(2);
-        let menu = Submenu::new("export", "Export proof")
-            .branch(1, "Document", vec![MenuItem::new(11, "PDF proof")])
-            .branch(2, "Image", vec![MenuItem::new(22, "PNG proof")]);
-        let left = Column::nested("schedule")
-            .spacing(16, 10)
-            .label(Label::themed("section", "Review window").tone(LabelTone::Subheading))
-            .column(calendar.view());
-        let right = Column::nested("attachments")
-            .spacing(16, 12)
-            .label(Label::themed("section", "Attachments").tone(LabelTone::Subheading))
-            .column(
-                FileUpload::new("upload", "Reference files")
-                    .native_drop(true)
-                    .view(),
-            )
-            .overlay(menu.view());
         let mut ui = Ui::default();
-        ui.set_measured_view(
-            Column::new("proof", area)
-                .theme(theme)
-                .spacing(30, 16)
-                .label(Label::themed("title", "Publication review").tone(LabelTone::Heading))
-                .row(Row::new("body").spacing(0, 12).column(left).column(right)),
-            &mut text,
-        );
-        for label in ["Export proof", "Document"] {
-            let target = ui
-                .semantics()
-                .find(|node| node.label == label)
-                .unwrap()
-                .target;
-            ui.perform(target, Action::Activate);
+        if slug.starts_with("review-rich") {
+            let title = "Publication notes";
+            let mut doc = RichDocument::new(
+                "Design review
+Keep the selected date visible when the review window spans two months. Check narrow layouts before sending the proof.
+
+Next step   Share the approved changes with the editorial team.",
+            )
+            .unwrap();
+            let emphasis = RunStyle {
+                color: Some(theme.colors.focus),
+                weight: Some(650),
+                italic: None,
+            };
+            assert!(doc.format(0..13, emphasis));
+            let start = doc.text().find("Next step").unwrap();
+            assert!(doc.format(start..start + 9, emphasis));
+            let start = doc.text().find("selected date").unwrap();
+            assert!(doc.format(
+                start..start + 13,
+                RunStyle {
+                    italic: Some(true),
+                    ..RunStyle::default()
+                }
+            ));
+            ui.set_measured_view(
+                Column::new("proof", area)
+                    .theme(theme)
+                    .spacing(36, 16)
+                    .label(Label::themed("title", title).tone(LabelTone::Heading))
+                    .rich_text_editor(RichTextEditor::new("notes", "Editorial brief", &doc, 7))
+                    .rich_text_editor(
+                        RichTextEditor::new("snapshot", "Read-only proof", &doc, 7).read_only(true),
+                    ),
+                &mut text,
+            );
+            ui.dispatch(Input::Key(Key::Tab, KeyState::Down));
+            ui.dispatch(Input::Key(Key::Home, KeyState::Down));
+            for _ in 0..9 {
+                ui.dispatch(Input::Shift(Key::ArrowRight));
+            }
+            assert!(
+                ui.semantics()
+                    .any(|n| n.selection.is_some_and(|(a, b)| a != b))
+            );
+        } else {
+            let calendar = DatePicker::new("dates", Date::new(2028, 2, 26).unwrap())
+                .range(Date::new(2028, 3, 3).unwrap())
+                .months(2);
+            let menu = Submenu::new("export", "Export proof")
+                .branch(1, "Document", vec![MenuItem::new(11, "PDF proof")])
+                .branch(2, "Image", vec![MenuItem::new(22, "PNG proof")]);
+            let left = Column::nested("schedule")
+                .spacing(16, 10)
+                .label(Label::themed("section", "Review window").tone(LabelTone::Subheading))
+                .column(calendar.view());
+            let right = Column::nested("attachments")
+                .spacing(16, 12)
+                .label(Label::themed("section", "Attachments").tone(LabelTone::Subheading))
+                .column(
+                    FileUpload::new("upload", "Reference files")
+                        .native_drop(true)
+                        .view(),
+                )
+                .overlay(menu.view());
+
+            ui.set_measured_view(
+                Column::new("proof", area)
+                    .theme(theme)
+                    .spacing(30, 16)
+                    .label(Label::themed("title", "Publication review").tone(LabelTone::Heading))
+                    .row(Row::new("body").spacing(0, 12).column(left).column(right)),
+                &mut text,
+            );
+            for label in ["Export proof", "Document"] {
+                let target = ui
+                    .semantics()
+                    .find(|node| node.label == label)
+                    .unwrap()
+                    .target;
+                ui.perform(target, Action::Activate);
+            }
+            assert!(ui.semantics().any(|node| node.label == "March 2028"));
+            assert!(
+                ui.semantics()
+                    .any(|node| node.label == "PDF proof" && node.focused)
+            );
         }
-        assert!(ui.semantics().any(|node| node.label == "March 2028"));
-        assert!(
-            ui.semantics()
-                .any(|node| node.label == "PDF proof" && node.focused)
-        );
         let mut scene = Scene::default();
         scene.rect(area, area, theme.colors.background);
         text.append_ui_sync(&mut scene, &mut ui)?;
