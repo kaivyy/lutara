@@ -24,6 +24,8 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ## Release Scope (`0.1.0-dev.5`)
 
+For contributors working on the unreleased checkout, see the [opt-in incremental build command](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
+
 On `0.1.0-dev.5`, the [component catalog](docs/component-catalog.md) reaches **161 indexed terms**
 (**126** distinct components/APIs + **34** reusable recipes = **160** active, only `RichTextEditor`
 deferred) with universal runtime text/label/style customization, canonical

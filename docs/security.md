@@ -4,6 +4,8 @@ Lutara treats security, input robustness, and supply-chain discipline as core en
 
 ## 1. Memory Safety & Resource Bounds
 
+Before release qualification, refresh RustSec and record the database revision. A frozen replay is useful for reproduction but cannot establish current advisory status. Keep archive-content checks separate from Git diff scans.
+
 - **Zero unsafe Lutara code:** Every Lutara workspace crate enforces `#![forbid(unsafe_code)]`.
 - **Bounded parser and resource limits:**
   - `VectorIcon::from_svg_path` bounds both raw input bytes (`MAX_SVG_PATH_BYTES`, 32 KiB) and parsed operations (`MAX_VECTOR_OPS`, 256).

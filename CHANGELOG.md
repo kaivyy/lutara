@@ -5,6 +5,8 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
+- Reuse matching geometry in plain fixed-height columns and local caret positions after compatible movement or reorder. Keep target invalidation on view replacement. Fill a pre-sized RGB row when exporting opaque PPM frames.
+
 - Gregorian calendars on the development branch expose full date labels, committed selection, optional inclusive limits, and keyboard focus movement within and across months. `DatePicker::months` displays up to three consecutive months. Applications can accept a browse proposal and restore date focus after rebuilding. Existing numeric date entry remains available.
 - Added bounded attributed editing with `RichDocument`, revision-checked changes, undo and redo. The AccessKit bridge reports read-only fields.
 - Dropdowns and context menus support nested `MenuItem::submenu` branches and shared pointer and keyboard dismissal.

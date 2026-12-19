@@ -75,3 +75,11 @@ reuse policy, paired order and Cargo timing sections with the observations.
 Keep uninstrumented linker time unknown. Record isolated linker wrappers as
 separate trials. Keep the per-client DRM system-memory region distinct from
 process RSS and dedicated hardware memory.
+
+### Capture and build probes
+
+Keep CPU process time, wall time and render-only intervals in separate series.
+Record the exact writer destination, warm-up count, compiler selected by the
+runner, target cache state and build overrides. Keep exploratory probe output
+separate from validated `lutara.bench.v1` records. A trace driven by virtual
+keyboard automation measures the harness as well as the app.

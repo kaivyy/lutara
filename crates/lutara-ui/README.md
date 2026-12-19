@@ -21,3 +21,7 @@ in the application.
 Unreleased attributed notes use `RichDocument` and `RichTextEditor`.
 Keep the document in application state. Commit the result of
 `Ui::take_rich_change` with `RichDocument::apply` before rebuilding.
+
+In the development checkout, compatible flat forms reuse their last resolved
+rectangles. Submit changes normally and reacquire semantic targets after each
+replacement. The application still owns document revisions and history.

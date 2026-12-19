@@ -171,3 +171,51 @@ Cargo's downstream example unit fell from 5.76/5.61 s to 0.24/0.25 s and
 lutara-ui took 11.10/11.26 s. This is an iteration command. Keep release CI
 and distribution builds on the standard profile. Reusing an incremental
 target requires writable local storage. A new cache has an initial cost.
+
+### Local edit loop and compiler provenance
+
+Use the workspace MSRV or a compatible newer toolchain. Record `rustc -Vv`
+**inside the build supervisor** and check Cargo's target metadata. An interactive
+shell can select a different toolchain. The shell printed 1.99.1 during the
+post-ce0948f report. Both retained target fingerprints and the supervised compiler
+identify 1.100.1. This corrects the compiler label on the earlier local timings.
+Do not lower the MSRV or use `--ignore-rust-version`.
+
+For a short, renderer-free development loop from a checkout with attributed notes,
+repeat this command after edits. Keep the target directory stable.
+
+```sh
+cargo build --release --locked --offline -j1 --example rich_text --config profile.release.incremental=true
+```
+
+Omit the override for distribution. Compare different profiles in separate
+targets. Include cache creation and disk cost, no-op checks, application edits,
+UI edits and final executable size. A change to history depth in a disposable
+benchmark checkout is an invalidation probe only. The framework limit stays 16.
+
+### Layout and capture measurements after 8cbfaf3
+
+Compare the same form at a fixed origin and translated by one logical pixel,
+with unchanged field contents, identical engine identity and equal wrapping width.
+Include a fresh solve after width, height, alignment or gap changes. Report flat
+forms separately from nested, wrapped, virtualized and intrinsic layouts.
+For the CPU fixture time scene construction, rendering, PPM conversion, writes
+and process lifetime separately. Writes to a null device exercise syscall cost,
+while tmpfs runs also copy bytes and create files. Neither measures disk latency.
+Use process-specific VmHWM samples when the launcher sets a common wait4 floor.
+
+In twelve paired optimized runs on one Linux host, CPU process time for 63
+frames including tmpfs output went from 206.065 to 191.256 ms (medians).
+The in-memory PPM conversion probe went from 59.698 to 37.774 ms. The render
+samples had high variance. These figures describe capture throughput, with
+no corresponding claim about desktop frame rate.
+
+A separate scratch experiment alternated 480 and 180 pixel blur widths on
+a 480 × 240 surface, then held the smaller width and removed the effect.
+Twofold shrinking retained 44,160 instead of 115,200 bytes while small but
+changed capacity 81 times instead of twice over 100 frames. Keep fourfold
+shrinking and release on removal. The tile experiment replayed all ordered
+rounded rectangles into a translated surface and checked the complete output.
+A full-size tile added a copy. Backdrop dependencies, damage propagation,
+animation and arbitrary clips still require validation before partial redraw
+can enter the renderer.

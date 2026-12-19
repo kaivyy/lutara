@@ -2,6 +2,10 @@
 
 ## Phase 4F · Post-dev.5 qualification
 
+- [x] Check supervised Rust 1.100.1, flat column replacement, scoped field lookup after reorder, and unchanged wrapping width after translation.
+- [x] Compare CPU RGB conversion and fourfold vs twofold scratch shrinking on controlled workloads. Keep fourfold behavior.
+- [ ] Extend sparse layout and damage evidence to nested and intrinsic content, translucent effects and desktop presentation. Keep owner acceptance independent.
+
 - [x] Verify all seven public `0.1.0-dev.5` packages, tag `v0.1.0-dev.5` at `bfa97e9`, and baseline CI and security. Keep the public catalog at 161 indexed terms.
 - [x] Reconcile the development catalog with the tag and label unpublished entry points. Keep the 179-term index distinct from component counts and release claims.
 - [x] Verify the bounded post-dev.5 calendar contract and new readback error recovery and mask reuse tests. CPU release regressions and offscreen suites pass on Intel UHD 630 Vulkan and Lavapipe.

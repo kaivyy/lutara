@@ -467,6 +467,8 @@ Do not fabricate benchmarks.
 
 ## Development environment
 
+Record the compiler under the same supervisor as the measured build. Confirm Cargo target metadata before comparing runs. Preserve fresh semantic targets even when a layout reuses geometry. See [local edit workflow](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
+
 - Project working directory: repository root (local reference environment: headless Linux x86_64, 3 online CPU cores, 12–16 GiB RAM)
 - Windows and macOS available for separate native testing once approved
 

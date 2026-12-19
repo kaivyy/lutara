@@ -2,6 +2,8 @@
 
 ## Current priority for Phase 4F
 
+Targeted P5-B/E3, P5-C/E1 and renderer experiments may proceed while owner review and physical 4F gates remain open. The local flat-column fast path covers a narrow subset. General sparse layout, damage tracking and physical qualification remain open. See [measurement limits](docs/performance-methodology.md#layout-and-capture-measurements-after-8cbfaf3).
+
 The live preview is `0.1.0-dev.5` (`v0.1.0-dev.5`, `bfa97e9`, seven published packages). The dev.4 recovery and the partial dev.3 publication remain historical checkpoints. **Phase 4F · Comprehensive Component Expansion, Modular Architecture & Premium Design Excellence** remains in qualification on `dev` after the December 19 offscreen shader checks. Review the outstanding interaction, visual and platform gates before closing 4F. Resume the full Phase 5 plan after the remaining 4F gates. Phase 4D (Component and FX Galleries and Interactive Lab) follows Phase 5, followed by Phase 6 independent `kiviTuner` adoption and Phase 7 production qualification and releases. Security maintenance and authorized platform checks continue throughout. The historical milestone IDs remain stable. Nested menu branches, calendar browse proposals, and deterministic routing for opt-in file drop are implemented in the development checkout. Bounded attributed text is implemented locally. Live accessibility, physical file drop and owner visual review remain open.
 
 Use the [catalog](docs/component-catalog.md) and [API guide](docs/api-design-guidelines.md)

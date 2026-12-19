@@ -4,6 +4,8 @@ Lutara uses Rust Edition `2024` and is verified on minimum **tested** toolchain 
 
 ## Cargo Feature Profiles
 
+Capture `rustc -Vv` in the environment executing Cargo. The interactive shell and qualification supervisor can select different Rust installations. An optional incremental build does not change feature support or the declared MSRV.
+
 | Feature flag | Default | Target guard | Direct dependencies enabled | Notes |
 | --- | --- | --- | --- | --- |
 | *(none)* | Default | Any | `taffy =0.15.1` (`std,flexbox`), `unicode-segmentation =1.14.0` | Logic, layout, dispatch, editing, virtualization, and semantics only. |

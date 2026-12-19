@@ -23,6 +23,8 @@ Keyboard actions on composites apply to their individual children.
 
 ## Forms
 
+A moved editor may reuse measured positions. Always reacquire semantic action targets after submitting a view. These implementation changes add no catalog terms.
+
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
 | Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost, destructive skins, `ButtonStyle` (including `border_width`, `shadow`, `shadow_color`, `shadow_offset`, `sheen`, `press_lip`, `tactile()`), plus `.trailing_icon()`, `.icon_motion(IconMotion)`, `.shortcut()`, `.loading(bool)`, `.backdrop(BackdropBlur)`, and `.liquid_glass(...)` |

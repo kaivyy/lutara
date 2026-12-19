@@ -4,6 +4,8 @@ Lutara enforces strict dependency minimization, locked reproducibility, verified
 
 ## 1. Core Principles
 
+Check the workspace `rust-version` against the compiler inside the build environment. Keep target-specific compiler experiments outside distribution profiles and avoid inferring support for older toolchains from a shell version.
+
 - **Minimal justified dependencies:** Logic-only consumers pay only for `taffy` (`std`, `flexbox`) and `unicode-segmentation`. GPU, text, CPU rasterization, clipboard, accessibility, and optional toolkits remain feature-gated.
 - **Approved registries & sources:** Only verified crates from `https://github.com/rust-lang/crates.io-index` are permitted (`unknown-registry = "deny"`, `unknown-git = "deny"`, `wildcards = "deny"` in [`deny.toml`](../deny.toml)).
 - **Reproducible lockfile:** All builds and CI checks run with `--locked`. New external dependencies require provenance verification, license review, and explicit maintainer approval.

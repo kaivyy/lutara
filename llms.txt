@@ -8,6 +8,8 @@ fresh action targets after replacing a view. Capture rendered pixels on demand.
 
 ## Start here
 
+- [Local incremental builds and tooling](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance). Reacquire targets after every view submission, even when rectangles are reused.
+
 - [Public dev.5 API](https://docs.rs/lutara/0.1.0-dev.5/lutara/)
 - [Getting started](docs/getting-started.md)
 - [Component index](docs/component-catalog.md)

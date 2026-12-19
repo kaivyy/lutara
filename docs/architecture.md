@@ -311,3 +311,20 @@ clamped to the new value.
 The multi-window coordinator selects a live desktop by window ID before
 forwarding native drops. Each desktop routes the proposal through its own Ui.
 Real desktop delivery is a separate qualification requirement.
+
+### Development layout reuse after dev.5
+
+A submitted view always remounts its data and checks scoped identities.
+A plain root column can reuse the last committed rectangles by position
+when bounds, effective padding, gap, count and per-position heights match.
+Explicit widths, wrapping, intrinsic measurements, visual leaves, nested
+groups, custom layouts and non-default flow settings take the full solve.
+No solver tree is retained. Each installation still refreshes semantic
+targets and reconciles focus. The caller should skip unchanged submissions.
+
+Measured fields try the same position, then search by scoped ID on reorder.
+Caret stops are relative to the field. Moving a field keeps its stops only
+when the engine, style, kind, value, attributed runs and effective multiline
+width match. This reuse does not share document contents between editors.
+The CPU renderer still redraws the ordered scene. PPM output fills an exact
+RGB row and keeps the opacity check before writing any header.

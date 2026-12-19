@@ -191,3 +191,9 @@ to `RichTextEditor::new` and mount with `rich_text_editor`. Consume the proposal
 once with `take_rich_change`, apply to the original document and resubmit the view.
 Taking a plain text change first consumes the same event and loses formatting.
 Use `read_only(true)` for selectable proofs and `disabled(true)` to skip focus.
+
+### Replacing a form
+
+Keep scoped IDs stable across reordering. Submit a new view after accepting a
+proposal. Reacquire semantic targets even when positions are identical. Moving
+a field does not require an application-side cache. See [layout reuse](architecture.md#development-layout-reuse-after-dev5).
