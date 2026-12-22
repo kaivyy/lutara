@@ -7,7 +7,7 @@ use std::time::Instant;
 use softbuffer::{Context, Surface};
 use winit::window::Window;
 
-use lutara_core::Scene;
+use lutara_core::{RestTier, Scene};
 use lutara_render_cpu::CpuSurface;
 
 pub(crate) struct SoftPresenter {
@@ -45,10 +45,20 @@ impl SoftPresenter {
         self.dirty = true;
     }
 
-    pub(crate) fn surface_suspended(&mut self) {
-        self.cpu = None;
-        self.size = (0, 0);
-        self.dirty = true;
+    pub(crate) fn apply_rest_tier(&mut self, tier: RestTier) {
+        match tier {
+            RestTier::Active => {}
+            RestTier::TrimUnused | RestTier::GiveBackUnused => {
+                if let Some(cpu) = &mut self.cpu {
+                    cpu.apply_rest_tier(tier);
+                }
+            }
+            RestTier::GiveBackAll => {
+                self.cpu = None;
+                self.size = (0, 0);
+                self.dirty = true;
+            }
+        }
     }
 
     /// Returns whether a frame was presented to the native window surface.

@@ -50,16 +50,18 @@ compile_error!("The desktop-cpu profile is approved for Linux and Windows only."
 compile_error!("The accessibility profile is approved for Linux and Windows only.");
 
 pub use lutara_core::{
-    Accent, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
-    ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide, CursorIcon,
-    CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, Electric, ExternalSurface,
-    FillRule, FlutedGlass, Glow, Gradient, IconMotion, IconProvider, IconRegistry, IconStyle,
-    Interaction, InteropStatus, LabelTone, Light, LineCap, LiquidGlass, LiquidMotion,
-    MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material, Mesh, MultiGradient, Palette, Ramp, Rect,
-    ResizeEdge, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms, SliderStyle,
-    Spacing, SpinnerVariant, SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign,
-    TextStyle, Theme, Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome,
-    WindowDecorations, color, palette,
+    Accent, ActivityKind, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant,
+    CardStyle, ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide,
+    CursorIcon, CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, Electric,
+    ExternalSurface, FillRule, FlutedGlass, Glow, Gradient, IconMotion, IconProvider, IconRegistry,
+    IconStyle, Interaction, InteropStatus, LabelTone, LifecycleAction, LifecyclePolicy, Light,
+    LineCap, LiquidGlass, LiquidMotion, MAX_SPATIAL_GROUPS, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS,
+    Material, MemoryDomainSnapshot, Mesh, MultiGradient, Palette, Ramp, Rect, ResizeEdge,
+    ResourceLifecycle, RestTier, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec,
+    ShaderUniforms, ShrinkAction, SliderStyle, Spacing, SpatialGroup, SpinnerVariant, StagedShrink,
+    SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
+    Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
+    color, palette,
 };
 #[cfg(any(
     feature = "visualization",
@@ -92,8 +94,8 @@ pub use lutara_ui::{
     any(target_os = "linux", target_os = "windows")
 ))]
 pub use lutara_platform::{
-    CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_windows,
-    run_responsive_cpu_window,
+    CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_window_with_lifecycle,
+    run_cpu_windows, run_responsive_cpu_window,
 };
 #[cfg(all(
     feature = "desktop-gpu",
@@ -101,6 +103,7 @@ pub use lutara_platform::{
 ))]
 pub use lutara_platform::{
     GpuWindow, run_gpu_windows, run_responsive_window, run_window, run_window_with_chrome,
+    run_window_with_lifecycle,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
@@ -172,7 +175,7 @@ pub mod prelude {
 ))]
 use lutara_platform as _;
 #[cfg(feature = "cpu-headless")]
-pub use lutara_render_cpu::CpuSurface;
+pub use lutara_render_cpu::{CpuSurface, FallbackReason, PartialRedrawStats, RedrawMode};
 #[cfg(any(
     feature = "visualization",
     feature = "cpu-headless",

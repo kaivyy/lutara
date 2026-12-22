@@ -72,9 +72,14 @@ pub use platform::platform_chrome_capabilities;
     feature = "desktop-cpu",
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::{run_cpu_window, run_cpu_window_with_chrome, run_responsive_cpu_window};
+pub use platform::{
+    run_cpu_window, run_cpu_window_with_chrome, run_cpu_window_with_lifecycle,
+    run_responsive_cpu_window,
+};
 #[cfg(all(
     feature = "desktop-gpu",
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::{run_responsive_window, run_window, run_window_with_chrome};
+pub use platform::{
+    run_responsive_window, run_window, run_window_with_chrome, run_window_with_lifecycle,
+};

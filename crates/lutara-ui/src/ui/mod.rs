@@ -702,6 +702,19 @@ impl Ui {
         self.window_action.take()
     }
 
+    pub(crate) fn is_pointer_dragging(&self) -> bool {
+        self.pointer.is_some() || self.dragging_slider() || self.resize.change.is_some()
+    }
+
+    pub(crate) fn is_ambient_motion_only(&self) -> bool {
+        self.motion.is_ambient_only()
+    }
+
+    /// Whether reduced-motion accessibility mode is currently active.
+    pub const fn reduced_motion(&self) -> bool {
+        self.motion.reduced
+    }
+
     /// Resolve the current platform-neutral cursor icon from active hover/drag state.
     pub fn cursor(&self) -> crate::CursorIcon {
         use crate::CursorIcon;
@@ -775,3 +788,7 @@ mod collection_tests;
 
 #[cfg(test)]
 mod grid_hex_tests;
+
+// Compile-time structure-size locks (`ADR-004` Strategy B) guarding hot UI state against bloat.
+const _: () = assert!(std::mem::size_of::<ElementId>() <= 80);
+const _: () = assert!(std::mem::size_of::<Ui>() <= 4096);

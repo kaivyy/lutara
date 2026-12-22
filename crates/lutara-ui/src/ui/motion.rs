@@ -273,6 +273,23 @@ impl Default for Motion {
     }
 }
 
+impl Motion {
+    /// Returns `true` when the active motion clock is driven exclusively by infinite
+    /// passive loops (spinner, skeleton shimmer, ambient pulse) with no user-driven
+    /// finite transition, overlay fade, tab lens, accent, or tooltip timer active.
+    pub(super) fn is_ambient_only(&self) -> bool {
+        !self.reduced
+            && (self.spinning || self.shimmering || self.pulsing)
+            && !self.lit
+            && self.fades.is_empty()
+            && self.scalars.is_empty()
+            && self.overlay_fades.is_empty()
+            && self.exiting_overlays.is_empty()
+            && !self.tab_lenses.iter().any(|t| t.animating)
+            && self.tooltip.is_none()
+    }
+}
+
 struct Fade {
     id: ElementId,
     from: Color,

@@ -201,7 +201,7 @@ impl AccessKitBridge {
             dnode.set_bounds(ak_rect(item.bounds));
             dnode.set_selected(item.selected);
             if src.target.is_read_only() {
-                node.set_read_only();
+                dnode.set_read_only();
             }
             if src.disabled || src.modal_blocked {
                 dnode.set_disabled();
@@ -367,6 +367,9 @@ impl PlatformAccessibility {
     /// Publish an updated accessibility tree only when AT-SPI/UIA is active or pending initial tree.
     /// Does zero work and skips `Ui::export_hierarchy()` completely while inactive.
     pub(crate) fn sync_if_active(&mut self, ui: &Ui) -> bool {
+        if !self.is_active() {
+            return false;
+        }
         let bridge = &mut self.bridge;
         let mut built = false;
         #[cfg(target_os = "linux")]
@@ -826,6 +829,10 @@ mod tests {
             .find(|(_, n)| n.role() == AkRole::GraphicsObject)
             .expect("drawing subject exported as GraphicsObject");
         assert_eq!(sub_node.label(), Some("Channel A"));
+        assert!(
+            !sub_node.is_read_only(),
+            "editable card drawing subject should not be marked read_only"
+        );
         let sub_id = *sub_id;
         let dispatched = bridge.dispatch_request(
             &mut ui,

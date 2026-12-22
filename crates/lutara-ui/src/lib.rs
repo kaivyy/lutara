@@ -92,6 +92,14 @@ pub mod __platform {
         ui.dragging_slider()
     }
 
+    pub fn is_pointer_dragging(ui: &crate::Ui) -> bool {
+        ui.is_pointer_dragging()
+    }
+
+    pub fn is_ambient_motion_only(ui: &crate::Ui) -> bool {
+        ui.is_ambient_motion_only()
+    }
+
     pub fn hit_test(ui: &crate::Ui, x: i32, y: i32) -> bool {
         ui.hit(x, y).is_some()
     }
