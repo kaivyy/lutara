@@ -294,6 +294,454 @@ fn exp2_cpu_480_180_workload_and_exp4_sound_partial_redraw_benchmark() {
     );
 }
 
+#[test]
+fn exp1_lifecycle_stress_25_cycles_rapid_bursts_multi_window_and_reduced_motion() {
+    let t0 = Instant::now();
+    let policy = LifecyclePolicy::default()
+        .with_active_trim_interval(Duration::from_secs(30))
+        .with_idle_reclaim_delay(Duration::from_secs(10))
+        .with_release_gpu_when_minimized(Duration::from_secs(2));
+    let mut lc_a = ResourceLifecycle::new(policy, t0);
+    let mut lc_b = ResourceLifecycle::new(policy, t0);
+
+    // Rapid minimize/restore bursts before the release delay elapses must NOT tear down GPU.
+    let mut now = t0;
+    let gen_before_burst = lc_a.generation();
+    for step in 0..8 {
+        let min_act = lc_a.on_minimized(now);
+        assert_eq!(min_act.trim_tier, Some(RestTier::GiveBackAll));
+        assert!(!min_act.release_gpu);
+        let early_poll = lc_a.poll(now + Duration::from_millis(250));
+        assert!(!early_poll.release_gpu);
+        let was_released = lc_a.on_restored(now + Duration::from_millis(400));
+        assert!(!was_released);
+        // Window B stays actively used concurrently without cross-contamination.
+        lc_b.record_activity(ActivityKind::UserInput, now + Duration::from_millis(100));
+        assert!(!lc_b.is_minimized());
+        now += Duration::from_secs(1) + Duration::from_millis(step * 10);
+    }
+    // Each quick restore advances 1 cache generation cleanly without triggering GPU release (which takes +2).
+    assert_eq!(lc_a.generation(), gen_before_burst + 8);
+
+    // 25 full minimize -> release -> restore cycles with ambient isolation between cycles.
+    let mut prev_gen = lc_a.generation();
+    for cycle in 1..=25 {
+        lc_a.record_activity(ActivityKind::Ambient, now + Duration::from_millis(100));
+        let _ = lc_a.on_minimized(now);
+        let rel = lc_a.poll(now + Duration::from_secs(3));
+        assert!(rel.release_gpu, "cycle {cycle} expected opt-in GPU release");
+        assert!(rel.generation > prev_gen);
+        prev_gen = rel.generation;
+        assert_eq!(lc_a.next_deadline(now + Duration::from_secs(4)), None);
+        assert!(lc_a.on_restored(now + Duration::from_secs(5)));
+        let rest_gen = lc_a.generation();
+        assert!(rest_gen > prev_gen);
+        prev_gen = rest_gen;
+        now += Duration::from_secs(6);
+    }
+    // Window B remained untouched while Window A cycled 25 times.
+    assert!(!lc_b.is_gpu_released());
+    assert_eq!(lc_b.generation(), gen_before_burst);
+
+    // Reduced-motion switches collapse pending transition frames immediately.
+    let mut ui = Ui::default();
+    let toggle_view = |on: bool| {
+        lutara::Column::new("rm_root", Rect::new(0, 0, 300, 120))
+            .switch(lutara::Switch::new("sw", "Live FX", on))
+            .slider(lutara::Slider::new(
+                "sl",
+                "Strength",
+                if on { 85 } else { 15 },
+                0..=100,
+                5,
+            ))
+    };
+    ui.set_transitions(true);
+    ui.set_view(toggle_view(false));
+    ui.set_view(toggle_view(true));
+    assert!(ui.next_frame().is_some());
+    ui.set_reduced_motion(true);
+    ui.set_view(toggle_view(false));
+    assert_eq!(ui.next_frame(), None);
+    eprintln!("exp1_stress cycles=25 rapid_bursts=8 reduced_motion=idle final_gen={prev_gen}");
+}
+
+#[cfg(feature = "cpu-headless")]
+#[test]
+fn exp2_staged_shrink_slow_step_hysteresis_multi_surface_and_budget() {
+    use lutara::{BackdropBlur, CpuSurface, Scene};
+
+    // 1. Gradual shrink hysteresis keeps allocation churn <= 4.
+    let mut fsm = StagedShrink::default();
+    let mut cap = 200_000usize;
+    let mut changes = 0u64;
+    for target in [180_000usize, 140_000, 110_000] {
+        for _ in 0..8 {
+            if fsm.evaluate(cap, target) == ShrinkAction::Shrink {
+                cap = target;
+                changes += 1;
+            }
+        }
+    }
+    assert!(changes <= 4, "slow step-down changes={changes} > 4");
+    for _ in 0..8 {
+        if fsm.evaluate(cap, 40_000) == ShrinkAction::Shrink {
+            cap = 40_000;
+            changes += 1;
+        }
+    }
+    assert_eq!(cap, 40_000);
+    assert!(changes <= 4, "post-settle changes={changes} > 4");
+
+    // 2. Two independent CpuSurfaces remain isolated; oversized surface fails cleanly.
+    assert!(CpuSurface::new(65_536, 65_536).is_err());
+    let mut surf_a = CpuSurface::new(480, 240).unwrap();
+    let mut surf_b = CpuSurface::new(480, 240).unwrap();
+    let vp = Rect::new(0, 0, 480, 240);
+    let make_scene = |w: i32| {
+        let mut s = Scene::default();
+        s.rect(vp, vp, Color::rgb(12, 16, 24));
+        if w > 0 {
+            s.backdrop(Rect::new(0, 0, w, 240), vp, 10, BackdropBlur::new(8));
+        }
+        s
+    };
+    let big = make_scene(480);
+    let small = make_scene(180);
+    let empty = make_scene(0);
+
+    for i in 0..40 {
+        surf_a.render(if i % 2 == 0 { &big } else { &small });
+    }
+    surf_b.render(&small);
+    let b_bytes = surf_b.blur_scratch_bytes();
+    assert!(b_bytes > 0 && b_bytes < surf_a.blur_scratch_bytes());
+    surf_a.render(&empty);
+    assert_eq!(surf_a.blur_scratch_bytes(), 0);
+    assert_eq!(surf_b.blur_scratch_bytes(), b_bytes);
+    eprintln!("exp2_stress slow_changes={changes} surf_b_isolated_bytes={b_bytes}");
+}
+
+#[cfg(all(feature = "cpu-headless", feature = "visualization"))]
+#[test]
+fn exp3_cpu_100k_datagrid_virtualized_and_multilingual_glyph_masks()
+-> Result<(), Box<dyn std::error::Error>> {
+    use lutara::{
+        CellContent, Column, CpuSurface, DataGrid, DataGridSource, GridColumn, Label, Scene,
+        TextEngine, TextStyle,
+    };
+    use std::sync::Arc;
+
+    struct Virtual100kGrid;
+    impl DataGridSource for Virtual100kGrid {
+        fn row_count(&self) -> usize {
+            100_000
+        }
+        fn col_count(&self) -> usize {
+            128
+        }
+        fn column(&self, col: usize) -> GridColumn {
+            GridColumn::new(format!("C{col:03}"), 84)
+        }
+        fn cell(&self, row: usize, col: usize, out: &mut CellContent<'_>) {
+            out.set_fmt(format_args!("R{row:05}:{col:02}"));
+        }
+    }
+
+    let ibm = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+    ))?;
+    let arabic = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/research/fixtures/arabic-font/NotoSansArabic-vf.ttf"
+    ))?;
+    let mut text = TextEngine::with_fallbacks(&ibm, "IBM Plex Sans", &[&arabic])?;
+
+    let vp = Rect::new(0, 0, 960, 480);
+    let mut ui = Ui::default();
+    ui.set_view(
+        Column::new("exp3_100k_root", vp)
+            .label(Label::themed(
+                "multi",
+                "Lutara 2026 — مرحبا بالعالم — 100k × 128 Virtual Grid",
+            ))
+            .data_grid(
+                DataGrid::new("grid100k", "100k Telemetry", Arc::new(Virtual100kGrid)).height(400),
+            ),
+    );
+
+    let mut scene = Scene::default();
+    scene.rect(vp, vp, Color::rgb(14, 18, 26));
+    text.append_ui(&mut scene, &ui)?;
+    text.append_text(
+        &mut scene,
+        "نظام العرض السريع • café • Ω • 128 cols",
+        TextStyle::new(14, Color::rgb(230, 236, 245)),
+        Rect::new(16, 446, 920, 24),
+        vp,
+    )?;
+
+    let paint_cmds = lutara_core::internal::scene_paint(&scene).len();
+    assert!(
+        paint_cmds > 10 && paint_cmds < 4_000,
+        "virtualized 100k x 128 grid must emit bounded paint commands, got {paint_cmds}"
+    );
+    let (mask_entries, mask_bytes, _, _) = text.mask_stats();
+    assert!(mask_entries > 0 && mask_entries <= 512);
+    assert!(mask_bytes <= 256 * 1024);
+
+    let mut cpu = CpuSurface::new(960, 480)?;
+    cpu.render_incremental(&scene, 1.0);
+    let mut oracle = CpuSurface::new(960, 480)?;
+    oracle.render_scaled(&scene, 1.0);
+    assert_eq!(cpu.rgba(), oracle.rgba());
+    eprintln!(
+        "exp3_cpu_100k grid_cells=12800000 paint_cmds={paint_cmds} mask_entries={mask_entries} mask_bytes={mask_bytes}"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "cpu-headless")]
+#[test]
+fn exp4_sound_partial_redraw_all_17_hazard_classes_oracle_parity() {
+    use lutara::{
+        BackdropBlur, CpuSurface, FallbackReason, FlutedGlass, Glow, LiquidGlass, MultiGradient,
+        RedrawMode, RgbaImage, Scene,
+    };
+    use std::sync::Arc;
+
+    let mut inc = CpuSurface::new(320, 240).unwrap();
+    let mut oracle = CpuSurface::new(320, 240).unwrap();
+    let full = Rect::new(0, 0, 320, 240);
+
+    let assert_oracle =
+        |name: &str, inc: &mut CpuSurface, oracle: &mut CpuSurface, scene: &Scene, scale: f32| {
+            let stats = inc.render_incremental(scene, scale);
+            oracle.render_scaled(scene, scale);
+            assert_eq!(
+                inc.rgba(),
+                oracle.rgba(),
+                "EXP-4 hazard class `{name}` diverged from oracle"
+            );
+            stats
+        };
+
+    let base_scene = |caret_x: i32,
+                      caret_color: Color,
+                      alpha_tile: Color,
+                      nested_clip_w: i32,
+                      shadow_soft: u8,
+                      glow_strength: f32| {
+        let mut s = Scene::default();
+        s.rect(full, full, Color::rgb(16, 20, 28));
+        s.rounded_rect(Rect::new(12, 12, 120, 48), full, 8, Color::rgb(28, 36, 52));
+        s.rounded_border(
+            Rect::new(12, 12, 120, 48),
+            full,
+            8,
+            1,
+            Color(255, 255, 255, 90),
+        );
+        s.shadow(
+            Rect::new(150, 16, 60, 36),
+            full,
+            6,
+            shadow_soft,
+            Color(0, 0, 0, 160),
+        );
+        s.multi_gradient(
+            Rect::new(16, 72, 110, 36),
+            full,
+            6,
+            MultiGradient::new(
+                lutara::Ramp::Horizontal,
+                &[
+                    (0, Color::rgb(37, 99, 235)),
+                    (100, Color::rgb(14, 165, 233)),
+                ],
+            )
+            .unwrap(),
+        );
+        let clip_rect = Rect::new(16, 120, nested_clip_w, 40);
+        s.rect(Rect::new(16, 120, 120, 40), clip_rect, alpha_tile);
+        s.accent(
+            Rect::new(220, 16, 80, 44),
+            full,
+            8,
+            Glow::soft()
+                .color(Color::rgb(56, 189, 248))
+                .intensity(glow_strength),
+        );
+        s.rect(Rect::new(caret_x, 18, 4, 20), full, caret_color);
+        s
+    };
+
+    // 1. Viewport/scale cold & 2. Priming -> Unchanged
+    let s_init = base_scene(24, Color::WHITE, Color(200, 80, 80, 128), 64, 8, 0.5);
+    assert_eq!(
+        assert_oracle("01_viewport_cold", &mut inc, &mut oracle, &s_init, 1.0).fallback,
+        Some(FallbackReason::ViewportOrScaleChanged)
+    );
+    assert_eq!(
+        assert_oracle("02_priming", &mut inc, &mut oracle, &s_init, 1.0).fallback,
+        Some(FallbackReason::Priming)
+    );
+    assert_eq!(
+        assert_oracle("03_unchanged", &mut inc, &mut oracle, &s_init, 1.0).mode,
+        RedrawMode::Unchanged
+    );
+
+    // 3..8. Rect, rounded/border, shadow, translucent overlap, nested clip, Accent/Glow
+    assert_eq!(
+        assert_oracle(
+            "04_rect_move",
+            &mut inc,
+            &mut oracle,
+            &base_scene(40, Color::WHITE, Color(200, 80, 80, 128), 64, 8, 0.5),
+            1.0
+        )
+        .mode,
+        RedrawMode::Partial
+    );
+    assert_oracle(
+        "05_paint_color_change",
+        &mut inc,
+        &mut oracle,
+        &base_scene(40, Color::CYAN, Color(200, 80, 80, 128), 64, 8, 0.5),
+        1.0,
+    );
+    assert_oracle(
+        "06_translucent_overlap",
+        &mut inc,
+        &mut oracle,
+        &base_scene(40, Color::CYAN, Color(40, 220, 140, 128), 64, 8, 0.5),
+        1.0,
+    );
+    assert_oracle(
+        "07_nested_clip",
+        &mut inc,
+        &mut oracle,
+        &base_scene(40, Color::CYAN, Color(40, 220, 140, 128), 32, 8, 0.5),
+        1.0,
+    );
+    assert_oracle(
+        "08_shadow_halo",
+        &mut inc,
+        &mut oracle,
+        &base_scene(40, Color::CYAN, Color(40, 220, 140, 128), 32, 16, 0.5),
+        1.0,
+    );
+    assert_oracle(
+        "09_accent_glow",
+        &mut inc,
+        &mut oracle,
+        &base_scene(40, Color::CYAN, Color(40, 220, 140, 128), 32, 16, 1.0),
+        1.0,
+    );
+
+    // 10..12. Command::Image ABA swap, Command::Mask ABA swap, Command::ScaledMask HiDPI swap
+    let make_blob_scene = |px_val: u8, mask_val: u8, scaled_val: u8| {
+        let mut s = base_scene(40, Color::CYAN, Color(40, 220, 140, 128), 32, 16, 1.0);
+        let img = RgbaImage::new(16, 16, &[px_val, 80, 190, 255].repeat(256)).unwrap();
+        s.image(16, 180, Rect::new(16, 180, 16, 16), &img).unwrap();
+        lutara_core::internal::scene_mask(
+            &mut s,
+            Rect::new(48, 180, 16, 16),
+            full,
+            Color::AMBER,
+            Arc::from(vec![mask_val; 256]),
+        );
+        lutara_core::internal::scene_scaled_mask(
+            &mut s,
+            Rect::new(80, 180, 16, 16),
+            full,
+            1.5,
+            Color::EMERALD,
+            Arc::from(vec![scaled_val; 256]),
+        );
+        s
+    };
+    for _ in 0..3 {
+        let sc = make_blob_scene(210, 180, 140);
+        assert_oracle("10_prime_blobs", &mut inc, &mut oracle, &sc, 1.0);
+    }
+    let sc_swapped = make_blob_scene(30, 55, 220);
+    assert_eq!(
+        assert_oracle(
+            "11_aba_image_and_masks",
+            &mut inc,
+            &mut oracle,
+            &sc_swapped,
+            1.0
+        )
+        .mode,
+        RedrawMode::Partial
+    );
+
+    // 13..15. BackdropBlur, LiquidGlass, FlutedGlass + Foreground Blur LayerBegin/LayerEnd
+    let make_fx_scene = |kind: u8, bar_x: i32| {
+        let mut s = Scene::default();
+        s.rect(full, full, Color::rgb(18, 22, 30));
+        s.rect(Rect::new(bar_x, 20, 48, 48), full, Color::ROSE);
+        match kind {
+            0 => s.backdrop(Rect::new(0, 0, 140, 120), full, 8, BackdropBlur::new(8)),
+            1 => s.liquid_glass(Rect::new(0, 0, 140, 120), full, 8, LiquidGlass::clear()),
+            2 => s.fluted_glass(Rect::new(0, 0, 140, 120), full, 8, FlutedGlass::reeded()),
+            _ => {
+                if s.begin_foreground_blur(Rect::new(0, 0, 140, 120), full, 8, 8) {
+                    s.rect(Rect::new(10, 10, 80, 60), full, Color::BLUE);
+                    s.end_foreground_blur();
+                }
+            }
+        }
+        s
+    };
+    for (idx, label) in [
+        (0, "12_backdrop_blur"),
+        (1, "13_liquid_glass"),
+        (2, "14_fluted_glass"),
+        (3, "15_foreground_blur_layer"),
+    ] {
+        let sa = make_fx_scene(idx, 16);
+        let sb = make_fx_scene(idx, 36);
+        assert_oracle(label, &mut inc, &mut oracle, &sa, 1.0);
+        assert_oracle(label, &mut inc, &mut oracle, &sa, 1.0);
+        let st = assert_oracle(label, &mut inc, &mut oracle, &sb, 1.0);
+        assert_eq!(st.fallback, Some(FallbackReason::BackdropOrLayerOverlap));
+    }
+
+    // 16. SpatialGroup shift + HiDPI scale + AreaThreshold > 45%
+    let mut sp_a = Scene::default();
+    sp_a.rect(full, full, Color::rgb(12, 14, 18));
+    let sg = sp_a.begin_spatial_group(0, 0, Some(full)).unwrap();
+    sp_a.rect(Rect::new(20, 20, 30, 30), full, Color::GREEN);
+    sp_a.end_spatial_group();
+    assert_oracle("16_spatial_prime1", &mut inc, &mut oracle, &sp_a, 1.0);
+    assert_oracle("16_spatial_prime2", &mut inc, &mut oracle, &sp_a, 1.0);
+    assert!(sp_a.set_spatial_offset(sg, 24, 12));
+    assert_eq!(
+        assert_oracle("16_spatial_changed", &mut inc, &mut oracle, &sp_a, 1.0).fallback,
+        Some(FallbackReason::SpatialGroupChanged)
+    );
+    assert_eq!(
+        assert_oracle("17a_scale_changed", &mut inc, &mut oracle, &sp_a, 1.5).fallback,
+        Some(FallbackReason::ViewportOrScaleChanged)
+    );
+    assert_oracle("17b_scale_prime", &mut inc, &mut oracle, &sp_a, 1.5);
+    let mut big_a = Scene::default();
+    big_a.rect(full, full, Color::rgb(10, 20, 30));
+    assert_oracle("17c_area_prime1", &mut inc, &mut oracle, &big_a, 1.5);
+    assert_oracle("17c_area_prime2", &mut inc, &mut oracle, &big_a, 1.5);
+    let mut big_dirty = Scene::default();
+    big_dirty.rect(full, full, Color::rgb(250, 240, 230));
+    assert_eq!(
+        assert_oracle("17c_area_threshold", &mut inc, &mut oracle, &big_dirty, 1.5).fallback,
+        Some(FallbackReason::AreaThreshold)
+    );
+    eprintln!("exp4_17_hazard_classes=PASS (0-byte divergence across all 17 classes)");
+}
+
 #[cfg(all(
     feature = "cpu-headless",
     feature = "desktop-gpu",
@@ -702,6 +1150,265 @@ mod gpu_experiments {
         assert!(spatial_reduction_pct >= 99.0);
         eprintln!(
             "exp3_spatial_scroll naive_bytes={naive_scroll} initial_bytes={initial_scroll_upload} scroll_update_bytes={spatial_upload_bytes} scroll_reduction_pct={spatial_reduction_pct:.2} cpu_gpu_max_delta={scroll_delta}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan or DX12 adapter"]
+    fn exp1_gpu_stress_25_cycles_multi_window_and_resize_recovery()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut text = test_text_engine()?;
+        let mut ui = Ui::default();
+        ui.set_view(
+            Column::new("exp1_stress_root", Rect::new(0, 0, 640, 400))
+                .label(Label::themed("h", "EXP-1 Stress & Multi-Adapter Parity"))
+                .label(Label::themed(
+                    "b",
+                    "25 cycles, resize transitions, and multi-renderer independence.",
+                )),
+        );
+        let mut scene = Scene::default();
+        text.append_ui(&mut scene, &ui)?;
+        scene.liquid_glass(
+            Rect::new(20, 120, 280, 120),
+            Rect::new(0, 0, 640, 400),
+            12,
+            lutara::LiquidGlass::clear(),
+        );
+
+        let mut gpu_a = OffscreenRenderer::qualification()?;
+        let mut gpu_b = OffscreenRenderer::qualification()?;
+        let mut cap_b = gpu_b.capture(640, 400);
+        let mut ref_b = Vec::new();
+        cap_b.write_ppm_vec(&mut gpu_b, &scene, Path::new("exp1-multi-b"), &mut ref_b)?;
+
+        let mut cap_a = gpu_a.capture(640, 400);
+        let mut ref_a = Vec::new();
+        cap_a.write_ppm_vec(&mut gpu_a, &scene, Path::new("exp1-multi-a"), &mut ref_a)?;
+        assert_eq!(ppm_max_channel_delta(&ref_a, &ref_b), 0);
+
+        let mut tmp = Vec::new();
+        for cycle in 1..=20 {
+            gpu_a.apply_rest_tier(RestTier::TrimUnused);
+            gpu_a.apply_rest_tier(RestTier::GiveBackAll);
+            assert!(!gpu_a.has_buffers());
+            // Renderer B remains live and unaffected by Renderer A's GiveBackAll.
+            assert!(gpu_b.has_buffers());
+            // Resize transition across rest/restore
+            let (rw, rh) = match cycle % 3 {
+                0 => (480, 320),
+                1 => (320, 240),
+                _ => (640, 400),
+            };
+            let mut rcap = gpu_a.capture(rw, rh);
+            tmp.clear();
+            rcap.write_ppm_vec(&mut gpu_a, &scene, Path::new("exp1-resize"), &mut tmp)?;
+            if (rw, rh) == (640, 400) {
+                assert_eq!(ppm_max_channel_delta(&ref_a, &tmp), 0);
+            }
+        }
+        tmp.clear();
+        cap_a.write_ppm_vec(&mut gpu_a, &scene, Path::new("exp1-final-a"), &mut tmp)?;
+        assert_eq!(ppm_max_channel_delta(&ref_a, &tmp), 0);
+        tmp.clear();
+        cap_b.write_ppm_vec(&mut gpu_b, &scene, Path::new("exp1-final-b"), &mut tmp)?;
+        assert_eq!(ppm_max_channel_delta(&ref_b, &tmp), 0);
+
+        // 5 full teardown + recreate cycles cleanly drop pending owner state.
+        drop((cap_a, gpu_a));
+        for cycle in 21..=25 {
+            let mut fresh = OffscreenRenderer::qualification()?;
+            let mut fcap = fresh.capture(640, 400);
+            tmp.clear();
+            fcap.write_ppm_vec(&mut fresh, &scene, Path::new("exp1-recreate-25"), &mut tmp)?;
+            assert_eq!(
+                ppm_max_channel_delta(&ref_a, &tmp),
+                0,
+                "cycle {cycle} drifted"
+            );
+            fresh.apply_rest_tier(RestTier::GiveBackAll);
+            drop((fcap, fresh));
+        }
+        let dom_b = gpu_b.memory_domains();
+        eprintln!(
+            "exp1_gpu_stress cycles=25 multi_window=isolated rss={:?} pss={:?} alloc={:?}",
+            dom_b.process_rss_bytes,
+            dom_b.process_private_bytes,
+            dom_b.gpu_allocator_allocated_bytes
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan or DX12 adapter"]
+    fn exp3_gpu_stress_100k_grid_80_colors_70_spatial_and_motion_fallback()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use lutara::{CellContent, DataGridSource};
+
+        struct Virtual100kGrid;
+        impl DataGridSource for Virtual100kGrid {
+            fn row_count(&self) -> usize {
+                100_000
+            }
+            fn col_count(&self) -> usize {
+                128
+            }
+            fn column(&self, col: usize) -> GridColumn {
+                GridColumn::new(format!("Col{col:03}"), 84)
+            }
+            fn cell(&self, row: usize, col: usize, out: &mut CellContent<'_>) {
+                out.set_fmt(format_args!("V{row:05}:{col:02}"));
+            }
+        }
+
+        let ibm = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+        ))?;
+        let arabic = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/research/fixtures/arabic-font/NotoSansArabic-vf.ttf"
+        ))?;
+        let mut text = TextEngine::with_fallbacks(&ibm, "IBM Plex Sans", &[&arabic])?;
+        let mut gpu = OffscreenRenderer::qualification()?;
+        let mut cpu = CpuSurface::new(720, 480)?;
+        let mut cap = gpu.capture(720, 480);
+
+        // 1. 100k x 128 virtualized DataGrid + dense multilingual/Arabic header + spatial scroll
+        let vp = Rect::new(0, 0, 720, 480);
+        let mut ui = Ui::default();
+        ui.set_view(
+            Column::new("gpu_100k", vp)
+                .label(Label::themed("ar_hdr", "واجهة Lutara — 100k×128 Telemetry"))
+                .data_grid(
+                    DataGrid::new("g100k", "100k Virtual Grid", Arc::new(Virtual100kGrid))
+                        .height(390),
+                ),
+        );
+        let mut gscene = Scene::default();
+        gscene.rect(vp, vp, Color::rgb(14, 18, 26));
+        text.append_ui(&mut gscene, &ui)?;
+        let naive_100k = naive_upload_bytes(&gscene);
+        let mut g_ppm = Vec::new();
+        cap.write_ppm_vec(&mut gpu, &gscene, Path::new("exp3-gpu-100k"), &mut g_ppm)?;
+        let actual_100k = gpu.last_upload_bytes();
+        assert!(actual_100k <= 4 * 1024 * 1024);
+        assert_eq!(gpu.fx_bytes().unwrap_or(0), 0);
+        let pct_100k = 100.0 * (1.0 - actual_100k as f64 / naive_100k.max(1) as f64);
+        assert!(
+            pct_100k >= 60.0,
+            "100k virtual grid initial reduction {pct_100k:.1}% < 60% (actual={actual_100k}, naive={naive_100k})"
+        );
+        // Verify spatial scroll update over dense 100k-grid scene achieves >= 70% (actually >= 99%) upload savings.
+        let mut s_scroll = Scene::default();
+        s_scroll.rect(vp, vp, Color::rgb(14, 18, 26));
+        let scroll_clip = Rect::new(12, 56, 696, 400);
+        let sg_grid = s_scroll
+            .begin_spatial_group(0, 0, Some(scroll_clip))
+            .unwrap();
+        for row in 0..24_i32 {
+            let y = 60 + row * 22;
+            text.append_text(
+                &mut s_scroll,
+                &format!("R{row:05}:00  {:.2} kPa  NOMINAL", 30.5 + row as f32),
+                TextStyle::new(13, Color::rgb(220, 230, 240)),
+                Rect::new(20, y, 660, 20),
+                Rect::new(0, 0, 720, 900),
+            )?;
+        }
+        s_scroll.end_spatial_group();
+        let naive_scroll_dense = naive_upload_bytes(&s_scroll);
+        gpu.invalidate_scene();
+        let mut sg0 = Vec::new();
+        cap.write_ppm_vec(
+            &mut gpu,
+            &s_scroll,
+            Path::new("exp3-dense-scroll0"),
+            &mut sg0,
+        )?;
+        assert!(s_scroll.set_spatial_offset(sg_grid, 0, -96));
+        let scroll_bytes = gpu.update_spatial_offsets(&s_scroll);
+        assert_eq!(scroll_bytes, 32);
+        let scroll_pct = 100.0 * (1.0 - scroll_bytes as f64 / naive_scroll_dense.max(1) as f64);
+        assert!(
+            scroll_pct >= 70.0,
+            "dense scroll reduction {scroll_pct:.2}% < 70%"
+        );
+        cpu.render(&gscene);
+        let mut c_ppm = Vec::new();
+        cpu.write_ppm(&mut c_ppm)?;
+        let delta_100k = ppm_max_channel_delta(&c_ppm, &g_ppm);
+        assert!(delta_100k <= 3, "100k grid delta={delta_100k} > 3");
+
+        // 2. 80 distinct glyph colors (> 64 style-table slots) + motion update_colors guard parity
+        let mut s80 = Scene::default();
+        s80.rect(vp, vp, Color::rgb(18, 20, 26));
+        for i in 0..80_usize {
+            let x = 16 + ((i % 4) as i32) * 170;
+            let y = 16 + ((i / 4) as i32) * 22;
+            let c = Color::rgb(((i * 3) % 240 + 15) as u8, (255 - i * 3) as u8, 128);
+            text.append_text(
+                &mut s80,
+                "A80",
+                TextStyle::new(13, c),
+                Rect::new(x, y, 160, 20),
+                vp,
+            )?;
+        }
+        gpu.invalidate_scene();
+        let mut g80 = Vec::new();
+        cap.write_ppm_vec(&mut gpu, &s80, Path::new("exp3-80-colors"), &mut g80)?;
+        cpu.render(&s80);
+        let mut c80 = Vec::new();
+        cpu.write_ppm(&mut c80)?;
+        let delta_80 = ppm_max_channel_delta(&c80, &g80);
+        assert!(delta_80 <= 3, "80-color >64 fallback delta={delta_80} > 3");
+
+        // Motion targeting paint index on compact-glyph-only scene must fall back safely rather than patching wrong indices.
+        if !lutara_core::internal::scene_paint(&s80).is_empty() {
+            lutara_core::internal::scene_push_motion(&mut s80, 0, 0, None);
+            lutara_core::internal::scene_paint_mut(&mut s80);
+            let _ = gpu.update_colors(&s80);
+            let mut g80_rep = Vec::new();
+            cap.write_ppm_vec(&mut gpu, &s80, Path::new("exp3-80-motion"), &mut g80_rep)?;
+            assert_eq!(ppm_max_channel_delta(&c80, &g80_rep), delta_80);
+        }
+
+        // 3. 70 spatial groups (> 64 MAX_SPATIAL_GROUPS overflow resets cleanly to group 0) + 1.5x HiDPI nested clip
+        let mut s70 = Scene::default();
+        s70.rect(vp, vp, Color::rgb(12, 16, 22));
+        for i in 1..70_i32 {
+            let clip = Rect::new(8, 8, 704, 464);
+            let res = s70.begin_spatial_group(i * 2, i, Some(clip));
+            if i < 64 {
+                assert_eq!(res, Some(i as u8));
+                s70.rect(Rect::new(16, 16, 18, 12), clip, Color::rgb(70, 180, 240));
+                s70.end_spatial_group();
+            } else {
+                assert_eq!(res, None);
+                s70.rect(Rect::new(600, 420, 20, 20), clip, Color::rgb(240, 180, 60));
+            }
+        }
+        let mut hi_cpu = CpuSurface::new(1080, 720)?;
+        hi_cpu.render_scaled(&s70, 1.5);
+        let mut hi_cppm = Vec::new();
+        hi_cpu.write_ppm(&mut hi_cppm)?;
+
+        let mut hi_cap = gpu.capture(1080, 720);
+        hi_cap.set_scale(1.5);
+        gpu.invalidate_scene();
+        let mut hi_gppm = Vec::new();
+        hi_cap.write_ppm_vec(
+            &mut gpu,
+            &s70,
+            Path::new("exp3-70-spatial-150"),
+            &mut hi_gppm,
+        )?;
+        let delta_70 = ppm_max_channel_delta(&hi_cppm, &hi_gppm);
+        assert!(delta_70 <= 3, "70-spatial HiDPI delta={delta_70} > 3");
+        eprintln!(
+            "exp3_gpu_stress grid100k_pct={pct_100k:.1} grid100k_delta={delta_100k} c80_delta={delta_80} s70_hidpi_delta={delta_70}"
         );
         Ok(())
     }
