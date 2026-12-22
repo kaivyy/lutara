@@ -1799,6 +1799,9 @@ fn diff_aligned_range(prev: &[u8], next: &[u8]) -> (usize, usize) {
     }
 }
 
+/// Note: On Linux, `/proc/self/fdinfo/*` DRM residency is **process-wide** across open DRM
+/// clients; run GPU benchmarks isolated or with `--test-threads=1` for single-device attribution.
+/// Duplicate file descriptors referencing the same `drm-client-id` are deduplicated.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn sample_os_memory_domains() -> (Option<u64>, Option<u64>, Option<u64>) {
     #[cfg(target_os = "linux")]
@@ -1842,10 +1845,16 @@ fn sample_os_memory_domains() -> (Option<u64>, Option<u64>, Option<u64>) {
         if let Ok(entries) = std::fs::read_dir("/proc/self/fdinfo") {
             let mut sum = 0u64;
             let mut found = false;
+            let mut seen_clients: Vec<u64> = Vec::new();
             for entry in entries.flatten() {
                 if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                    let mut client_id: Option<u64> = None;
+                    let mut fd_resident = 0u64;
+                    let mut fd_found = false;
                     for line in text.lines() {
-                        if line.starts_with("drm-resident-")
+                        if let Some(rhs) = line.strip_prefix("drm-client-id:") {
+                            client_id = rhs.trim().parse::<u64>().ok();
+                        } else if line.starts_with("drm-resident-")
                             && let Some((_, rhs)) = line.split_once(':')
                         {
                             let mut parts = rhs.split_whitespace();
@@ -1856,10 +1865,20 @@ fn sample_os_memory_domains() -> (Option<u64>, Option<u64>, Option<u64>) {
                                     Some("GiB") => 1024 * 1024 * 1024,
                                     _ => 1,
                                 };
-                                sum = sum.saturating_add(num.saturating_mul(mult));
-                                found = true;
+                                fd_resident = fd_resident.saturating_add(num.saturating_mul(mult));
+                                fd_found = true;
                             }
                         }
+                    }
+                    if fd_found {
+                        if let Some(id) = client_id {
+                            if seen_clients.contains(&id) {
+                                continue;
+                            }
+                            seen_clients.push(id);
+                        }
+                        sum = sum.saturating_add(fd_resident);
+                        found = true;
                     }
                 }
             }

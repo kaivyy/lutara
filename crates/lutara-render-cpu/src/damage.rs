@@ -138,6 +138,21 @@ impl DamageState {
         let spatial_ids = scene_paint_spatial_ids(scene);
         let spatial_hash = hash_spatial_groups(spatial_groups, spatial_ids);
 
+        // Skip full command & blob fingerprinting on Frame 1 (`Cold -> Priming` or resize/DPI
+        // change): Frame 2 (`Priming -> Primed`) unconditionally populates `committed`.
+        if self.viewport != key {
+            self.viewport = key;
+            self.spatial_hash = spatial_hash;
+            self.priming = PrimingState::Priming;
+            self.committed.clear();
+            self.scratch_next.clear();
+            self.blob_hashes.clear();
+            return DamageDecision::Full {
+                reason: FallbackReason::ViewportOrScaleChanged,
+                total_pixels,
+            };
+        }
+
         let vp = Rect::new(0, 0, width as i32, height as i32);
         self.blob_hashes.clear();
         self.scratch_next.clear();
@@ -154,17 +169,6 @@ impl DamageState {
             ));
         }
         self.blob_hashes.clear();
-
-        if self.viewport != key {
-            self.viewport = key;
-            self.spatial_hash = spatial_hash;
-            self.priming = PrimingState::Priming;
-            std::mem::swap(&mut self.committed, &mut self.scratch_next);
-            return DamageDecision::Full {
-                reason: FallbackReason::ViewportOrScaleChanged,
-                total_pixels,
-            };
-        }
 
         if self.priming != PrimingState::Primed {
             self.priming = match self.priming {
@@ -731,7 +735,15 @@ impl Fnv {
         Self(0xcbf2_9ce4_8422_2325)
     }
     fn write_bytes(&mut self, bytes: &[u8]) {
-        for &b in bytes {
+        // Fold 8-byte words in safe Rust so large image/mask ABA hashing avoids byte-at-a-time
+        // loops while still hashing every single byte.
+        let mut chunks = bytes.chunks_exact(8);
+        for chunk in &mut chunks {
+            let word = u64::from_le_bytes(chunk.try_into().unwrap());
+            self.0 ^= word;
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3).rotate_left(23);
+        }
+        for &b in chunks.remainder() {
             self.0 ^= u64::from(b);
             self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
         }

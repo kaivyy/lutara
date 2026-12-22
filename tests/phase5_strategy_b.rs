@@ -1290,12 +1290,30 @@ mod gpu_experiments {
         gscene.rect(vp, vp, Color::rgb(14, 18, 26));
         text.append_ui(&mut gscene, &ui)?;
         let naive_100k = naive_upload_bytes(&gscene);
+        let mut non_mask_100k = 0usize;
+        let mut glyph_naive_100k = 4usize;
+        for cmd in lutara_core::internal::scene_paint(&gscene) {
+            match cmd {
+                lutara_core::internal::Paint::Mask { coverage, .. } => {
+                    glyph_naive_100k += QUAD_BYTES + coverage.len().next_multiple_of(4);
+                }
+                lutara_core::internal::Paint::Image { image, .. } => {
+                    non_mask_100k += QUAD_BYTES + image.byte_len();
+                }
+                _ => {
+                    non_mask_100k += QUAD_BYTES;
+                }
+            }
+        }
         let mut g_ppm = Vec::new();
         cap.write_ppm_vec(&mut gpu, &gscene, Path::new("exp3-gpu-100k"), &mut g_ppm)?;
         let actual_100k = gpu.last_upload_bytes();
+        let glyph_actual_100k = actual_100k.saturating_sub(non_mask_100k);
         assert!(actual_100k <= 4 * 1024 * 1024);
         assert_eq!(gpu.fx_bytes().unwrap_or(0), 0);
         let pct_100k = 100.0 * (1.0 - actual_100k as f64 / naive_100k.max(1) as f64);
+        let glyph_pct_100k =
+            100.0 * (1.0 - glyph_actual_100k as f64 / glyph_naive_100k.max(1) as f64);
         assert!(
             pct_100k >= 60.0,
             "100k virtual grid initial reduction {pct_100k:.1}% < 60% (actual={actual_100k}, naive={naive_100k})"
@@ -1327,6 +1345,7 @@ mod gpu_experiments {
             Path::new("exp3-dense-scroll0"),
             &mut sg0,
         )?;
+        let initial_scroll_upload = gpu.last_upload_bytes();
         assert!(s_scroll.set_spatial_offset(sg_grid, 0, -96));
         let scroll_bytes = gpu.update_spatial_offsets(&s_scroll);
         assert_eq!(scroll_bytes, 32);
@@ -1335,6 +1354,10 @@ mod gpu_experiments {
             scroll_pct >= 70.0,
             "dense scroll reduction {scroll_pct:.2}% < 70%"
         );
+        let total_workload_naive = naive_100k + naive_scroll_dense + naive_scroll_dense;
+        let total_workload_actual = actual_100k + initial_scroll_upload + scroll_bytes;
+        let total_workload_pct =
+            100.0 * (1.0 - total_workload_actual as f64 / total_workload_naive.max(1) as f64);
         cpu.render(&gscene);
         let mut c_ppm = Vec::new();
         cpu.write_ppm(&mut c_ppm)?;
@@ -1408,7 +1431,7 @@ mod gpu_experiments {
         let delta_70 = ppm_max_channel_delta(&hi_cppm, &hi_gppm);
         assert!(delta_70 <= 3, "70-spatial HiDPI delta={delta_70} > 3");
         eprintln!(
-            "exp3_gpu_stress grid100k_pct={pct_100k:.1} grid100k_delta={delta_100k} c80_delta={delta_80} s70_hidpi_delta={delta_70}"
+            "exp3_gpu_stress grid100k_initial_naive={naive_100k} grid100k_initial_actual={actual_100k} grid100k_initial_pct={pct_100k:.1} glyph_naive={glyph_naive_100k} glyph_actual_incl_style={glyph_actual_100k} grid100k_glyph_pct={glyph_pct_100k:.1} dense_scroll_naive={naive_scroll_dense} dense_scroll_init={initial_scroll_upload} scroll_bytes={scroll_bytes} scroll_reduction_pct={scroll_pct:.2} total_workload_naive={total_workload_naive} total_workload_actual={total_workload_actual} total_workload_pct={total_workload_pct:.1} grid100k_delta={delta_100k} c80_delta={delta_80} s70_hidpi_delta={delta_70}"
         );
         Ok(())
     }
