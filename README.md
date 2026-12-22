@@ -8,13 +8,13 @@ A native Rust UI framework for beautiful applications and professional tools.
 
 Built in Indonesia. Developed by **KaivyLabs**.
 
-`0.1.0-dev.5 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
+`0.1.0-dev.6 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
-[crates.io](https://crates.io/crates/lutara/0.1.0-dev.5) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.5) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.5)
+[crates.io](https://crates.io/crates/lutara/0.1.0-dev.6) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.6) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.6)
 
 </div>
 
-- **Release & Platform Qualification Discipline (`0.1.0-dev.5`):** `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`v0.1.0-dev.4`) with security hardening and experimental Windows support; **`0.1.0-dev.5`** is the current published preview (`161` indexed catalog terms, optical `LiquidGlass` + `LiquidMotion`, `47` analytic SDF icons, `SliderStyle` + `CircularSlider`, universal `Color` / `color!()` literals, and `9` declarative zero-dependency charts) with zero new dependencies (`329` locked external pins). Unreleased `dev` (`099dd36` hardening + `f714ca1` macOS Intel CI fix) completes `ADR-004` Strategy B (`EXP-1..EXP-5` lifecycle/staged shrink/compact glyphs/spatial scroll/partial redraw/hover coalescing, DRM client-ID deduplication, 4-metric `100k x 128` upload accounting, Frame-1 skip & 8-byte `Fnv` ABA hashing, parallel capture isolation, scratch `0.1.0-dev.6` `--verify-extract` preflight `644,206 B`, and CI `51121676722` `7/7` `success` incl. `macos-15-intel` + Security `51121676579` `4/4` `success`) alongside an isolated read-only `kiviTuner` pre-release pilot (`kiviTuner@a4885e1` on `migration/lutara`), while conditional `0.1.0-dev.6` (awaiting visual review of `Lutara-dev6-final-visual-review.zip` + release authorization), Windows Console Session `1+` (`C8` / `EXP-6` = `BLOCKED`), Linux DRI3/Wayland/Orca/IME, macOS Metal (`dispatch 0.2.0`), and remaining Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
+- **Release & Platform Qualification Discipline (`0.1.0-dev.6`):** **`0.1.0-dev.6`** is the development preview prepared for release across all `7` workspace crates with zero new dependencies (`329` locked external pins, `#![forbid(unsafe_code)]`): it includes `ADR-004` Strategy B (`EXP-1..EXP-5` lifecycle/staged shrink/compact `28 B` glyphs/`32 B` spatial scroll/primed CPU partial redraw/hover coalescing), DRM client-ID deduplication (`14.54 MiB` flat Intel DRM), 4-metric `100k x 128` DataGrid upload accounting (`-68.4%` init / `-72.4%` glyph / `-99.96%` dense & `-99.98%` canonical scroll / `-77.4%` total), Frame-1 skip & 8-byte `Fnv` ABA hashing, parallel capture isolation (`45` manifests / `584` files), **`179` active catalog terms** (promoting `RichTextEditor`, nested menus, native file drop, and 20 workflow controls alongside `0.1.0-dev.5`'s `LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle`/`CircularSlider`, `Color`/`color!()`, and `9` declarative chart families), dedicated non-native `macos-portable.yml`, and verified `kiviTuner` read-only pilot compatibility (`pilot-lutara/`). Windows Console Session `1+` (`C8` / `EXP-6` = `BLOCKED`), physical Linux DRI3/Wayland/Orca/IME, macOS Metal (`dispatch 0.2.0`), and remaining Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -22,32 +22,26 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ---
 
-## Release Scope (`0.1.0-dev.5`)
+## Release Scope (`0.1.0-dev.6`)
 
-For contributors working on the unreleased checkout, see the [opt-in incremental build command](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
+For contributors working on local development builds, see the [opt-in incremental build command](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
 
-On `0.1.0-dev.5`, the [component catalog](docs/component-catalog.md) reaches **161 indexed terms**
-(**126** distinct components/APIs + **34** reusable recipes = **160** active, only `RichTextEditor`
-deferred) with universal runtime text/label/style customization, canonical
+On `0.1.0-dev.6`, the [component catalog](docs/component-catalog.md) reaches **179 active indexed terms**
+(promoting all `23` post-`0.1.0-dev.5` entries including `RichTextEditor`, nested menu branches,
+`FileUpload::native_drop`, `ConfirmButton`, `ButtonGroup`, `InlineEdit`, `PasswordStrength`,
+`ScrubInput`, `AutosaveIndicator`, `Meter`, `ContextMeter`, `Thinking`, `AgentPlan`,
+`ToolApproval`, `Citations`, `LoadingOverlay`, `AvatarGroup`, `Countdown`, `Timeline`,
+`ImageCompare`, `FileCard`, `SortableList`, `TraceWaterfall`, and `ToolDock`) alongside
+`0.1.0-dev.5`'s universal runtime text/label/style customization, canonical
 `lutara::prelude::*` builders, WCAG AA `Theme::zinc()` / `Theme::zinc_dark()`
 editorial palettes, `47` centered analytic SDF icons (`IconStyle` + custom SVG
 `VectorIcon`), full `SliderStyle` + interactive `CircularSlider` (`::new` 270-degree dial &
 `::ring` 360-degree ring), universal `Color::parse` / `color!("red")` / `color!("#0000")` literals,
-`9` declarative zero-dependency chart families (`DonutChart`, `RadialBarChart`, `RadarChart`,
-`FunnelChart`, `BarChart`, `LineChart`, `AreaChart`, `HeatmapChart`, `Sparkline` + `Chart::donut_styled`),
-enhanced optical `LiquidGlass` (`pill`, `capsule`, `card_light`,
-`card_dark`, `droplet_tail`, G2 continuous squircle SDF, 7-tap spectral prism
-dispersion, 4x bevel supersampling, `rim_light = 0` borderless mode),
-optional `.liquid_glass(...)`, `.backdrop(...)`, border/shadow overrides across `Card`, `Button`,
-`Badge`, `Tabs`, `Overlay` (`Dialog`, `AlertDialog`, `Select`, `Drawer`, `Sheet`,
-`HoverCard`), `ToggleGroup`, `StatCard`, `Callout`, `ActionBar`, and `Banner`,
-plus universal spring sliding tab indicators (swollen crystal droplet + `smin`
-trailing water drop for Liquid Glass tabs, and clean sliding pills/underlines for
-ordinary tabs, all settling deterministically to `0` idle redraws) with `0` new
-external crates (`329` locked pins). In this checkout run `cargo run --example schedule`,
+`9` declarative zero-dependency chart families, and enhanced optical `LiquidGlass` + `LiquidMotion`,
+with `0` new external crates (`329` locked pins). Run `cargo run --example schedule`,
 `cargo run --example report_queue`, or `cargo run --example review_dates` for
 renderer-free examples. See the [API guide](docs/api-design-guidelines.md).
-Phase 5 follows review, ahead of the separate Gallery and Lab.
+Phase 5 physical/energy validation follows, ahead of the separate Gallery and Lab.
 
 ## Visual Showcase
 

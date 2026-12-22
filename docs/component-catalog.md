@@ -28,14 +28,14 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | Search term | Facade entry | Decision | Interaction and limits |
 |---|---|---|---|
 | Button | Button::themed | existing | Enter or Space activates. Primary, secondary, outline, ghost, destructive skins, `ButtonStyle` (including `border_width`, `shadow`, `shadow_color`, `shadow_offset`, `sheen`, `press_lip`, `tactile()`), plus `.trailing_icon()`, `.icon_motion(IconMotion)`, `.shortcut()`, `.loading(bool)`, `.backdrop(BackdropBlur)`, and `.liquid_glass(...)` |
-| ConfirmButton | ConfirmButton::new | new | **Unreleased entry point.** Safe two-step destructive/confirm action (`ConfirmStage::{Idle, Confirming, Confirmed}`) with customizable `.labels()`, `.icons()`, `.variants()`, and optional draining `.progress()` bar |
+| ConfirmButton | ConfirmButton::new | new | **Added in 0.1.0-dev.6.** Safe two-step destructive/confirm action (`ConfirmStage::{Idle, Confirming, Confirmed}`) with customizable `.labels()`, `.icons()`, `.variants()`, and optional draining `.progress()` bar |
 | IconButton | Button::icon | composed | Keep an accessible text label. Icon-only hiding is not implied |
 | ToggleButton | Checkbox::new | composed | Boolean proposal with Space, checkbox semantics |
 | SplitButton | SplitButton::new | new | Primary button and labelled menu have separate focus (`Row::split_button` also supported). Supply distinct keys |
-| ButtonGroup | ButtonGroup::new | new | **Unreleased entry point.** Bordered toolbar group of related command/view buttons (`Row::toolbar` preserved) with selected highlight, active/inactive `ButtonStyle`, and optional blur/glass surface |
-| InlineEdit | InlineEdit::new | new | **Unreleased entry point.** Click-to-edit inline text field: compact `trigger` button expands into `input` `TextInput` plus `save`/`cancel` buttons; app owns committed string and editing flag |
-| PasswordStrength | PasswordStrength::new | new | **Unreleased entry point.** Redacted `PasswordInput` (`password`) paired with 4-segment strength bar, localized level badge, rule checklist, and pure `PasswordStrength::score` helper |
-| FileUpload | FileUpload::new | new | **Unreleased entry point.** Drop-zone card and keyed upload queue. Opt into desktop file proposals with `native_drop(true)` and consume the path with `Ui::take_dropped_file`. Zero filesystem I/O |
+| ButtonGroup | ButtonGroup::new | new | **Added in 0.1.0-dev.6.** Bordered toolbar group of related command/view buttons (`Row::toolbar` preserved) with selected highlight, active/inactive `ButtonStyle`, and optional blur/glass surface |
+| InlineEdit | InlineEdit::new | new | **Added in 0.1.0-dev.6.** Click-to-edit inline text field: compact `trigger` button expands into `input` `TextInput` plus `save`/`cancel` buttons; app owns committed string and editing flag |
+| PasswordStrength | PasswordStrength::new | new | **Added in 0.1.0-dev.6.** Redacted `PasswordInput` (`password`) paired with 4-segment strength bar, localized level badge, rule checklist, and pure `PasswordStrength::score` helper |
+| FileUpload | FileUpload::new | new | **Added in 0.1.0-dev.6.** Drop-zone card and keyed upload queue. Opt into desktop file proposals with `native_drop(true)` and consume the path with `Ui::take_dropped_file`. Zero filesystem I/O |
 | ToggleGroup | ToggleGroup::new | new | Single- or multi-choice toggle bar with customizable active/inactive variants, `ButtonStyle`, and optional `.liquid_glass(...)` |
 | CopyButton | CopyButton::new | new | Stateful copy trigger with crisp `Copy`/`Check` icons (`.icons(...)` / `.no_icon()`), customizable idle/copied text and button style |
 | Label | Label::themed | existing | Heading (700), subheading (600), body, muted or caption tone with `.text()`, `.color()`, `.font_size()`, `.text_style()`, and `.align(TextAlign)` |
@@ -43,7 +43,7 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | TextArea | TextArea::new | existing | Form-sized multiline editing, no large document model |
 | PasswordInput | PasswordInput::new | existing | Redacted semantics, no secure erasure guarantee |
 | NumberInput | NumericInput::new | existing | Integer draft (`NumberInput` alias exported in `prelude`), read numeric_change on commit |
-| ScrubInput | ScrubInput::new | new | **Unreleased entry point.** Numeric field with safe zero-eval expression parsing (`ScrubInput::parse_expression` supporting `+8`, `*2`, `1.5rem`, `0.5turn`), `.prefix()`, `.unit()`, and optional `"dec"`/`"inc"` stepper buttons |
+| ScrubInput | ScrubInput::new | new | **Added in 0.1.0-dev.6.** Numeric field with safe zero-eval expression parsing (`ScrubInput::parse_expression` supporting `+8`, `*2`, `1.5rem`, `0.5turn`), `.prefix()`, `.unit()`, and optional `"dec"`/`"inc"` stepper buttons |
 | SearchInput | SearchInput::new | new | Customizable placeholder and clear label (`Row::search_field` also supported), caller filters |
 | InputGroup | InputGroup::new | new | Prefix/suffix badges and trailing action grouped with a `TextInput` |
 | MaskedInput | MaskedInput::new | new | Deterministic `#`/`A`/`*` slot formatting and raw extraction (`format_masked`/`extract_raw`) with customizable placeholder/error |
@@ -107,16 +107,16 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | ProgressBar | ProgressBar::new | existing | Committed percent with spring transitions under `Ui::set_transitions(true)` and `.fill()`, `.track()`, `.radius()` overrides |
 | CircularProgress | CircularProgress::new | new | Determinate 0–100% analytic anti-aliased radial ring with rounded caps, centered readout, spring transitions, and `.size()`, `.thickness()`, `.fill()`, `.track()` customization |
 | Spinner | Spinner::new | existing | Active-only motion across five anti-aliased SDF `SpinnerVariant` styles (`Ring`, `Dots`, `Bars`, `Orbit`, `DualRing`) with `.size()`, `.stroke_width()`, `.color()`, `.track_color()`, `.secondary_color()` |
-| AutosaveIndicator | AutosaveIndicator::new | new | **Unreleased entry point.** Compact sync status strip (`AutosaveState::{Idle, Saving, Saved, Error, Offline}`) with active spinner only during `Saving` (`0` idle wakeups when settled) and `retry` action on `Error` |
-| Meter | Meter::new | new | **Unreleased entry point.** Multi-segment or single-value capacity bar with `MeterSegment` legend, `warn_at` threshold badge, and custom colors/dimensions |
-| ContextMeter | ContextMeter::new | new | **Unreleased entry point.** AI token/context-window budget card pairing `CircularProgress` ring, `K`/`M` token readout, segmented meter, warning/critical badges, and optional `compact` action |
+| AutosaveIndicator | AutosaveIndicator::new | new | **Added in 0.1.0-dev.6.** Compact sync status strip (`AutosaveState::{Idle, Saving, Saved, Error, Offline}`) with active spinner only during `Saving` (`0` idle wakeups when settled) and `retry` action on `Error` |
+| Meter | Meter::new | new | **Added in 0.1.0-dev.6.** Multi-segment or single-value capacity bar with `MeterSegment` legend, `warn_at` threshold badge, and custom colors/dimensions |
+| ContextMeter | ContextMeter::new | new | **Added in 0.1.0-dev.6.** AI token/context-window budget card pairing `CircularProgress` ring, `K`/`M` token readout, segmented meter, warning/critical badges, and optional `compact` action |
 | Skeleton | Skeleton::new | existing | Static placeholder (`::line`, `::circle`) with opt-in `.shimmer(bool)` highlight sweep (`0` idle cost when disabled) |
-| Thinking | Thinking::new | new | **Unreleased entry point.** Collapsible agent reasoning disclosure (`ThinkingStatus::{Thinking, Done, Stopped}`) with customizable `spinner_variant`, formatted duration, collapsed summary preview, and expandable step list |
-| AgentPlan | AgentPlan::new | new | **Unreleased entry point.** Structured multi-step agent plan card (`PlanStep`, `PlanStepStatus::{Pending, Running, Done, Failed}`) with step status icons, segmented progress bar, `spinner_variant`, progress counter, and wrapped step details |
-| ToolApproval | ToolApproval::new | new | **Unreleased entry point.** Structured AI tool-call permission card (`ToolRisk::{Read, Write, Destructive}`) with status-dot risk badge, target/args preview, and `deny` / `once` / `always` actions |
-| Citations | Citations::new | new | **Unreleased entry point.** Numbered `[1] Domain` citation chips (`c0`..`c15`), `toggle` expand-all control, and source preview cards |
+| Thinking | Thinking::new | new | **Added in 0.1.0-dev.6.** Collapsible agent reasoning disclosure (`ThinkingStatus::{Thinking, Done, Stopped}`) with customizable `spinner_variant`, formatted duration, collapsed summary preview, and expandable step list |
+| AgentPlan | AgentPlan::new | new | **Added in 0.1.0-dev.6.** Structured multi-step agent plan card (`PlanStep`, `PlanStepStatus::{Pending, Running, Done, Failed}`) with step status icons, segmented progress bar, `spinner_variant`, progress counter, and wrapped step details |
+| ToolApproval | ToolApproval::new | new | **Added in 0.1.0-dev.6.** Structured AI tool-call permission card (`ToolRisk::{Read, Write, Destructive}`) with status-dot risk badge, target/args preview, and `deny` / `once` / `always` actions |
+| Citations | Citations::new | new | **Added in 0.1.0-dev.6.** Numbered `[1] Domain` citation chips (`c0`..`c15`), `toggle` expand-all control, and source preview cards |
 | EmptyState | EmptyState::new | new | Optional icon, customizable heading/detail typography and action (`Column::empty_state` preserved) |
-| LoadingOverlay | LoadingOverlay::new | new | **Unreleased entry point.** Scoped `Stack` scrim wrapping caller `Column`: adds veil, elevated card, `DualRing`/custom `Spinner`, hint, and optional `cancel` only when active (`0` overhead when inactive) |
+| LoadingOverlay | LoadingOverlay::new | new | **Added in 0.1.0-dev.6.** Scoped `Stack` scrim wrapping caller `Column`: adds veil, elevated card, `DualRing`/custom `Spinner`, hint, and optional `cancel` only when active (`0` overhead when inactive) |
 
 ## Display and composition
 
@@ -127,7 +127,7 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | Chip | Checkbox::new | composed | Use checkboxes for selection, no token removal implied |
 | Tag | Badge::new | composed | Label only |
 | Avatar | Avatar::new | existing | Name or supplied pixels |
-| AvatarGroup | AvatarGroup::new | new | **Unreleased entry point.** Overlapping circle avatar stack (`AvatarItem`) with ring cutouts, initials or RGBA images, `max_visible`, and `+N` overflow badge |
+| AvatarGroup | AvatarGroup::new | new | **Added in 0.1.0-dev.6.** Overlapping circle avatar stack (`AvatarItem`) with ring cutouts, initials or RGBA images, `max_visible`, and `+N` overflow badge |
 | Accordion | Accordion::new | existing | App commits one header key |
 | Collapsible | Column::collapsible | existing | Closed content stays unmounted |
 | Separator | Separator::new | existing | Passive divider |
@@ -139,11 +139,11 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | KeyValue | KeyValue::new | new | Aligned key-value display row with customizable key/value typography |
 | SectionHeader | SectionHeader::new | new | Section heading with optional subtitle and trailing action button |
 | Calendar | DatePicker::view | composed | Month buttons and up to three consecutive months in development. Applications supply localized labels. Uses individual button roles |
-| Countdown | Countdown::new | new | **Unreleased entry point.** Application-owned remaining-time tiles (`CountdownStyle::{Boxed, Inline}`), customizable unit labels, optional `completed_text`, zero background timers |
-| Timeline | ActivityTimeline::new | new | **Unreleased entry point.** Chronological vertical event feed (`TimelineEntry`, `TimelineEntryState::{Done, Active, Pending}`) with rail connectors, status dots, timestamps, and details (distinct from `editor::TimelineState`) |
-| ImageCompare | ImageCompare::new | new | **Unreleased entry point.** Interactive before/after split preview canvas (`RgbaImage` or swatches) paired with accessible `split` `Slider` (`0..=100%`) |
-| FileCard | FileCard::new | new | **Unreleased entry point.** Attachment/asset card with icon or thumbnail, metadata, optional badge, `star` toggle, `action` button, and selection border |
-| SortableList | SortableList::new | new | **Unreleased entry point.** Keyed reorderable item cards with optional rank badge and accessible `up`, `down`, and `remove` actions |
+| Countdown | Countdown::new | new | **Added in 0.1.0-dev.6.** Application-owned remaining-time tiles (`CountdownStyle::{Boxed, Inline}`), customizable unit labels, optional `completed_text`, zero background timers |
+| Timeline | ActivityTimeline::new | new | **Added in 0.1.0-dev.6.** Chronological vertical event feed (`TimelineEntry`, `TimelineEntryState::{Done, Active, Pending}`) with rail connectors, status dots, timestamps, and details (distinct from `editor::TimelineState`) |
+| ImageCompare | ImageCompare::new | new | **Added in 0.1.0-dev.6.** Interactive before/after split preview canvas (`RgbaImage` or swatches) paired with accessible `split` `Slider` (`0..=100%`) |
+| FileCard | FileCard::new | new | **Added in 0.1.0-dev.6.** Attachment/asset card with icon or thumbnail, metadata, optional badge, `star` toggle, `action` button, and selection border |
+| SortableList | SortableList::new | new | **Added in 0.1.0-dev.6.** Keyed reorderable item cards with optional rank badge and accessible `up`, `down`, and `remove` actions |
 | DataTable | List::table | existing | Fixed row height |
 | FilterBar | Row::search_field | composed | Add explicit filters alongside query |
 | SearchableList | List::items | composed | Caller filters before supplying visible items |
@@ -193,7 +193,7 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | Selection | visual::View::selection | existing | App owns region |
 | Streaming | plot::Stream::append | existing | Caller drives updates |
 | Decimation | plot::envelope | existing | Sample indices retained |
-| TraceWaterfall | TraceWaterfall::new | new | **Unreleased entry point.** APM-style span waterfall (`TraceSpan`, `TraceSpanKind::{Agent, Model, Tool, Retrieval}`) with nested indentation, proportional timeline bars on auto-stepped axis, and latency/meta readouts |
+| TraceWaterfall | TraceWaterfall::new | new | **Added in 0.1.0-dev.6.** APM-style span waterfall (`TraceSpan`, `TraceSpanKind::{Agent, Model, Tool, Retrieval}`) with nested indentation, proportional timeline bars on auto-stepped axis, and latency/meta readouts |
 
 ## Workspace and creative tools
 
@@ -219,10 +219,10 @@ A moved editor may reuse measured positions. Always reacquire semantic action ta
 | GradientEditor | editor::gradient_editor | new | Ordered stop editing, app owns selection |
 | CodeEditor | TextArea::new | composed | Small plain documents only, no language server |
 | DiffViewer | editor::diff_view | new | Virtual paired lines, caller aligns rows |
-| RichTextEditor | RichTextEditor::new | new | **Unreleased entry point.** Form-sized attributed LF text. Use RichDocument and take_rich_change. Plain-text clipboard and application-owned history |
+| RichTextEditor | RichTextEditor::new | new | **Added in 0.1.0-dev.6.** Form-sized attributed LF text. Use RichDocument and take_rich_change. Plain-text clipboard and application-owned history |
 | CommandHistory | editor::HistoryStack | existing | Caller snapshots and validates |
 | Viewport3D | viewport::Viewport | existing | Optional GPU, four slots and 40 MiB budget |
 | Gizmo | editor::TransformGizmo2D | existing | App transform proposals |
 | TransformControls | visual::Handles | existing | Bounded handles |
 | CustomDrawing | CustomPaint | existing | Requires text-enabled rendering |
-| ToolDock | ToolDock::new | new | **Unreleased entry point.** Floating toolbar over `Row::tabs` with icon buttons (`DockTool`), divider separators, shortcut hints, pop micro-motion, and solid/blur/glass surfaces |
+| ToolDock | ToolDock::new | new | **Added in 0.1.0-dev.6.** Floating toolbar over `Row::tabs` with icon buttons (`DockTool`), divider separators, shortcut hints, pop micro-motion, and solid/blur/glass surfaces |

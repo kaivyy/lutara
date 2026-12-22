@@ -1,0 +1,37 @@
+name: macOS Portable Compile Check (Non-Native)
+
+# Isolated from core CI because GitHub-hosted macOS runner pools intermittently
+# time out after 15 minutes during capacity spikes. Compilation and logic/CPU
+# checks here do NOT constitute native Metal or macOS desktop qualification.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos-portable-compile:
+    name: Portable Logic & CPU Compile Check (macos-15-intel, Non-Native)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: portable-macos-15-intel
+      - name: Verify portable logic and editor crates build and pass tests
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
+      - name: Verify portable CPU headless profile compiles
+        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete

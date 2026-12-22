@@ -1,11 +1,19 @@
 # Changelog
 
 All notable foundation milestones and verified pre-release checkpoints for Lutara are documented here.
-The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` marked the first public development preview; `0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit; `0.1.0-dev.4` completed `7/7` crates.io OIDC publication with security hardening and experimental Windows support; `0.1.0-dev.5` delivers the completed Phase 4F component catalog, optical `LiquidGlass` motion, universal customization, `Color` ergonomics, and 9 declarative zero-dependency charts).
+The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Foundation Checkpoint; `0.1.0-dev.2` marked the first public development preview; `0.1.0-dev.3` aborted mid-publish on `lutara-render-gpu`'s 6-keyword limit; `0.1.0-dev.4` completed `7/7` crates.io OIDC publication with security hardening and experimental Windows support; `0.1.0-dev.5` delivered the 161-term component catalog, optical `LiquidGlass` motion, universal customization, `Color` ergonomics, and 9 declarative zero-dependency charts; `0.1.0-dev.6` lands `ADR-004` Strategy B (`EXP-1..EXP-5`), DRM client-ID deduplication, hardened partial redraw & ABA hashing, parallel capture isolation, `179` active catalog terms including `RichTextEditor`, and verified `kiviTuner` pilot compatibility).
 
 ## [Unreleased]
 
-- **Final Pre-`0.1.0-dev.6` Qualification Closures & macOS Intel CI Fix (`099dd36` / `f714ca1`, unreleased `dev`):**
+- Future physical desktop qualification (`EXP-6` Windows Console Session `1+`, Linux DRI3/Wayland/Orca/IME, macOS Metal/`dispatch 0.2.0`), Phase 6B incremental `kiviTuner` migration slices, and deferred Phase 4D Gallery & Lab.
+
+## [0.1.0-dev.6] - 2026-12-23 (ADR-004 Strategy B, Hardened Partial Redraw & 179-Term Catalog Preview)
+
+### Added & Changed
+
+- **Dedicated macOS portable workflow (`.github/workflows/macos-portable.yml`):** Isolated `macos-15-intel` portable compile/logic checks from core `.github/workflows/ci.yml` (`windows-latest` + `4` Linux jobs) so intermittent GitHub-hosted macOS runner acquisition timeouts do not falsely fail core CI while keeping full non-native macOS test coverage on `main`, daily schedule, and manual dispatch.
+- **179 active catalog terms (`docs/component-catalog.md`, `tools/components.py`):** Promoted all `23` post-`0.1.0-dev.5` entries (`RichTextEditor`, nested `MenuItem::submenu`, `FileUpload::native_drop`, `ConfirmButton`, `ButtonGroup`, `InlineEdit`, `PasswordStrength`, `ScrubInput`, `AutosaveIndicator`, `Meter`, `ContextMeter`, `Thinking`, `AgentPlan`, `ToolApproval`, `Citations`, `LoadingOverlay`, `AvatarGroup`, `Countdown`, `Timeline`, `ImageCompare`, `FileCard`, `SortableList`, `TraceWaterfall`, and `ToolDock`) with `0` new external crates (`329` locked pins, `#![forbid(unsafe_code)]`).
+- **Final Pre-`0.1.0-dev.6` Qualification Closures & macOS Intel CI Fix (`099dd36` / `f714ca1`):**
   - **Finding 4A (DRM client-ID deduplication):** Deduplicated `drm-client-id:` across `/proc/self/fdinfo/*` in `lutara-render-gpu::sample_os_memory_domains`. Five isolated `--exact` and sequential Intel UHD 630 runs measure flat `15,241,216 B` (`14.54 MiB`, `0 B` variance), proving the earlier `34.94 -> 49.41 MiB` increase was parallel multi-test process-wide DRM aggregation rather than a retention leak.
   - **Finding 4B (4-metric `100k x 128` DataGrid upload accounting):** Separated initial upload reduction (`-68.4%`, `151,084 -> 47,704 B`), glyph-only reduction incl. style uniform (`-72.4%`, `142,744 -> 39,364 B`), incremental scroll reduction (`-99.96%` dense `71,128 -> 32 B`; `-99.98%` canonical `128,988 -> 32 B`), and total combined workload upload (`-77.4%`, `293,340 -> 66,388 B`).
   - **Finding 4C (No-op partial redraw & hashing overhead):** Skipped unused Frame-1 blob fingerprinting on `viewport != key` (`Cold -> Priming`) and upgraded `Fnv::write_bytes` in `lutara-render-cpu/src/damage.rs` to safe 8-byte `chunks_exact(8)` hashing (100% ABA-safe). Verified `exp4_17_hazard_classes=PASS`, `exp4_cpu_1280x800` `6,358 -> 10 us` (`635.80x`), and live Xvfb `cpu_window_counter` `mode=Partial replayed=5/58 render_us=21`, `coalesced_cursor_moves=10`.

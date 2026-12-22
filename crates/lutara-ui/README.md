@@ -4,7 +4,7 @@ Components, private Taffy flex and custom layout, input dispatch, text editing, 
 
 Most applications should depend on the [`lutara`](https://github.com/kaivyy/lutara) facade crate rather than importing internal workspace crates directly.
 
-Status: development preview (`0.1.0-dev.5`). Dual-licensed under `MIT OR Apache-2.0`.
+Status: development preview (`0.1.0-dev.6`). Dual-licensed under `MIT OR Apache-2.0`.
 
 ## Component conventions
 

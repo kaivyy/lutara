@@ -106,24 +106,18 @@ jobs:
         run: cargo package --workspace --locked
 
   portable-cross-platform-compile:
-    name: Portable Logic & CPU Compile Check (Non-Native)
-    # Note: compilation and logic/CPU tests on Windows/macOS do NOT constitute
-    # native DX12, Metal, or desktop windowing qualification.
-    # macos-15-intel (x86_64 pool, deprecated Aug 2027) is used instead of
-    # macos-latest (macos-26-arm64) because GitHub-hosted macOS arm64 runners
-    # repeatedly hit 15-minute acquisition timeouts during capacity constraints;
-    # revisit when arm64 pool capacity stabilizes.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    name: Portable Logic & CPU Compile Check (Windows, Non-Native)
+    # Note: compilation and logic/CPU tests on Windows do NOT constitute
+    # native DX12 or desktop windowing qualification.
+    # macOS portable verification runs in .github/workflows/macos-portable.yml
+    # so GitHub-hosted macOS runner pool timeouts do not falsely fail core CI.
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: portable-${{ matrix.os }}
+          key: portable-windows-latest
       - name: Verify portable logic and editor crates build and pass tests
         run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
       - name: Verify portable CPU headless profile compiles

@@ -73,7 +73,8 @@ def catalog():
         if api in contracts:
             entry.update(contracts[api])
         entry["contract_version"] = (
-            "unreleased" if behavior.startswith("**Unreleased entry point.**")
+            "0.1.0-dev.6" if behavior.startswith("**Added in 0.1.0-dev.6.**")
+            else "unreleased" if behavior.startswith("**Unreleased entry point.**")
             else "0.1.0-dev.5" if api in contracts else "0.1.0-dev.4"
         )
         prefix = api.split("::")[0]
