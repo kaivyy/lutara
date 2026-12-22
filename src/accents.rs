@@ -223,7 +223,9 @@ fn cases(mut frame: impl FnMut(&str, &Scene, bool)) {
 #[test]
 #[cfg(feature = "cpu-headless")]
 fn cpu_accents() {
-    let output = std::env::var_os("LUTARA_ACCENT_DIR").map(std::path::PathBuf::from);
+    let output =
+        crate::capture_isolation::isolated_capture_dir("LUTARA_ACCENT_DIR", "cpu", "accents")
+            .unwrap();
     let mut surface = CpuSurface::new(640, 400).unwrap();
     cases(|name, s, _| {
         let start = Instant::now();
@@ -232,7 +234,6 @@ fn cpu_accents() {
         let mut ppm = vec![];
         surface.write_ppm(&mut ppm).unwrap();
         if let Some(dir) = &output {
-            std::fs::create_dir_all(dir).unwrap();
             std::fs::write(dir.join(format!("{name}.ppm")), &ppm).unwrap();
         }
         let start = Instant::now();
@@ -251,14 +252,18 @@ fn cpu_accents() {
             matches!(name, "glass" | "scroll")
         );
     });
+    if let Some(dir) = &output {
+        crate::capture_isolation::write_capture_manifest(dir).unwrap();
+    }
 }
 #[test]
 #[cfg(feature = "desktop-gpu")]
 #[ignore = "explicit Vulkan qualification"]
 fn gpu_accents() {
     use lutara_render_gpu::offscreen::OffscreenRenderer;
-    let dir = std::path::PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    std::fs::create_dir_all(&dir).unwrap();
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let dir = crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, "accents")
+        .unwrap();
     let ticks = lutara_render_gpu::offscreen::process_cpu_ticks().unwrap();
     let mut renderer = OffscreenRenderer::qualification().unwrap();
     let mut capture = renderer.capture(640, 400);
@@ -331,6 +336,7 @@ fn gpu_accents() {
         )
         .unwrap();
     drop((capture, alpha, renderer));
+    crate::capture_isolation::write_capture_manifest(&dir).unwrap();
     lutara_render_gpu::offscreen::report_process_usage(ticks).unwrap();
 }
 

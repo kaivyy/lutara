@@ -1,7 +1,6 @@
 //! Production visual qualification across representative scenes
 //! and 100%/125%/150%/175%/200% HiDPI typography on CPU, Intel Vulkan, and Lavapipe.
 use super::*;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const W: u32 = 640;
@@ -1097,10 +1096,9 @@ fn build_all_scenes(mut emit: impl FnMut(&str, &Scene, f32, bool)) {
 #[test]
 #[cfg(feature = "cpu-headless")]
 fn cpu_phase4c1_visuals() {
-    let dir = std::env::var_os("LUTARA_4C1_CPU_DIR").map(PathBuf::from);
-    if let Some(d) = &dir {
-        std::fs::create_dir_all(d).unwrap();
-    }
+    let dir =
+        crate::capture_isolation::isolated_capture_dir("LUTARA_4C1_CPU_DIR", "cpu", "phase4c1")
+            .unwrap();
     build_all_scenes(|name, scene, scale, _| {
         let pw = (W as f32 * scale).round() as u32;
         let ph = (H as f32 * scale).round() as u32;
@@ -1128,6 +1126,9 @@ fn cpu_phase4c1_visuals() {
             surface.blur_scratch_bytes()
         );
     });
+    if let Some(d) = &dir {
+        crate::capture_isolation::write_capture_manifest(d).unwrap();
+    }
 }
 
 #[test]
@@ -1137,9 +1138,10 @@ fn gpu_phase4c1_visuals() {
     use lutara_render_gpu::offscreen::{
         OffscreenRenderer, process_cpu_ticks, report_process_usage,
     };
+    let slug = crate::capture_isolation::gpu_adapter_slug();
     let dir =
-        PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").expect("set LUTARA_CAPTURE_DIR"));
-    std::fs::create_dir_all(&dir).unwrap();
+        crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, "phase4c1")
+            .unwrap();
     let ticks = process_cpu_ticks().unwrap();
     let mut renderer = OffscreenRenderer::qualification().unwrap();
     build_all_scenes(|name, scene, scale, patch| {
@@ -1174,6 +1176,7 @@ fn gpu_phase4c1_visuals() {
             renderer.fx_bytes().unwrap_or(0)
         );
     });
+    crate::capture_isolation::write_capture_manifest(&dir).unwrap();
     drop(renderer);
     report_process_usage(ticks).unwrap();
 }

@@ -17,9 +17,10 @@ mod gallery;
 #[test]
 #[ignore = "explicit Vulkan qualification; set LUTARA_CAPTURE_DIR to retain PPMs"]
 fn counter_pixels() -> Result<(), Box<dyn std::error::Error>> {
-    let output = std::env::var_os("LUTARA_CAPTURE_DIR").ok_or("set LUTARA_CAPTURE_DIR")?;
-    let output = Path::new(&output);
-    fs::create_dir_all(output)?;
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let output =
+        crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, "counter")?;
+    let output = output.as_path();
     let cpu_ticks = process_cpu_ticks()?;
     let mut renderer = OffscreenRenderer::qualification()?;
     assert!(!renderer.has_buffers());
@@ -84,6 +85,7 @@ fn counter_pixels() -> Result<(), Box<dyn std::error::Error>> {
     }
     drop((snapshot, capture, renderer));
     eprintln!("capture and scene renderer owners dropped");
+    crate::capture_isolation::write_capture_manifest(output)?;
     report_process_usage(cpu_ticks)?;
     Ok(())
 }
@@ -91,9 +93,10 @@ fn counter_pixels() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 #[ignore = "explicit Vulkan gallery capture; set LUTARA_CAPTURE_DIR"]
 fn gallery_pixels() -> Result<(), Box<dyn std::error::Error>> {
-    let output = std::env::var_os("LUTARA_CAPTURE_DIR").ok_or("set LUTARA_CAPTURE_DIR")?;
-    let output = Path::new(&output);
-    fs::create_dir_all(output)?;
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let output =
+        crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, "gallery")?;
+    let output = output.as_path();
     let cpu_ticks = process_cpu_ticks()?;
     let mut renderer = OffscreenRenderer::qualification()?;
     assert!(!renderer.has_buffers());
@@ -205,7 +208,7 @@ fn gallery_pixels() -> Result<(), Box<dyn std::error::Error>> {
         )?;
         scene.image(-1, 0, Rect::new(1, 0, 2, 1), &image)?;
         renderer.invalidate_scene();
-        let path = output.parent().unwrap().join(format!("clip-{red}.ppm"));
+        let path = output.join(format!("clip-{red}.ppm"));
         probe.write_ppm(&mut renderer, &scene, &path)?;
         let bytes = fs::read(path)?;
         let pixels = bytes.strip_prefix(b"P6\n3 1\n255\n").unwrap();
@@ -215,6 +218,7 @@ fn gallery_pixels() -> Result<(), Box<dyn std::error::Error>> {
     }
     drop((probe, buffers, capture, renderer));
     eprintln!("gallery capture and scene renderer owners dropped");
+    crate::capture_isolation::write_capture_manifest(output)?;
     report_process_usage(cpu_ticks)?;
     Ok(())
 }
@@ -222,9 +226,13 @@ fn gallery_pixels() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 #[ignore = "explicit Vulkan Arabic fallback capture; set LUTARA_CAPTURE_DIR and LUTARA_ARABIC_CPU_DIR"]
 fn arabic_pixels() -> Result<(), Box<dyn std::error::Error>> {
-    let output = std::env::var_os("LUTARA_CAPTURE_DIR").ok_or("set LUTARA_CAPTURE_DIR")?;
-    let output = Path::new(&output);
-    fs::create_dir_all(output)?;
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let output = crate::capture_isolation::require_capture_dir(
+        "LUTARA_CAPTURE_DIR",
+        &slug,
+        "arabic-fallback",
+    )?;
+    let output = output.as_path();
     let cpu_ticks = process_cpu_ticks()?;
     let mut renderer = OffscreenRenderer::qualification()?;
     let (mut text, font_bytes) = arabic::text_engine()?;
@@ -246,7 +254,12 @@ fn arabic_pixels() -> Result<(), Box<dyn std::error::Error>> {
     capture.write_ppm(&mut renderer, &res.dark, &dark_path)?;
 
     if let Some(cpu_dir) = std::env::var_os("LUTARA_ARABIC_CPU_DIR") {
-        let cpu_dir = Path::new(&cpu_dir);
+        let base = Path::new(&cpu_dir);
+        let cpu_dir = if base.join("arabic-fallback-light.ppm").exists() {
+            base.to_path_buf()
+        } else {
+            base.join("cpu").join("arabic-fallback")
+        };
         let header = format!("P6\n{} {}\n255\n", arabic::WIDTH, arabic::HEIGHT);
         let header = header.as_bytes();
         for name in ["arabic-fallback-light.ppm", "arabic-fallback-dark.ppm"] {
@@ -270,6 +283,7 @@ fn arabic_pixels() -> Result<(), Box<dyn std::error::Error>> {
         res.prior_card_layout_bottom, res.fitted_card_layout_bottom
     );
     drop((res, text, capture, renderer));
+    crate::capture_isolation::write_capture_manifest(output)?;
     report_process_usage(cpu_ticks)?;
     Ok(())
 }
@@ -279,8 +293,8 @@ fn arabic_pixels() -> Result<(), Box<dyn std::error::Error>> {
 fn fx_pixels() -> Result<(), Box<dyn std::error::Error>> {
     let mut renderer = OffscreenRenderer::qualification()?;
     let ticks = process_cpu_ticks()?;
-    let dir = std::path::PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    fs::create_dir_all(&dir)?;
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let dir = crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, "fx")?;
     crate::fx_cases::cases(|name, w, h, scene| {
         let mut capture = renderer.capture(w, h);
         renderer.invalidate_scene();
@@ -356,6 +370,7 @@ fn fx_pixels() -> Result<(), Box<dyn std::error::Error>> {
     wide.write_ppm_vec(&mut renderer, &large, &path, &mut repeat)?;
     assert!(repeat == fs::read(path)?);
     renderer.trim_fx();
+    crate::capture_isolation::write_capture_manifest(&dir)?;
     report_process_usage(ticks)?;
     Ok(())
 }

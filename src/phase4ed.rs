@@ -4142,10 +4142,8 @@ fn scene_18_custom_theme_material(f: &mut TextEngine) -> Scene {
 #[cfg(feature = "cpu-headless")]
 #[test]
 fn phase4ed_cpu_qualification_and_captures() {
-    let out = std::env::var_os("LUTARA_4ED_DIR").map(std::path::PathBuf::from);
-    if let Some(dir) = &out {
-        std::fs::create_dir_all(dir).unwrap();
-    }
+    let out = crate::capture_isolation::isolated_capture_dir("LUTARA_4ED_DIR", "cpu", "phase4ed")
+        .unwrap();
     let mut f = font();
     let mut surface = CpuSurface::new(W, H).unwrap();
     let caps = CpuSurface::capabilities();
@@ -4235,6 +4233,9 @@ fn phase4ed_cpu_qualification_and_captures() {
         total_us,
         max_scratch
     );
+    if let Some(dir) = &out {
+        crate::capture_isolation::write_capture_manifest(dir).unwrap();
+    }
 }
 
 #[cfg(all(
@@ -4244,10 +4245,9 @@ fn phase4ed_cpu_qualification_and_captures() {
 #[test]
 #[ignore = "requires Vulkan adapter (Intel UHD 630 or Lavapipe)"]
 fn phase4ed_gpu_qualification_and_captures() {
-    let dir = std::env::var_os("LUTARA_4ED_DIR").map(std::path::PathBuf::from);
-    if let Some(d) = &dir {
-        std::fs::create_dir_all(d).unwrap();
-    }
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let dir = crate::capture_isolation::isolated_capture_dir("LUTARA_4ED_DIR", &slug, "phase4ed")
+        .unwrap();
     let mut gpu = lutara_render_gpu::offscreen::OffscreenRenderer::qualification().unwrap();
     let caps = gpu.capabilities();
     assert!(caps.supports_external_gpu_texture);
@@ -4418,7 +4418,7 @@ fn phase4ed_gpu_qualification_and_captures() {
         assert!(gpu.custom_pipeline_count() <= 16);
     }
     assert_eq!(gpu.custom_pipeline_count(), 16);
-    if let Some(d) = dir {
+    if let Some(d) = &dir {
         for scale in [1.25_f32, 1.5] {
             f.set_scale(scale);
             let scene = build_scene(&mut f, 0);
@@ -4428,6 +4428,7 @@ fn phase4ed_gpu_qualification_and_captures() {
             hi.write_ppm(&mut gpu, &scene, &d.join(format!("light-{scale}.ppm")))
                 .unwrap();
         }
+        crate::capture_isolation::write_capture_manifest(d).unwrap();
     }
 }
 
@@ -4451,6 +4452,9 @@ fn controlled_motion_reaches_idle() {
     ui.set_transitions(true);
     ui.set_view(view(false));
     ui.set_view(view(true));
+    let motion_dir =
+        crate::capture_isolation::isolated_capture_dir("LUTARA_4ED_DIR", "cpu", "phase4ed-motion")
+            .unwrap();
     let start = Instant::now();
     let mut poses = 0;
     let mut previous = Vec::new();
@@ -4469,10 +4473,8 @@ fn controlled_motion_reaches_idle() {
             previous.extend_from_slice(cpu.rgba());
         }
         if matches!(tick, 0 | 3 | 8 | 16 | 32)
-            && let Some(dir) = std::env::var_os("LUTARA_4ED_DIR")
+            && let Some(d) = &motion_dir
         {
-            let d = std::path::PathBuf::from(dir);
-            std::fs::create_dir_all(&d).unwrap();
             cpu.write_ppm(
                 std::fs::File::create(d.join(format!("motion-{}.ppm", tick * 16))).unwrap(),
             )
@@ -4486,6 +4488,9 @@ fn controlled_motion_reaches_idle() {
             );
             break;
         }
+    }
+    if let Some(d) = &motion_dir {
+        crate::capture_isolation::write_capture_manifest(d).unwrap();
     }
     assert!(poses >= 3);
     assert!(ui.next_frame().is_none());

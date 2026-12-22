@@ -7,19 +7,13 @@
 use lutara::{MenuItem, TextEngine, prelude::*};
 use lutara_render_gpu::offscreen::OffscreenRenderer;
 use std::path::PathBuf;
+#[path = "../src/capture_isolation.rs"]
+mod capture_isolation;
 const SCREEN: Rect = Rect::new(0, 0, 1080, 630);
 
-fn capture_dir() -> std::io::Result<PathBuf> {
-    let path = std::env::var_os("LUTARA_CAPTURE_DIR")
-        .map(PathBuf::from)
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "set LUTARA_CAPTURE_DIR to a new evidence directory",
-            )
-        })?;
-    std::fs::create_dir_all(&path)?;
-    Ok(path)
+fn capture_dir(suite: &str) -> std::io::Result<PathBuf> {
+    let slug = capture_isolation::gpu_adapter_slug();
+    capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, suite)
 }
 
 #[test]
@@ -118,7 +112,7 @@ fn schedule(theme: Theme, glass: bool) -> Column {
 #[test]
 #[ignore = "explicit CPU and GPU evidence"]
 fn review_calendar_and_submenu() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = capture_dir()?;
+    let dir = capture_dir("component-review-calendar")?;
     let area = Rect::new(0, 0, 920, 696);
     let mut gpu = OffscreenRenderer::qualification()?;
     let mut text = TextEngine::new(
@@ -255,6 +249,7 @@ Next step   Share the approved changes with the editorial team.",
             }
         }
     }
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -315,7 +310,7 @@ fn planner(theme: Theme, name: &str) -> Column {
 #[test]
 #[ignore = "explicit CPU and GPU evidence"]
 fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = capture_dir()?;
+    let dir = capture_dir("component-pixels")?;
     let mut gpu = OffscreenRenderer::qualification()?;
     let mut capture = gpu.capture(1080, 630);
     let mut cpu = CpuSurface::new(1080, 630)?;
@@ -413,6 +408,7 @@ fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("{name} fx_bytes={:?}", gpu.fx_bytes());
     }
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -422,7 +418,7 @@ fn liquid_glass_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{Accent, BackdropBlur, Mesh, SurfaceStyle, TabStyle};
 
-    let dir = capture_dir()?;
+    let dir = capture_dir("liquid-glass")?;
     let w = 1280u32;
     let h = 560u32;
     let full = Rect::new(0, 0, w as i32, h as i32);
@@ -899,6 +895,7 @@ fn liquid_glass_showcase() -> Result<(), Box<dyn std::error::Error>> {
         );
         assert!(gpu.fx_bytes().is_some());
     }
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -908,7 +905,7 @@ fn liquid_glass_slide_motion() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{Accent, Mesh, TabStyle};
 
-    let dir = capture_dir()?;
+    let dir = capture_dir("liquid-glass-slide")?;
 
     let w = 1280u32;
     let strip_h = 220u32;
@@ -1132,6 +1129,7 @@ fn liquid_glass_slide_motion() -> Result<(), Box<dyn std::error::Error>> {
     cpu_out.extend_from_slice(&cpu_composite);
     std::fs::write(dir.join("liquid-glass-slide-motion-cpu.ppm"), &cpu_out)?;
     println!("slide_motion fx_bytes={:?}", gpu.fx_bytes());
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -1141,7 +1139,7 @@ fn icon_and_centering_audit() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{TabStyle, palette};
 
-    let dir = capture_dir()?;
+    let dir = capture_dir("icon-audit")?;
 
     let w = 1280u32;
     let h = 880u32;
@@ -1411,6 +1409,7 @@ fn icon_and_centering_audit() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(v_bytes <= 128 * 1024);
     assert!(g_bytes <= 256 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -1421,7 +1420,7 @@ fn slider_customization_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::{BackdropBlur, LiquidGlass, Mesh, SliderStyle, palette};
     use std::time::Duration;
 
-    let dir = capture_dir()?;
+    let dir = capture_dir("slider-showcase")?;
 
     let w = 1280u32;
     let h = 560u32;
@@ -1739,6 +1738,7 @@ fn slider_customization_showcase() -> Result<(), Box<dyn std::error::Error>> {
     let fx_bytes = gpu.fx_bytes().unwrap_or(0);
     println!("slider_showcase fx_pool={fx_bytes} B");
     assert!(fx_bytes <= 16 * 1024 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -1749,7 +1749,7 @@ fn circular_slider_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::{BackdropBlur, CircularSlider, LiquidGlass, Mesh, color, palette};
     use std::time::Duration;
 
-    let dir = capture_dir()?;
+    let dir = capture_dir("circular-slider")?;
 
     let w = 1280u32;
     let h = 580u32;
@@ -2051,6 +2051,7 @@ fn circular_slider_showcase() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(fx_bytes <= 16 * 1024 * 1024);
     assert!(v_bytes <= 128 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -2063,7 +2064,7 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
         LineChart, Mesh, RadarChart, RadialBarChart, Sparkline, color, palette,
     };
 
-    let dir = capture_dir()?;
+    let dir = capture_dir("charts-suite")?;
 
     let w = 1440u32;
     let h = 1120u32;
@@ -2448,5 +2449,6 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
     let fx_bytes = gpu.fx_bytes().unwrap_or(0);
     println!("charts_suite_showcase fx_pool={fx_bytes} B");
     assert!(fx_bytes <= 16 * 1024 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }

@@ -237,10 +237,8 @@ mod tests {
     #[cfg(feature = "cpu-headless")]
     #[test]
     fn fx_cases() {
-        let output = std::env::var_os("LUTARA_FX_DIR").map(std::path::PathBuf::from);
-        if let Some(p) = &output {
-            std::fs::create_dir_all(p).unwrap();
-        }
+        let output =
+            crate::capture_isolation::isolated_capture_dir("LUTARA_FX_DIR", "cpu", "fx").unwrap();
         crate::fx_cases::cases(|name, w, h, scene| {
             let mut surface = CpuSurface::new(w, h).unwrap();
             let start = std::time::Instant::now();
@@ -266,6 +264,9 @@ mod tests {
                 repeat.as_micros()
             );
         });
+        if let Some(p) = &output {
+            crate::capture_isolation::write_capture_manifest(p).unwrap();
+        }
     }
 
     #[cfg(any(
@@ -344,11 +345,16 @@ mod tests {
             surface.write_ppm(&mut dark_ppm).unwrap();
             assert_ne!(light_ppm, dark_ppm);
 
-            if let Some(dir) = std::env::var_os("LUTARA_ARABIC_CAPTURE_DIR") {
-                let dir = std::path::Path::new(&dir);
-                std::fs::create_dir_all(dir).unwrap();
+            if let Some(dir) = crate::capture_isolation::isolated_capture_dir(
+                "LUTARA_ARABIC_CAPTURE_DIR",
+                "cpu",
+                "arabic-fallback",
+            )
+            .unwrap()
+            {
                 std::fs::write(dir.join("arabic-fallback-light.ppm"), &light_ppm).unwrap();
                 std::fs::write(dir.join("arabic-fallback-dark.ppm"), &dark_ppm).unwrap();
+                crate::capture_isolation::write_capture_manifest(&dir).unwrap();
             }
         }
 
@@ -365,6 +371,9 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+pub(crate) mod capture_isolation;
 
 #[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
 mod accents;
