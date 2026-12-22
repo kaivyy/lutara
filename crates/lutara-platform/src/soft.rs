@@ -83,7 +83,7 @@ impl SoftPresenter {
         }
         let cpu = self.cpu.as_mut().expect("allocated CpuSurface");
         let rendered = self.dirty;
-        let render_us = if rendered {
+        let (render_us, stats) = if rendered {
             let t0 = Instant::now();
             let sf = window.scale_factor();
             let scale = if sf.is_finite() && sf > 0.0 {
@@ -91,11 +91,11 @@ impl SoftPresenter {
             } else {
                 1.0
             };
-            cpu.render_scaled(scene, scale);
+            let stats = cpu.render_incremental(scene, scale);
             self.dirty = false;
-            t0.elapsed().as_micros()
+            (t0.elapsed().as_micros(), Some(stats))
         } else {
-            0
+            (0, None)
         };
         let t1 = Instant::now();
         let mut buffer = self
@@ -112,10 +112,26 @@ impl SoftPresenter {
             .map_err(|e| format!("softbuffer present: {e}"))?;
         let present_us = t2.elapsed().as_micros();
         if self.trace {
-            eprintln!(
-                "cpu_presenter allocs={} buf_bytes={} rendered={} render_us={} convert_us={} present_us={}",
-                self.allocations, buffer_bytes, rendered, render_us, convert_us, present_us
-            );
+            if let Some(s) = stats {
+                eprintln!(
+                    "cpu_presenter allocs={} buf_bytes={} rendered={} mode={:?} dirty_rects={} replayed={}/{} render_us={} convert_us={} present_us={}",
+                    self.allocations,
+                    buffer_bytes,
+                    rendered,
+                    s.mode,
+                    s.dirty_rects,
+                    s.commands_replayed,
+                    s.commands_total,
+                    render_us,
+                    convert_us,
+                    present_us
+                );
+            } else {
+                eprintln!(
+                    "cpu_presenter allocs={} buf_bytes={} rendered={} render_us={} convert_us={} present_us={}",
+                    self.allocations, buffer_bytes, rendered, render_us, convert_us, present_us
+                );
+            }
         }
         Ok(true)
     }

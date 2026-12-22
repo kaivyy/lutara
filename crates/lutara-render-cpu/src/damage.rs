@@ -79,6 +79,9 @@ pub(super) struct DamageState {
     spatial_hash: u64,
     committed: Vec<CmdFingerprint>,
     scratch_next: Vec<CmdFingerprint>,
+    /// Per-frame `(ptr, len) -> content hash` deduplicating repeated images/masks within one
+    /// immutable frame without risking cross-frame allocator ABA collisions.
+    blob_hashes: std::collections::HashMap<(usize, usize), u64>,
 }
 
 impl Default for DamageState {
@@ -89,6 +92,7 @@ impl Default for DamageState {
             spatial_hash: 0,
             committed: Vec::new(),
             scratch_next: Vec::new(),
+            blob_hashes: std::collections::HashMap::new(),
         }
     }
 }
@@ -116,12 +120,14 @@ impl DamageState {
         self.spatial_hash = 0;
         self.committed.clear();
         self.scratch_next.clear();
+        self.blob_hashes = std::collections::HashMap::new();
     }
 
     pub fn trim_to_fit(&mut self) {
         self.committed.shrink_to_fit();
         self.scratch_next.clear();
         self.scratch_next.shrink_to_fit();
+        self.blob_hashes = std::collections::HashMap::new();
     }
 
     pub fn plan(&mut self, scene: &Scene, width: u32, height: u32, scale: f32) -> DamageDecision {
@@ -133,14 +139,21 @@ impl DamageState {
         let spatial_hash = hash_spatial_groups(spatial_groups, spatial_ids);
 
         let vp = Rect::new(0, 0, width as i32, height as i32);
+        self.blob_hashes.clear();
         self.scratch_next.clear();
         self.scratch_next.reserve(cmds.len());
         for (idx, cmd) in cmds.iter().enumerate() {
             let sid = spatial_ids.get(idx).copied().unwrap_or(0);
             let group = spatial_groups.get(usize::from(sid)).copied();
-            self.scratch_next
-                .push(fingerprint_command(cmd, group, vp, scale));
+            self.scratch_next.push(fingerprint_command(
+                cmd,
+                group,
+                vp,
+                scale,
+                &mut self.blob_hashes,
+            ));
         }
+        self.blob_hashes.clear();
 
         if self.viewport != key {
             self.viewport = key;
@@ -406,11 +419,25 @@ fn expand_rect(r: Rect, pad: i32) -> Rect {
     )
 }
 
+fn content_hash(bytes: &[u8], cache: &mut std::collections::HashMap<(usize, usize), u64>) -> u64 {
+    let key = (bytes.as_ptr() as usize, bytes.len());
+    if let Some(&cached) = cache.get(&key) {
+        return cached;
+    }
+    let mut h = Fnv::new();
+    h.write_u64(bytes.len() as u64);
+    h.write_bytes(bytes);
+    let digest = h.finish();
+    cache.insert(key, digest);
+    digest
+}
+
 fn fingerprint_command(
     cmd: &Command,
     group: Option<lutara_core::SpatialGroup>,
     viewport: Rect,
     scale: f32,
+    blob_hashes: &mut std::collections::HashMap<(usize, usize), u64>,
 ) -> CmdFingerprint {
     let shift = group.map_or([0, 0], |g| g.offset);
     let group_clip = group
@@ -474,8 +501,7 @@ fn fingerprint_command(
             h.write_u32(iw);
             h.write_u32(ih);
             let px = image_pixels(image);
-            h.write_u64(px.as_ptr() as usize as u64);
-            h.write_u64(px.len() as u64);
+            h.write_u64(content_hash(px, blob_hashes));
             CmdFingerprint {
                 hash: h.finish(),
                 paint_bounds: clamp_clip(phys_rect(*visible, scale, shift)),
@@ -495,8 +521,7 @@ fn fingerprint_command(
             h.write_rect(*clip);
             h.write_u32(mask_scale.to_bits());
             h.write_bytes(&[color.0, color.1, color.2, color.3]);
-            h.write_u64(coverage.as_ptr() as usize as u64);
-            h.write_u64(coverage.len() as u64);
+            h.write_u64(content_hash(coverage, blob_hashes));
             // Compute exact physical destination intersection.
             let phys_clip = phys_rect(*clip, scale, shift);
             let dx = (shift[0] as f32 * scale).round() as i32;

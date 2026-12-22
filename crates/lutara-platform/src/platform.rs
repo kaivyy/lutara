@@ -942,7 +942,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 // A changed physical viewport needs presentation even when the scene is unchanged.
                 let now = Instant::now();
-                if live.lifecycle.is_minimized() {
+                if live.lifecycle.is_minimized() && !live.occluded {
                     let _ = live.lifecycle.on_restored(now);
                     live.active_generation = live.lifecycle.generation();
                 } else {

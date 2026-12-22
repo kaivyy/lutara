@@ -80,19 +80,23 @@ fn srgb_to_lin(c: [f32; 3]) -> [f32; 3] {
         }
     })
 }
+#[cold]
+#[inline(never)]
+fn init_srgb_lut() -> [f32; 1025] {
+    std::array::from_fn(|i| {
+        let x = i as f32 / 1024.0;
+        if x <= 0.0031308 {
+            x * 12.92
+        } else {
+            (1.055 * x.powf(1.0 / 2.4) - 0.055).clamp(0.0, 1.0)
+        }
+    })
+}
+
 #[inline]
 fn lin_to_srgb_ch(v: f32) -> f32 {
     static LUT: std::sync::OnceLock<[f32; 1025]> = std::sync::OnceLock::new();
-    let table = LUT.get_or_init(|| {
-        std::array::from_fn(|i| {
-            let x = i as f32 / 1024.0;
-            if x <= 0.0031308 {
-                x * 12.92
-            } else {
-                (1.055 * x.powf(1.0 / 2.4) - 0.055).clamp(0.0, 1.0)
-            }
-        })
-    });
+    let table = LUT.get_or_init(init_srgb_lut);
     let idx = (v.clamp(0.0, 1.0) * 1024.0 + 0.5) as usize;
     table[idx]
 }

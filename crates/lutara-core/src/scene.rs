@@ -565,6 +565,8 @@ impl Scene {
             .spatial_groups
             .get_or_insert_with(|| vec![SpatialGroup::default()]);
         if groups.len() >= MAX_SPATIAL_GROUPS {
+            // Reset active_spatial so overflowed primitives fall back to the root group.
+            self.active_spatial = 0;
             return None;
         }
         let id = groups.len() as u8;

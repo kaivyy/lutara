@@ -520,3 +520,43 @@ impl Renderer {
         pass.draw(0..6, index..index + 1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WIRE_WGSL;
+
+    #[test]
+    fn viewport_wgsl_entry_points_are_descriptive() {
+        let surface_wgsl = include_str!("surface.wgsl");
+        let overlay_wgsl = concat!(
+            include_str!("vertex.wgsl"),
+            "\n@group(0) @binding(1) var surface_texture: texture_2d<f32>;\n@fragment fn viewport_composite(v: Vertex) -> @location(0) vec4f { return textureLoad(surface_texture,vec2i(v.mask_position),0); }"
+        );
+        for (name, src, expected) in [
+            (
+                "surface.wgsl",
+                surface_wgsl,
+                &["surface_vs", "surface_fs"][..],
+            ),
+            (
+                "viewport.rs::WIRE_WGSL",
+                WIRE_WGSL,
+                &["wire_vs", "wire_fs", "select_vs", "select_fs"],
+            ),
+            (
+                "viewport.rs::overlay",
+                overlay_wgsl,
+                &["viewport_composite"],
+            ),
+        ] {
+            assert!(
+                !src.contains("fn main(") && !src.contains("fn main ("),
+                "{name} must not define an ambiguous `main` WGSL entry point"
+            );
+            for ep in expected {
+                let needle = format!("fn {ep}(");
+                assert!(src.contains(&needle), "{name} missing entry point `{ep}`");
+            }
+        }
+    }
+}

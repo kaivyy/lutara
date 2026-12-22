@@ -794,7 +794,10 @@ impl SceneRenderer {
     /// One packed quad per admitted command. Patch colors and accent records in place.
     fn update_colors(&mut self, scene: &Scene) -> usize {
         let paint = scene_paint(scene);
-        if self.uploaded_viewport.is_none() || self.batch.paint_count != paint.len() {
+        if self.uploaded_viewport.is_none()
+            || self.batch.paint_count != paint.len()
+            || (!self.batch.compact_glyphs.is_empty() && self.batch.quad_index_map.is_empty())
+        {
             self.uploaded_viewport = None;
             return 0;
         }
