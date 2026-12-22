@@ -61,6 +61,7 @@ exclude = [
     "tools/**",
     "website/**",
     "src/accents.rs",
+    "src/capture_isolation.rs",
     "src/gpu/**",
     "src/phase4*.rs",
     "AGENTS.md",

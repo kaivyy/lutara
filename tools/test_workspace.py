@@ -84,5 +84,59 @@ class ReleaseChecks(unittest.TestCase):
                 workspace.approved_manifests(version)
 
 
+class PackageVerificationTests(unittest.TestCase):
+    def test_sensitive_patterns_and_manifest_guards(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "verify_packages",
+            Path(__file__).resolve().parent / "verify-packages.py",
+        )
+        assert spec and spec.loader
+        vp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vp)
+
+        self.assertIsNone(vp.find_sensitive_match("lutara = { version = \"0.1.0-dev.5\" }"))
+        for bad in (
+            "100." + "100.10.20",
+            "C:\\Users\\example\\key",
+            "E:\\lutara-qualification\\tmp",
+            "-----BEGIN PRIVATE KEY-----",
+            "/root/secret",
+        ):
+            self.assertIsNotNone(vp.find_sensitive_match(bad), f"missed literal: {bad}")
+
+        valid_pkg = {
+            "name": "lutara-core",
+            "version": "0.1.0-dev.5",
+            "license": "MIT OR Apache-2.0",
+            "rust-version": "1.100.1",
+            "repository": "https://github.com/kaivyy/lutara",
+            "homepage": "https://lutara.kaivylabs.com",
+        }
+        vp.verify_packaged_manifest(
+            "lutara-core",
+            valid_pkg,
+            "0.1.0-dev.5",
+            "https://github.com/kaivyy/lutara",
+            "https://lutara.kaivylabs.com",
+        )
+        for key, bad_val in (
+            ("license", "GPL-3.0-only"),
+            ("rust-version", ""),
+            ("homepage", "https://example.invalid"),
+        ):
+            bad_pkg = dict(valid_pkg)
+            bad_pkg[key] = bad_val
+            with self.assertRaises(SystemExit):
+                vp.verify_packaged_manifest(
+                    "lutara-core",
+                    bad_pkg,
+                    "0.1.0-dev.5",
+                    "https://github.com/kaivyy/lutara",
+                    "https://lutara.kaivylabs.com",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
