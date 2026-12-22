@@ -328,3 +328,14 @@ when the engine, style, kind, value, attributed runs and effective multiline
 width match. This reuse does not share document contents between editors.
 The CPU renderer still redraws the ordered scene. PPM output fills an exact
 RGB row and keeps the opacity check before writing any header.
+
+## Architectural Decision Ledger
+
+Concise record of verified architectural decisions preserving `#![forbid(unsafe_code)]`, backend independence, and evidence-driven crate boundaries (detailed forensic audits live in gitignored `research/reports/`):
+
+| ID | Date | Decision | Status | Primary Evidence & Guardrails |
+| --- | --- | --- | --- | --- |
+| `ADR-001` | 2026-12-12 | Backend-neutral 2D `Scene` boundary + stock `wgpu`/`winit`/`tiny-skia`/`cosmic-text`/`taffy` under `#![forbid(unsafe_code)]` | **Active** | Phases 1–3J & 4A–4F (`329` locked external pins, zero third-party types in public UI API). |
+| `ADR-002` | 2026-12-13..16 | Acyclic `7`-crate workspace (`lutara`, `core`, `ui`, `editor`, `render-cpu`, `render-gpu`, `platform`) evaluated across 18 `P5-F` criteria | **Active (Reconfirmed 2026-12-22)** | Retained post-`P5-E2` (`-82.6%` example compile), post-`ce0948f` (`-80.6%` local incremental override), and post-Rune `6d6ee55d6` audit (rejecting Rune's 143-member split). |
+| `ADR-003` | 2026-12-16 | Bounded DX12/Vulkan `m3_16k` policy (`MemoryHints::Manual(4..8 MiB)`, `max_non_sampler_bindings <= 16_384`) | **Active (`dev` / `0.1.0-dev.4+`)** | `P5-P0` DX12 offscreen & 50-reopen checks (`0` leaks, `0` RGB parity delta); Console Session `1+` physical presentation remains open. |
+| `ADR-004` | 2026-12-22 | **Strategy B** after Rune `6d6ee55d6` re-audit: keep stock `wgpu`/`naga`/`winit`/`taffy`/`cosmic-text`/`accesskit`/`arboard` + `#![forbid(unsafe_code)]`; selectively adapt safe-Rust lifecycle, rendering, and build-hygiene techniques; defer optional direct native backends (`Strategy C`) strictly to `P5-R9`; reject full first-party GPU HAL, WGSL compiler, windowing/OS FFI, layout, text, codec, and crypto/TLS rewrites (`Strategies D & E`) | **Active (Phase 5 Direction)** | Forensic read-only audit of `anomalyco/rune@6d6ee55d6` (`4.81M` LoC / `21,027` core `unsafe` in `crates/` vs Lutara `79.4k` LoC / `0` `unsafe`; Rune `research/35` `< 0.1 ms` `wgpu` Vulkan/DX12 overhead and no paired real-HW direct Vulkan/DX12 benchmarks; `rune-wgsl` lacks uniformity analysis, SPIR-V 1D/3D/cube textures, SM 6.x DXIL, and fuzzing needed by `CustomMaterial`; `rune-window` + FFI `143.9k` LoC / `4,941` prod `unsafe` with `56.9%` 7-day bugfix rate). Track `winit 0.31` (`objc2 0.6`/`dispatch2`) to resolve macOS `dispatch 0.2.0` without custom FFI. |

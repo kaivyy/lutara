@@ -197,3 +197,12 @@ Use `read_only(true)` for selectable proofs and `disabled(true)` to skip focus.
 Keep scoped IDs stable across reordering. Submit a new view after accepting a
 proposal. Reacquire semantic targets even when positions are identical. Moving
 a field does not require an application-side cache. See [layout reuse](architecture.md#development-layout-reuse-after-dev5).
+
+### Backend independence and future lifecycle helpers (architecture continuity)
+
+Public component builders, `Scene` commands, and semantic contracts remain
+strictly independent of concrete GPU, shader-compiler, or windowing FFI types
+(`ADR-004`). Future Phase 5 efficiency helpers (such as opt-in minimized GPU
+release or three-tier idle trimming) must live on host/renderer lifecycle
+boundaries without expanding ordinary widget signatures or breaking
+`use lutara::prelude::*;` ergonomics.

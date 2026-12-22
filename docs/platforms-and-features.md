@@ -106,3 +106,9 @@ text-enabled renderer profiles. Linux and Windows share the multiline AccessKit
 mapping. Physical IME, screen readers and window-specific file drops require live
 testing. Windows qualification is suspended pending confirmed credential rotation,
 verified SSH authentication and, for interactive presentation, a matching session.
+
+## Platform Strategy Note (2026-12-22 Rune Re-Audit)
+
+- **Retain stock `winit`, `wgpu`, `accesskit`, and `arboard`:** Replacing these crates with first-party Win32/AppKit/Wayland/X11/UIA/AT-SPI/Metal/DX12/Vulkan FFI would conflict with `#![forbid(unsafe_code)]` and impose massive OS-quirk maintenance (in `anomalyco/rune@6d6ee55d6`, the windowing + OS FFI layer spans `143.9k` LoC / `4,941` prod `unsafe` with a `56.9%` 7-day post-cutover bugfix rate, and `774.4k` LoC / `11,306` prod `unsafe` across full platform/host/shell/mobile).
+- **Zero-FFI path for macOS `dispatch 0.2.0`:** Rune originally eliminated legacy `dispatch 0.2.0` + `objc2 0.5` + 21 transitive `objc2-*` crates (`d7736f79d`) simply by upgrading `winit` to `objc2 0.6` / `dispatch2` without replacing `winit`. Lutara tracks upstream `winit 0.31` (moving off `objc2 0.5`/`dispatch 0.2.0`) as the clean, `#![forbid(unsafe_code)]` path to unblock macOS once notice verification and hardware testing complete.
+- **Safe cross-platform lessons queued for Phase 5 / platform gates:** Rename built-in WGSL entry points to `>= 4` bytes (`vs_main`/`fs_main`) to prevent Android Adreno SPIR-V crashes; evaluate a lightweight WGSL `CsdCorners` alpha-rounding pass for Wayland `WindowDecorations::Native` on GNOME/KWin/COSMIC compositors without server-side decorations; evaluate pure-hover `CursorMoved` coalescing, opt-in `release_gpu_when_minimized(after)` for Windows/Linux GPU residency recovery, and lazy off-thread accessibility worker offloading. Public `0.1.0-dev.5` behavior and platform support remain unchanged.

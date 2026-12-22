@@ -59,3 +59,10 @@ No 4F dependency additions. `tools/workspace.py` derives dependency order
 from Cargo metadata. Review each future package independently before changing
 `tools/release-packages.txt`. Verify naming, ownership, Trusted Publishing,
 licenses and keyword limits before any publish request.
+
+## First-Party vs. Third-Party Dependency Risk Policy (2026-12-22 Rune Re-Audit)
+
+The read-only forensic re-audit of `anomalyco/rune@6d6ee55d6` (which reduced default native external crates to `3` by absorbing `4.81M` LoC and `21,027` core `unsafe` sites across `143` workspace members, with zero fuzzing/Miri/cargo-audit CI, a macOS `SecureTransport` TLS 1.2 downgrade, and license-notice omissions in first-party codecs/a11y/Unicode crates) reinforces Lutara's balanced dependency policy:
+
+- **Do not replace audited, specification-heavy, or OS-ABI dependencies merely to lower lockfile crate counts.** Replacing `wgpu`/`naga`, `winit`, `taffy`, `cosmic-text`, `accesskit`, `arboard`, or future codecs/TLS with un-fuzzed first-party rewrites trades third-party supply-chain exposure for vastly larger first-party memory-safety, driver-quirk, security-response, and notice-compliance liability, and conflicts with `#![forbid(unsafe_code)]`.
+- **Preserve strict provenance and automated security gates:** Keep `329` locked external pins unchanged, keep `deny.toml`, `cargo-audit`, `gitleaks`, and `tools/security/generate-provenance.py` active, preserve bans on `dispatch`, `smithay-clipboard`, and `resvg`, and track `winit 0.31` (`objc2 0.6`/`dispatch2`) as the zero-FFI path to close macOS `dispatch 0.2.0` once upstream releases and notice verification pass.
