@@ -7,12 +7,13 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use lutara_core::Scene;
+use lutara_core::{MemoryDomainSnapshot, RestTier, Scene};
 
 use super::{BACKEND_NAME, SceneRenderer, gpu_instance, select_adapter, w};
 
 const FORMAT: w::TextureFormat = w::TextureFormat::Rgba8Unorm;
 pub const QUAD_BYTES: usize = super::QUAD_BYTES;
+pub const COMPACT_GLYPH_BYTES: usize = super::COMPACT_GLYPH_BYTES;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BufferSnapshot {
@@ -106,6 +107,30 @@ impl OffscreenRenderer {
 
     pub fn update_colors(&mut self, scene: &Scene) -> usize {
         self.0.update_colors(scene)
+    }
+
+    pub fn update_spatial_offsets(&mut self, scene: &Scene) -> usize {
+        self.0.update_spatial_offsets(scene)
+    }
+
+    pub fn apply_rest_tier(&mut self, tier: RestTier) {
+        self.0.apply_rest_tier(tier);
+    }
+
+    pub fn memory_domains(&self) -> MemoryDomainSnapshot {
+        self.0.memory_domains()
+    }
+
+    pub fn last_upload_bytes(&self) -> usize {
+        self.0.last_upload_bytes
+    }
+
+    pub fn last_compact_glyph_count(&self) -> usize {
+        self.0.batch.compact_glyphs.len() / COMPACT_GLYPH_BYTES
+    }
+
+    pub fn last_unique_mask_count(&self) -> usize {
+        self.0.batch.unique_masks
     }
 
     pub fn fx_allocations(&self) -> Option<u64> {

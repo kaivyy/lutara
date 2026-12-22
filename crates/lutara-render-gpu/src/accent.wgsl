@@ -124,7 +124,18 @@ fn slab_normal(p: vec2f, h: vec2f, r: f32, d: f32, bevel: f32, dome: f32) -> vec
     return normalize(vec3f(n2 * b_slope + dome_xy, 1.0));
 }
 
-@fragment fn accent(v: Vertex) -> @location(0) vec4f {
+@fragment fn accent_main(v: Vertex) -> @location(0) vec4f {
+    let spatial_id = (v.mask.y >> 24u) & 63u;
+    var pos_xy = v.position.xy;
+    if spatial_id != 0u {
+        let sc = spatial[spatial_id * 2u + 1u];
+        if sc.z > sc.x {
+            if pos_xy.x < sc.x || pos_xy.x >= sc.z || pos_xy.y < sc.y || pos_xy.y >= sc.w {
+                discard;
+            }
+        }
+        pos_xy -= spatial[spatial_id * 2u].zw;
+    }
     let b = v.mask.x;
     let kind = v.mask.z;
     let strength = value(b);
@@ -140,7 +151,7 @@ fn slab_normal(p: vec2f, h: vec2f, r: f32, d: f32, bevel: f32, dome: f32) -> vec
     let second = unpack4x8unorm(masks[b + 10u]);
     let third = unpack4x8unorm(masks[b + 11u]);
     let steps = masks[b + 15u];
-    let p = (v.position.xy - pair(b + 16u)) / scale;
+    let p = (pos_xy - pair(b + 16u)) / scale;
     let h = max(v.corner.xy, vec2f(0.5)) / scale;
     let r = v.corner.z / scale;
     let packed_flags = masks[b + 18u];

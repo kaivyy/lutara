@@ -8,14 +8,14 @@ struct Vertex {
     @location(0) @interpolate(flat) base:u32,
     @location(1) @interpolate(flat) row:u32,
 }
-@vertex fn vs(@builtin(vertex_index) i:u32,@builtin(instance_index) base:u32)->Vertex {
+@vertex fn glass_vs(@builtin(vertex_index) i:u32,@builtin(instance_index) base:u32)->Vertex {
     let p=array(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
     return Vertex(vec4f(p[i%3u],0,1),base,i/3u);
 }
 fn pair(b:u32)->vec2u {return vec2u(words[b],words[b+1u]);}
 fn scalar(b:u32)->f32 {return bitcast<f32>(words[b]);}
 
-@fragment fn down(v:Vertex)->@location(0) vec4f {
+@fragment fn glass_down(v:Vertex)->@location(0) vec4f {
     let step=words[v.base+4u];
     let cell=vec2u(v.pos.xy)*step;
     let n=min(vec2u(step),pair(v.base+2u)-cell);
@@ -257,7 +257,7 @@ fn eval_liquid(
     return vec4f(final_glass.rgb*cov,cov);
 }
 
-@fragment fn glass(v:Vertex)->@location(0) vec4f {
+@fragment fn glass_main(v:Vertex)->@location(0) vec4f {
     let b=v.base;
     let local=v.pos.xy-vec2f(pair(b));
     let size=pair(b+2u);
@@ -360,7 +360,7 @@ fn eval_liquid(
     return mix(original,mix(tinted,vec4f(1.),shine),coverage);
 }
 
-@fragment fn fg_blur(v:Vertex)->@location(0) vec4f {
+@fragment fn glass_fg_blur(v:Vertex)->@location(0) vec4f {
     let b=v.base;
     let local=v.pos.xy-vec2f(pair(b));
     let size=pair(b+2u);

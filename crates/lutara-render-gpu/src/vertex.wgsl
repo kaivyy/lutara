@@ -16,12 +16,17 @@ struct Vertex {
 }
 
 @group(0) @binding(0) var<storage, read> masks: array<u32>;
+@group(0) @binding(2) var<uniform> spatial: array<vec4f, 128>;
 
-@vertex fn vs(@builtin(vertex_index) index: u32, quad: Quad) -> Vertex {
+@vertex fn vs_main(@builtin(vertex_index) index: u32, quad: Quad) -> Vertex {
     let corners = array(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1),
                         vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
     let corner = corners[index];
-    let point = mix(quad.bounds.xy, quad.bounds.zw, corner);
+    let spatial_id = (quad.mask.y >> 24u) & 63u;
+    var point = mix(quad.bounds.xy, quad.bounds.zw, corner);
+    if spatial_id != 0u {
+        point += spatial[spatial_id * 2u].xy;
+    }
     let mask_point = mix(quad.mask_bounds.xy, quad.mask_bounds.zw, corner);
     return Vertex(vec4f(point, 0, 1), mask_point, quad.color, quad.mask, quad.corner);
 }
