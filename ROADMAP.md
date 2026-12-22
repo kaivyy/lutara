@@ -326,7 +326,8 @@ The owner approved 6B-0 ahead of production editing. Retain the application
 decisions and evidence in kiviTuner.
 
 1. **6B-0 — Native UI Parity & Design System.** Read-only integration
-   checkpoint. Owner visual review and supported-toolchain qualification remain open.
+   checkpoint. Published dev.6 compatibility passed on Linux CPU with Rust 1.100.1.
+   Owner visual review and matched Tauri desktop qualification remain open.
 2. **6B-1 — Calibration editing.** Shadow RAM, undo/redo, dirty state, diff
    highlighting and atomic revert on synthetic or isolated file-backed data.
 3. **6B-2 — Large XDF/BIN workflows.** Indexing, search and virtualization.
