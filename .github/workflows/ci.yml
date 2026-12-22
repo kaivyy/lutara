@@ -109,10 +109,14 @@ jobs:
     name: Portable Logic & CPU Compile Check (Non-Native)
     # Note: compilation and logic/CPU tests on Windows/macOS do NOT constitute
     # native DX12, Metal, or desktop windowing qualification.
+    # macos-15-intel (x86_64 pool, deprecated Aug 2027) is used instead of
+    # macos-latest (macos-26-arm64) because GitHub-hosted macOS arm64 runners
+    # repeatedly hit 15-minute acquisition timeouts during capacity constraints;
+    # revisit when arm64 pool capacity stabilizes.
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
