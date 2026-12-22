@@ -21,6 +21,13 @@
 - [ ] Qualify physical file drops and native assistive technology (owner authorized `0.1.0-dev.6` release 2026-12-23 following `Lutara-dev6-final-visual-review.zip` `7.97 MiB`). Windows Session 0 remains separate from Console Session 1+. Rich text still needs live IME and assistive technology verification.
 - [ ] Complete the remaining Phase 5 measurement and optimization gates (`EXP-6` Windows Session `1+` comparison remains `BLOCKED` pending credential remediation; complete `P5-A..I`, `P5-E1..E3`, `P5-R1..R9`, and physical energy/residency checks after 4F). Gate conditional `0.1.0-dev.6` on owner visual acceptance, security/packaging preflight, and explicit release authorization.
 - [~] Execute approved Phase 6A (independent `kiviTuner` pre-release integration pilot on `kiviTuner` branch `migration/lutara` at local commit `a4885e1`, isolated `pilot-lutara/` workspace pinning `099dd36` with `["desktop-cpu", "visualization"]`, `245` pilot lock packages, `pilot-lutara/MIGRATION.md` upgrade/rollback/feedback ledger, `6,688,688 B` stripped, `12,964 KiB` 3-run median `VmRSS`, `10,855 KiB` median `Pss`, `1,604 us` median `inc_tab_us`, primed `RedrawMode::Unchanged` `77..211 us` = `12.9x–25.1x` vs `warm_us`, `11/11` zero-warning pilot & `54/54` domain unit tests, `0` root `Cargo.lock`/`.gitignore` diff) and Phase 6B (read-only Slices 1–6 verified on Linux CPU/Xvfb; write-capable editing, J2534/CAN paths, and Tauri/WebView runtime RAM comparison remain open) ahead of deferred Phase 4D (Component/FX Gallery & Lab, postponed not removed), followed by Phase 7 production readiness.
+- [~] Phase 6B-0 — Independent read-only native UI parity and design-system checkpoint.
+  Keep supported-toolchain qualification and owner visual acceptance open.
+- [ ] Phase 6B-1 — Synthetic/file-backed editing, shadow RAM, history, diff, atomic revert.
+- [ ] Phase 6B-2 — Larger XDF/BIN indexing, search and virtualization.
+- [ ] Phase 6B-3 — Advanced workspace, docking and split panes.
+- [ ] Phase 6B-4 — Matched Tauri/native benchmarks and migration qualification.
+
 
 ### Historical dev.5 and Phase 4F checkpoints
 

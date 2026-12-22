@@ -319,6 +319,24 @@ See [performance methodology](docs/performance-methodology.md#original-provision
 | Non-goals | ECU logic in Lutara, hardware-protocol redesign, and unrelated application features. |
 | Completion criteria | End-to-end integration evidence verifies the workflows and the UI/hardware boundary. |
 
+### Phase 6B checkpoints
+
+The independent consumer stays pinned to published `=0.1.0-dev.6`.
+The owner approved 6B-0 ahead of production editing. Retain the application
+decisions and evidence in kiviTuner.
+
+1. **6B-0 — Native UI Parity & Design System.** Read-only integration
+   checkpoint. Owner visual review and supported-toolchain qualification remain open.
+2. **6B-1 — Calibration editing.** Shadow RAM, undo/redo, dirty state, diff
+   highlighting and atomic revert on synthetic or isolated file-backed data.
+3. **6B-2 — Large XDF/BIN workflows.** Indexing, search and virtualization.
+4. **6B-3 — Advanced workspace.** Docking, split panes and professional workflows.
+5. **6B-4 — Matched migration qualification.** Equivalent Tauri and Lutara
+   workloads, performance comparison and rollback qualification.
+
+Phase 4D Gallery and Lab remain deferred. Physical 4F and Phase 5 gates,
+including EXP-6, and Phase 7 readiness remain separate.
+
 ## Phase 7 · Production validation and release
 
 ### Phase 7A · Public developer preview and distribution (updated cumulative priority)
