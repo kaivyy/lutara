@@ -7,7 +7,7 @@ use std::time::Instant;
 use softbuffer::{Context, Surface};
 use winit::window::Window;
 
-use lutara_core::Scene;
+use lutara_core::{RestTier, Scene};
 use lutara_render_cpu::CpuSurface;
 
 pub(crate) struct SoftPresenter {
@@ -45,10 +45,20 @@ impl SoftPresenter {
         self.dirty = true;
     }
 
-    pub(crate) fn surface_suspended(&mut self) {
-        self.cpu = None;
-        self.size = (0, 0);
-        self.dirty = true;
+    pub(crate) fn apply_rest_tier(&mut self, tier: RestTier) {
+        match tier {
+            RestTier::Active => {}
+            RestTier::TrimUnused | RestTier::GiveBackUnused => {
+                if let Some(cpu) = &mut self.cpu {
+                    cpu.apply_rest_tier(tier);
+                }
+            }
+            RestTier::GiveBackAll => {
+                self.cpu = None;
+                self.size = (0, 0);
+                self.dirty = true;
+            }
+        }
     }
 
     /// Returns whether a frame was presented to the native window surface.
@@ -73,7 +83,7 @@ impl SoftPresenter {
         }
         let cpu = self.cpu.as_mut().expect("allocated CpuSurface");
         let rendered = self.dirty;
-        let render_us = if rendered {
+        let (render_us, stats) = if rendered {
             let t0 = Instant::now();
             let sf = window.scale_factor();
             let scale = if sf.is_finite() && sf > 0.0 {
@@ -81,11 +91,11 @@ impl SoftPresenter {
             } else {
                 1.0
             };
-            cpu.render_scaled(scene, scale);
+            let stats = cpu.render_incremental(scene, scale);
             self.dirty = false;
-            t0.elapsed().as_micros()
+            (t0.elapsed().as_micros(), Some(stats))
         } else {
-            0
+            (0, None)
         };
         let t1 = Instant::now();
         let mut buffer = self
@@ -102,10 +112,26 @@ impl SoftPresenter {
             .map_err(|e| format!("softbuffer present: {e}"))?;
         let present_us = t2.elapsed().as_micros();
         if self.trace {
-            eprintln!(
-                "cpu_presenter allocs={} buf_bytes={} rendered={} render_us={} convert_us={} present_us={}",
-                self.allocations, buffer_bytes, rendered, render_us, convert_us, present_us
-            );
+            if let Some(s) = stats {
+                eprintln!(
+                    "cpu_presenter allocs={} buf_bytes={} rendered={} mode={:?} dirty_rects={} replayed={}/{} render_us={} convert_us={} present_us={}",
+                    self.allocations,
+                    buffer_bytes,
+                    rendered,
+                    s.mode,
+                    s.dirty_rects,
+                    s.commands_replayed,
+                    s.commands_total,
+                    render_us,
+                    convert_us,
+                    present_us
+                );
+            } else {
+                eprintln!(
+                    "cpu_presenter allocs={} buf_bytes={} rendered={} render_us={} convert_us={} present_us={}",
+                    self.allocations, buffer_bytes, rendered, render_us, convert_us, present_us
+                );
+            }
         }
         Ok(true)
     }

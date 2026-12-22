@@ -2919,10 +2919,8 @@ fn build_identity(fonts: &mut Fonts, icons: &IconRegistry, index: usize) -> Scen
 fn phase4d0_cpu_ten_identities_and_efficiency() {
     let mut fonts = Fonts::load();
     let icons = build_icon_pack();
-    let dir = std::env::var_os("LUTARA_4D0_DIR").map(std::path::PathBuf::from);
-    if let Some(d) = &dir {
-        std::fs::create_dir_all(d).unwrap();
-    }
+    let dir = crate::capture_isolation::isolated_capture_dir("LUTARA_4D0_DIR", "cpu", "phase4d0")
+        .unwrap();
 
     let mut cpu = CpuSurface::new(W, H).unwrap();
     for (idx, name) in IDENTITY_NAMES.iter().enumerate() {
@@ -2959,6 +2957,9 @@ fn phase4d0_cpu_ten_identities_and_efficiency() {
             "cpu_4d0={name} prep_us={prep_us} first_us={first_us} repeat_us={rep_us} scratch={scratch} glyph_entries={mask_entries} glyph_bytes={mask_bytes} vec_entries={vec_entries} vec_bytes={vec_bytes}"
         );
     }
+    if let Some(d) = &dir {
+        crate::capture_isolation::write_capture_manifest(d).unwrap();
+    }
 }
 
 #[cfg(all(
@@ -2969,10 +2970,9 @@ fn phase4d0_cpu_ten_identities_and_efficiency() {
 #[ignore = "requires an explicit Vulkan adapter via VK_DRIVER_FILES"]
 fn phase4d0_gpu_ten_identities_and_efficiency() {
     let mut gpu = lutara_render_gpu::offscreen::OffscreenRenderer::qualification().unwrap();
-    let dir = std::env::var_os("LUTARA_4D0_DIR").map(std::path::PathBuf::from);
-    if let Some(d) = &dir {
-        std::fs::create_dir_all(d).unwrap();
-    }
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let dir = crate::capture_isolation::isolated_capture_dir("LUTARA_4D0_DIR", &slug, "phase4d0")
+        .unwrap();
     let scratch_dir = dir
         .clone()
         .unwrap_or_else(|| std::env::temp_dir().join("lutara_4d0_gpu"));
@@ -3015,5 +3015,8 @@ fn phase4d0_gpu_ten_identities_and_efficiency() {
         eprintln!(
             "gpu_4d0={name} prep_us={prep_us} first_us={first_us} repeat_us={rep_us} fx_bytes={fx_bytes}"
         );
+    }
+    if let Some(d) = &dir {
+        crate::capture_isolation::write_capture_manifest(d).unwrap();
     }
 }

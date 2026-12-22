@@ -51,6 +51,8 @@ pub use scroll::{
 };
 pub(crate) mod slider;
 pub use forms::{NumericInput, PasswordInput, TextArea};
+mod rich_text;
+pub use rich_text::{RichChange, RichDocument, RichTextEditor, RunStyle, TextRun};
 mod text_input;
 mod visual;
 #[cfg(feature = "text")]
@@ -70,8 +72,6 @@ pub use slider::{CircularSlider, Slider, SliderState};
 pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
 
 use crate::Rect;
-#[cfg(feature = "text")]
-use crate::core::RectExt;
 use crate::core::TextStyleExt;
 use layout::Layout;
 
@@ -358,6 +358,8 @@ pub struct Ui {
     revision: u64,
     open: Vec<overlay::Open>,
     command: Option<MenuChange>,
+    pub(crate) calendar_navigation: Option<(ElementId, crate::Date)>,
+    dropped_file: Option<(ElementId, std::path::PathBuf)>,
     resize: scroll::Resize,
     collection: scroll::CollectionTracker,
     layout: Layout,
@@ -407,7 +409,11 @@ impl Ui {
         {
             self.measured_by = std::sync::Weak::new();
         }
-        self.install(Layout::resolve(view, &mut Self::estimate_measure));
+        self.install(Layout::resolve_again(
+            view,
+            &mut Self::estimate_measure,
+            Some(&self.layout),
+        ));
     }
 
     #[cfg(feature = "text")]
@@ -417,10 +423,10 @@ impl Ui {
         style: TextStyle,
         text: &mut crate::TextEngine,
     ) {
-        let content = field.content_for(bounds, style);
-        let width = content.right().saturating_sub(content.left()).max(1);
+        let width = field.wrap_width(bounds, style);
         let value = field.display();
-        let points = text.positions(
+        let points = text.styled_positions(
+            field.runs(),
             &value,
             style,
             matches!(field.kind, forms::Kind::Area(_)).then_some(width),
@@ -450,28 +456,30 @@ impl Ui {
 
     #[cfg(feature = "text")]
     pub fn set_measured_view(&mut self, view: Column, text: &mut crate::TextEngine) {
-        let mut layout =
-            Layout::resolve(view, &mut |s, style, width| text.measure(s, style, width));
+        let mut layout = Layout::resolve_again(
+            view,
+            &mut |s, style, width| text.measure(s, style, width),
+            Some(&self.layout),
+        );
         let engine = std::sync::Arc::downgrade(&text.identity);
         let reuse = self.measured_by.ptr_eq(&engine);
         self.measured_by = engine;
-        for node in &mut layout.nodes {
+        for (index, node) in layout.nodes.iter_mut().enumerate() {
             if let components::Appearance::TextInput(field) = &mut node.leaf.appearance
                 && node.visible.is_some()
             {
                 let style = node.leaf.text_style;
                 // Move only the previous matching field's positions. No document cache.
                 if reuse
-                    && let Some(old) = self
-                        .layout
-                        .nodes
-                        .iter_mut()
-                        .find(|n| n.leaf.id == node.leaf.id)
-                    && old.bounds == node.bounds
+                    && let Some(old) = self.layout.previous_node(index, node.leaf.id)
                     && old.leaf.text_style == style
                     && let components::Appearance::TextInput(prev) = &mut old.leaf.appearance
                     && prev.kind == field.kind
+                    // Stops are local coordinates. Only multiline shaping takes a width.
+                    && (!matches!(field.kind, forms::Kind::Area(_))
+                        || prev.wrap_width(old.bounds, style) == field.wrap_width(node.bounds, style))
                     && prev.value == field.value
+                    && prev.runs() == field.runs()
                     && !prev.stops.is_empty()
                 {
                     field.stops = std::mem::take(&mut prev.stops);
@@ -502,6 +510,8 @@ impl Ui {
         let old_focus = self.focus;
         let old_origin = old_focus.and_then(|id| self.collection_origin(&self.layout, id));
         self.command = None;
+        self.calendar_navigation = None;
+        self.dropped_file = None;
         self.collection.navigation = None;
         self.drawings.clear();
         self.drawing_action = None;
@@ -540,6 +550,7 @@ impl Ui {
         };
         let proposed = self.editor.proposed_caret.take();
         self.editor.change = None;
+        self.editor.proposed_runs = None;
         self.editor.caret = self
             .focus
             .and_then(|id| {
@@ -691,6 +702,19 @@ impl Ui {
         self.window_action.take()
     }
 
+    pub(crate) fn is_pointer_dragging(&self) -> bool {
+        self.pointer.is_some() || self.dragging_slider() || self.resize.change.is_some()
+    }
+
+    pub(crate) fn is_ambient_motion_only(&self) -> bool {
+        self.motion.is_ambient_only()
+    }
+
+    /// Whether reduced-motion accessibility mode is currently active.
+    pub const fn reduced_motion(&self) -> bool {
+        self.motion.reduced
+    }
+
     /// Resolve the current platform-neutral cursor icon from active hover/drag state.
     pub fn cursor(&self) -> crate::CursorIcon {
         use crate::CursorIcon;
@@ -764,3 +788,7 @@ mod collection_tests;
 
 #[cfg(test)]
 mod grid_hex_tests;
+
+// Compile-time structure-size locks (`ADR-004` Strategy B) guarding hot UI state against bloat.
+const _: () = assert!(std::mem::size_of::<ElementId>() <= 80);
+const _: () = assert!(std::mem::size_of::<Ui>() <= 4096);

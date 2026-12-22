@@ -60,7 +60,7 @@ jobs:
       - name: Verify lock provenance, 22 cross-platform feature graphs, and zero unsafe
         run: python3 tools/check-ci-isolation.py
       - name: Run core, UI, editor, and public API-only logic tests
-        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
       - name: Run logic-only beginner examples
         run: |
           cargo run --locked --no-default-features --example customize
@@ -84,7 +84,7 @@ jobs:
       - name: Test CPU renderer crate
         run: cargo test --locked -p lutara-render-cpu --features canvas
       - name: Test CPU headless, visualization, and public API render suite
-        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo test --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
 
   linux-workspace-and-package:
     name: Linux All-Features Check & Cargo Packaging
@@ -106,24 +106,22 @@ jobs:
         run: cargo package --workspace --locked
 
   portable-cross-platform-compile:
-    name: Portable Logic & CPU Compile Check (Non-Native)
-    # Note: compilation and logic/CPU tests on Windows/macOS do NOT constitute
-    # native DX12, Metal, or desktop windowing qualification.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Portable Logic & CPU Compile Check (Windows, Non-Native)
+    # Note: compilation and logic/CPU tests on Windows do NOT constitute
+    # native DX12 or desktop windowing qualification.
+    # macOS portable verification runs in .github/workflows/macos-portable.yml
+    # so GitHub-hosted macOS runner pool timeouts do not falsely fail core CI.
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: portable-${{ matrix.os }}
+          key: portable-windows-latest
       - name: Verify portable logic and editor crates build and pass tests
-        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo test --locked -p lutara-core -p lutara-ui -p lutara-editor -p lutara --no-default-features --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
       - name: Verify portable CPU headless profile compiles
-        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers
+        run: cargo check --locked -p lutara --no-default-features --features cpu-headless,visualization --lib --test unrestricted_customization --test compositions --test pickers --test submenus --test file_drop --test components_complete
   windows-native-compile-and-unit:
     name: Windows Native Feature Profiles & Unit Check (Non-Physical Host)
     # Enabled for integrated Windows native candidate verification (compile + unit checks).
@@ -155,6 +153,7 @@ jobs:
           cargo check --locked -p lutara --no-default-features --features desktop-cpu
           cargo check --locked -p lutara --no-default-features --features desktop-gpu,visualization,viewport-3d
           cargo check --locked -p lutara --no-default-features --features accessibility,native-clipboard
+          cargo check --locked -p lutara --no-default-features --features cpu-headless,desktop-gpu --test component_pixels
       - name: Run Windows headless unit tests for platform & GPU crates (non-physical session)
         run: |
           cargo test --locked -p lutara-platform --all-features --lib

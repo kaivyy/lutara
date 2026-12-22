@@ -15,6 +15,15 @@ import run_bench  # noqa: E402
 
 
 class BenchTests(unittest.TestCase):
+    def test_reads_both_pipes_during_memory_sampling(self) -> None:
+        _, code, metrics, _ = run_bench._execute_once(
+            [sys.executable, "-c", "import sys; print('x'*131072); "
+             "print('y'*131072, file=sys.stderr); print('{\"metrics\":{\"frames\":7}}')"],
+            pathlib.Path.cwd(),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(metrics["frames"], 7)
+
     def test_redaction_strips_sensitive_patterns(self) -> None:
         raw = r"ssh user@example.com 10.20.30.40 C:\Users\alice\work S-1-5-21-111-222-333-1001"
         cleaned = run_bench.redact_text(raw)
@@ -177,6 +186,14 @@ class BenchTests(unittest.TestCase):
             compare_bench.compare_records(base, diff_policy)
         allowed = compare_bench.compare_records(base, diff_policy, allow_policy_diff=True)
         self.assertTrue(allowed["comparable"])
+        diff_features = copy.deepcopy(base)
+        diff_features["workload"]["features"] = ["viewport-3d"]
+        with self.assertRaisesRegex(ValueError, "workload.features"):
+            compare_bench.compare_records(base, diff_features)
+        diff_profile = copy.deepcopy(base)
+        diff_profile["workload"]["profile"] = "dev"
+        with self.assertRaisesRegex(ValueError, "workload.profile"):
+            compare_bench.compare_records(base, diff_profile)
 
 
 if __name__ == "__main__":

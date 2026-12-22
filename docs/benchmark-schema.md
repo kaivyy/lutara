@@ -60,3 +60,26 @@ python3 tools/bench/compare_bench.py \
 Use `lutara.bench.v1` with the actual dev branch revision and dirty state.
 Use `logic_only` for schedule and report_queue process runs. Leave GPU fields
 null. Never infer frame time from process duration.
+
+## Post-dev.5 measurement checks
+
+Sample Linux process memory while draining stdout and stderr. The runner records
+p95 and p99 of each measured field. For a short-lived process, sampled memory
+can miss the lifetime peak. Use independent lifetime peak counters where needed.
+Match the CPU model, target triple, feature set, build profile and GPU driver
+for paired records. A process exit duration includes startup and any capture
+or file output performed by that workload. Frame latency requires frame events.
+
+For UI edit trials retain the modified source scope, profile overrides, target
+reuse policy, paired order and Cargo timing sections with the observations.
+Keep uninstrumented linker time unknown. Record isolated linker wrappers as
+separate trials. Keep the per-client DRM system-memory region distinct from
+process RSS and dedicated hardware memory.
+
+### Capture and build probes
+
+Keep CPU process time, wall time and render-only intervals in separate series.
+Record the exact writer destination, warm-up count, compiler selected by the
+runner, target cache state and build overrides. Keep exploratory probe output
+separate from validated `lutara.bench.v1` records. A trace driven by virtual
+keyboard automation measures the harness as well as the app.

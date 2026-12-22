@@ -678,10 +678,9 @@ fn scene(f: &mut TextEngine, i: usize) -> Scene {
     );
     sheet.s
 }
-fn directory() -> std::path::PathBuf {
-    let p = std::path::PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    std::fs::create_dir_all(&p).unwrap();
-    p
+fn directory(domain: &str) -> std::path::PathBuf {
+    crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", domain, "phase4ebc")
+        .unwrap()
 }
 #[cfg(feature = "cpu-headless")]
 #[test]
@@ -689,7 +688,7 @@ fn directory() -> std::path::PathBuf {
 fn cpu() {
     let mut f = font();
     let mut surface = CpuSurface::new(1280, 800).unwrap();
-    let dir = directory();
+    let dir = directory("cpu");
     for (i, name) in NAMES.iter().enumerate() {
         let s = scene(&mut f, i);
         let mut first = Vec::new();
@@ -707,12 +706,14 @@ fn cpu() {
             .write_ppm(std::fs::File::create(dir.join(format!("{name}.ppm"))).unwrap())
             .unwrap()
     }
+    crate::capture_isolation::write_capture_manifest(&dir).unwrap();
 }
 #[cfg(feature = "viewport-3d")]
 #[test]
 #[ignore = "explicit Vulkan surface and visualization qualification"]
 fn gpu() {
-    let dir = directory();
+    let slug = crate::capture_isolation::gpu_adapter_slug();
+    let dir = directory(&slug);
     let mut f = font();
     let mut gpu = lutara_render_gpu::offscreen::OffscreenRenderer::qualification().unwrap();
     let mut cap = gpu.capture(1280, 800);
@@ -786,6 +787,7 @@ fn gpu() {
     let mut s = Scene::default();
     s.rect(FRAME, FRAME, TEAL);
     assert!(capture("check_release", &s).is_none());
+    crate::capture_isolation::write_capture_manifest(&dir).unwrap();
 }
 
 /// Synthetic 1 kHz input in two batches per display tick. No wall-clock timer,

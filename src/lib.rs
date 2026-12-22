@@ -10,14 +10,21 @@ pub use lutara_render_cpu::canvas::*;
 pub use lutara_ui::plot;
 pub use lutara_ui::workspace;
 pub use lutara_ui::{
-    ActionBar, AlertDialog, AreaChart, AspectRatioContainer, Banner, BarChart, BarMode,
-    BarOrientation, Breadcrumb, Callout, CalloutTone, ChartLegend, ChartSeries, ChartSlice,
-    ChartStyle, CircularProgress, ComboBox, CopyButton, DEFAULT_CHART_PALETTE, Date, DateChange,
-    DatePicker, DateRange, Dialog, DonutChart, Drawer, DrawerSide, EmptyState, FieldGroup,
-    FunnelChart, HeatmapChart, HoverCard, InputGroup, Kbd, KeyValue, LineChart, MaskedInput,
-    MultiSelect, NumberInput, OtpInput, Pagination, PropertyList, RadarChart, RadialBarChart,
-    RangeSlider, Rating, SearchInput, SectionHeader, Select, SelectOption, SettingsGroup, Sheet,
-    Sparkline, SplitButton, StatCard, Stepper, Submenu, Tabs, TagInput, Toast, ToggleGroup,
+    ActionBar, ActivityTimeline, AgentPlan, AlertDialog, AreaChart, AspectRatioContainer,
+    AutosaveIndicator, AutosaveState, AvatarGroup, AvatarItem, AvatarStatus, Banner, BarChart,
+    BarMode, BarOrientation, Breadcrumb, ButtonGroup, Callout, CalloutTone, ChartLegend,
+    ChartSeries, ChartSlice, ChartStyle, CircularProgress, CitationSource, Citations, ComboBox,
+    ConfirmButton, ConfirmStage, ContextMeter, ContextSegment, CopyButton, Countdown,
+    CountdownStyle, CountdownUnit, DEFAULT_CHART_PALETTE, Date, DateChange, DatePicker, DateRange,
+    Dialog, DockTool, DonutChart, Drawer, DrawerSide, EmptyState, FieldGroup, FileCard, FileUpload,
+    FunnelChart, HeatmapChart, HoverCard, ImageCompare, InlineEdit, InputGroup, Kbd, KeyValue,
+    LineChart, LoadingOverlay, MaskedInput, Meter, MeterSegment, MultiSelect, NumberInput,
+    OtpInput, Pagination, PasswordRule, PasswordStrength, PlanStep, PlanStepStatus, PropertyList,
+    RadarChart, RadialBarChart, RangeSlider, Rating, ScrubInput, SearchInput, SectionHeader,
+    Select, SelectOption, SettingsGroup, Sheet, SortableItem, SortableList, Sparkline, SplitButton,
+    StatCard, Stepper, Submenu, Tabs, TagInput, Thinking, ThinkingStatus, TimelineEntry,
+    TimelineEntryState, Toast, ToggleGroup, ToolApproval, ToolDock, ToolRisk, TraceSpan,
+    TraceSpanKind, TraceSpanStatus, TraceWaterfall, UploadFile, UploadStatus,
 };
 #[cfg(feature = "visualization")]
 pub mod visual;
@@ -43,13 +50,15 @@ compile_error!("The desktop-cpu profile is approved for Linux and Windows only."
 compile_error!("The accessibility profile is approved for Linux and Windows only.");
 
 pub use lutara_core::{
-    Accent, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
-    ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide, CursorIcon,
-    CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, Electric, ExternalSurface,
-    FillRule, FlutedGlass, Glow, Gradient, IconProvider, IconRegistry, IconStyle, Interaction,
-    InteropStatus, LabelTone, Light, LineCap, LiquidGlass, LiquidMotion, MAX_SVG_PATH_BYTES,
-    MAX_VECTOR_OPS, Material, Mesh, MultiGradient, Palette, Ramp, Rect, ResizeEdge, RgbaImage,
-    Ripple, Scene, ScrollbarStyle, ShaderSpec, ShaderUniforms, SliderStyle, Spacing,
+    Accent, ActivityKind, BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant,
+    CardStyle, ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide,
+    CursorIcon, CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, Electric,
+    ExternalSurface, FillRule, FlutedGlass, Glow, Gradient, IconMotion, IconProvider, IconRegistry,
+    IconStyle, Interaction, InteropStatus, LabelTone, LifecycleAction, LifecyclePolicy, Light,
+    LineCap, LiquidGlass, LiquidMotion, MAX_SPATIAL_GROUPS, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS,
+    Material, MemoryDomainSnapshot, Mesh, MultiGradient, Palette, Ramp, Rect, ResizeEdge,
+    ResourceLifecycle, RestTier, RgbaImage, Ripple, Scene, ScrollbarStyle, ShaderSpec,
+    ShaderUniforms, ShrinkAction, SliderStyle, Spacing, SpatialGroup, SpinnerVariant, StagedShrink,
     SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
     Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
     color, palette,
@@ -73,10 +82,11 @@ pub use lutara_ui::{
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea,
-    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
-    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
-    Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
+    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
+    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
+    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
+    TextInput, TextRun, Ui, Width,
 };
 
 #[cfg(all(
@@ -84,8 +94,8 @@ pub use lutara_ui::{
     any(target_os = "linux", target_os = "windows")
 ))]
 pub use lutara_platform::{
-    CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_windows,
-    run_responsive_cpu_window,
+    CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_window_with_lifecycle,
+    run_cpu_windows, run_responsive_cpu_window,
 };
 #[cfg(all(
     feature = "desktop-gpu",
@@ -93,6 +103,7 @@ pub use lutara_platform::{
 ))]
 pub use lutara_platform::{
     GpuWindow, run_gpu_windows, run_responsive_window, run_window, run_window_with_chrome,
+    run_window_with_lifecycle,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
@@ -112,28 +123,37 @@ pub mod prelude {
     #[cfg(feature = "visualization")]
     pub use crate::visual;
     pub use crate::{
-        Accent, Action, Align, BackdropBlur, Badge, BadgeVariant, Button, ButtonSize, ButtonStyle,
-        ButtonVariant, Card, CardStyle, Checkbox, ChromeCapabilities, CircularSlider,
-        CircularSliderStyle, Color, Column, ControlsSide, CursorIcon, Custom, CustomLayout, Easing,
-        ElementId, FillRule, FlutedGlass, Gradient, Icon, IconKind, IconProvider, IconRegistry,
-        IconSource, IconStyle, Input, Interaction, Justify, Key, KeyState, Label, LabelTone,
-        LineCap, LiquidGlass, LiquidMotion, Material, MultiGradient, NumericInput, Overlay,
-        Palette, ProgressBar, RadioGroup, RadioOption, Ramp, Rect, ResizeEdge, Role, Row, Scene,
-        ScrollArea, ScrollbarStyle, Separator, Slider, SliderStyle, Spacing, Spinner, SplitPane,
-        Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea, TextInput, TextStyle, Theme,
-        Typography, Ui, VectorIcon, VectorOp, VectorPaint, Width, WindowAction, WindowChrome,
-        WindowDecorations, color, palette,
+        Accent, Accordion, Action, Align, Avatar, BackdropBlur, Badge, BadgeVariant, Button,
+        ButtonSize, ButtonStyle, ButtonVariant, Card, CardStyle, Checkbox, ChromeCapabilities,
+        CircularSlider, CircularSliderStyle, Color, Column, ControlsSide, CursorIcon, Custom,
+        CustomLayout, Easing, ElementId, FillRule, FlutedGlass, Gradient, Icon, IconKind,
+        IconMotion, IconProvider, IconRegistry, IconSource, IconStyle, Input, Interaction, Justify,
+        Key, KeyState, Label, LabelTone, LineCap, LiquidGlass, LiquidMotion, LoadingIndicator,
+        Material, MultiGradient, NumericInput, Overlay, Palette, ProgressBar, RadioGroup,
+        RadioOption, Ramp, Rect, ResizeEdge, RichChange, RichDocument, RichTextEditor, Role, Row,
+        RunStyle, Scene, ScrollArea, ScrollbarStyle, Separator, Skeleton, Slider, SliderStyle,
+        Spacing, Spinner, SpinnerVariant, SplitPane, Spring, Stack, SurfaceStyle, Switch,
+        TextAlign, TextArea, TextInput, TextRun, TextStyle, Theme, Typography, Ui, VectorIcon,
+        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, color,
+        palette,
     };
     pub use crate::{
-        ActionBar, AlertDialog, AreaChart, AspectRatioContainer, Banner, BarChart, BarMode,
-        BarOrientation, Breadcrumb, Callout, CalloutTone, ChartLegend, ChartSeries, ChartSlice,
-        ChartStyle, CircularProgress, ComboBox, CopyButton, DEFAULT_CHART_PALETTE, Date,
-        DateChange, DatePicker, DateRange, Dialog, DonutChart, Drawer, DrawerSide, EmptyState,
-        FieldGroup, FunnelChart, HeatmapChart, HoverCard, InputGroup, Kbd, KeyValue, LineChart,
-        List, MaskedInput, MenuItem, MultiSelect, NumberInput, OtpInput, Pagination, PasswordInput,
-        PropertyList, RadarChart, RadialBarChart, RangeSlider, Rating, SearchInput, SectionHeader,
-        Select, SelectOption, SettingsGroup, Sheet, Sparkline, SplitButton, StatCard, Stepper,
-        Submenu, Tabs, TagInput, Toast, ToggleGroup,
+        ActionBar, ActivityTimeline, AgentPlan, AlertDialog, AreaChart, AspectRatioContainer,
+        AutosaveIndicator, AutosaveState, AvatarGroup, AvatarItem, AvatarStatus, Banner, BarChart,
+        BarMode, BarOrientation, Breadcrumb, ButtonGroup, Callout, CalloutTone, ChartLegend,
+        ChartSeries, ChartSlice, ChartStyle, CircularProgress, CitationSource, Citations, ComboBox,
+        ConfirmButton, ConfirmStage, ContextMeter, ContextSegment, CopyButton, Countdown,
+        CountdownStyle, CountdownUnit, DEFAULT_CHART_PALETTE, Date, DateChange, DatePicker,
+        DateRange, Dialog, DockTool, DonutChart, Drawer, DrawerSide, EmptyState, FieldGroup,
+        FileCard, FileUpload, FunnelChart, HeatmapChart, HoverCard, ImageCompare, InlineEdit,
+        InputGroup, Kbd, KeyValue, LineChart, List, LoadingOverlay, MaskedInput, MenuItem, Meter,
+        MeterSegment, MultiSelect, NumberInput, OtpInput, Pagination, PasswordInput, PasswordRule,
+        PasswordStrength, PlanStep, PlanStepStatus, PropertyList, RadarChart, RadialBarChart,
+        RangeSlider, Rating, ScrubInput, SearchInput, SectionHeader, Select, SelectOption,
+        SettingsGroup, Sheet, SortableItem, SortableList, Sparkline, SplitButton, StatCard,
+        Stepper, Submenu, Tabs, TagInput, Thinking, ThinkingStatus, TimelineEntry,
+        TimelineEntryState, Toast, ToggleGroup, ToolApproval, ToolDock, ToolRisk, TraceSpan,
+        TraceSpanKind, TraceSpanStatus, TraceWaterfall, UploadFile, UploadStatus,
     };
     #[cfg(any(
         feature = "visualization",
@@ -155,7 +175,7 @@ pub mod prelude {
 ))]
 use lutara_platform as _;
 #[cfg(feature = "cpu-headless")]
-pub use lutara_render_cpu::CpuSurface;
+pub use lutara_render_cpu::{CpuSurface, FallbackReason, PartialRedrawStats, RedrawMode};
 #[cfg(any(
     feature = "visualization",
     feature = "cpu-headless",
@@ -217,10 +237,8 @@ mod tests {
     #[cfg(feature = "cpu-headless")]
     #[test]
     fn fx_cases() {
-        let output = std::env::var_os("LUTARA_FX_DIR").map(std::path::PathBuf::from);
-        if let Some(p) = &output {
-            std::fs::create_dir_all(p).unwrap();
-        }
+        let output =
+            crate::capture_isolation::isolated_capture_dir("LUTARA_FX_DIR", "cpu", "fx").unwrap();
         crate::fx_cases::cases(|name, w, h, scene| {
             let mut surface = CpuSurface::new(w, h).unwrap();
             let start = std::time::Instant::now();
@@ -246,6 +264,9 @@ mod tests {
                 repeat.as_micros()
             );
         });
+        if let Some(p) = &output {
+            crate::capture_isolation::write_capture_manifest(p).unwrap();
+        }
     }
 
     #[cfg(any(
@@ -324,11 +345,16 @@ mod tests {
             surface.write_ppm(&mut dark_ppm).unwrap();
             assert_ne!(light_ppm, dark_ppm);
 
-            if let Some(dir) = std::env::var_os("LUTARA_ARABIC_CAPTURE_DIR") {
-                let dir = std::path::Path::new(&dir);
-                std::fs::create_dir_all(dir).unwrap();
+            if let Some(dir) = crate::capture_isolation::isolated_capture_dir(
+                "LUTARA_ARABIC_CAPTURE_DIR",
+                "cpu",
+                "arabic-fallback",
+            )
+            .unwrap()
+            {
                 std::fs::write(dir.join("arabic-fallback-light.ppm"), &light_ppm).unwrap();
                 std::fs::write(dir.join("arabic-fallback-dark.ppm"), &dark_ppm).unwrap();
+                crate::capture_isolation::write_capture_manifest(&dir).unwrap();
             }
         }
 
@@ -345,6 +371,9 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+pub(crate) mod capture_isolation;
 
 #[cfg(all(test, any(feature = "cpu-headless", feature = "desktop-gpu")))]
 mod accents;

@@ -11,7 +11,8 @@ use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
 use winit::window::{CursorIcon as WinitCursor, Fullscreen, ResizeDirection, Window, WindowId};
 
 use lutara_core::{
-    ChromeCapabilities, CursorIcon, Rect, ResizeEdge, Scene, WindowAction, WindowDecorations,
+    ActivityKind, ChromeCapabilities, CursorIcon, LifecyclePolicy, Rect, ResizeEdge,
+    ResourceLifecycle, RestTier, Scene, WindowAction, WindowDecorations,
 };
 use lutara_ui::__platform;
 use lutara_ui::{ElementId, Input, Key, KeyState, Ui};
@@ -130,14 +131,14 @@ impl ActivePresenter {
         }
     }
 
-    fn surface_suspended(&mut self) {
+    fn apply_rest_tier(&mut self, tier: RestTier) {
         match self {
             #[cfg(feature = "desktop-gpu")]
-            Self::Gpu(r) => r.surface_suspended(),
+            Self::Gpu(r) => r.apply_rest_tier(tier),
             #[cfg(feature = "desktop-gpu")]
-            Self::SharedGpu(r) => r.surface_suspended(),
+            Self::SharedGpu(r) => r.apply_rest_tier(tier),
             #[cfg(feature = "desktop-cpu")]
-            Self::Cpu(r) => r.surface_suspended(),
+            Self::Cpu(r) => r.apply_rest_tier(tier),
         }
     }
 
@@ -211,6 +212,7 @@ pub fn run_responsive_window(
         title,
         size,
         WindowDecorations::Native,
+        LifecyclePolicy::default(),
         ui,
         &mut activate,
         &mut resize,
@@ -236,6 +238,36 @@ pub fn run_window_with_chrome(
         title,
         size,
         decorations,
+        LifecyclePolicy::default(),
+        ui,
+        &mut activate,
+        &mut resize,
+        &mut paint,
+        trace,
+    )
+}
+
+/// Open one desktop GPU window with an explicit [`LifecyclePolicy`] (`EXP-1`), including
+/// optional `release_gpu_when_minimized` reclamation while preserving application state.
+#[cfg(feature = "desktop-gpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn run_window_with_lifecycle(
+    title: &str,
+    size: [u32; 2],
+    decorations: WindowDecorations,
+    lifecycle: LifecyclePolicy,
+    ui: Ui,
+    mut activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    mut paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_desktop_concrete(
+        PresenterKind::Gpu,
+        title,
+        size,
+        decorations,
+        lifecycle,
         ui,
         &mut activate,
         &mut resize,
@@ -274,6 +306,7 @@ pub fn run_responsive_cpu_window(
         title,
         size,
         WindowDecorations::Native,
+        LifecyclePolicy::default(),
         ui,
         &mut activate,
         &mut resize,
@@ -299,6 +332,35 @@ pub fn run_cpu_window_with_chrome(
         title,
         size,
         decorations,
+        LifecyclePolicy::default(),
+        ui,
+        &mut activate,
+        &mut resize,
+        &mut paint,
+        trace,
+    )
+}
+
+/// Open one desktop CPU window with an explicit [`LifecyclePolicy`] (`EXP-1`).
+#[cfg(feature = "desktop-cpu")]
+#[allow(clippy::too_many_arguments)]
+pub fn run_cpu_window_with_lifecycle(
+    title: &str,
+    size: [u32; 2],
+    decorations: WindowDecorations,
+    lifecycle: LifecyclePolicy,
+    ui: Ui,
+    mut activate: impl FnMut(ElementId, &mut Ui),
+    mut resize: impl FnMut(Rect, &mut Ui),
+    mut paint: impl FnMut(&Ui) -> io::Result<Scene>,
+    trace: bool,
+) -> io::Result<()> {
+    run_desktop_concrete(
+        PresenterKind::Cpu,
+        title,
+        size,
+        decorations,
+        lifecycle,
         ui,
         &mut activate,
         &mut resize,
@@ -314,6 +376,7 @@ fn run_desktop_concrete(
     title: &str,
     size: [u32; 2],
     decorations: WindowDecorations,
+    lifecycle_policy: LifecyclePolicy,
     ui: Ui,
     activate: &mut dyn FnMut(ElementId, &mut Ui),
     resize: &mut dyn FnMut(Rect, &mut Ui),
@@ -332,6 +395,7 @@ fn run_desktop_concrete(
         title,
         size,
         decorations,
+        lifecycle_policy,
         ui,
         activate: ActivateCb::Borrowed(activate),
         paint: PaintCb::Borrowed(paint),
@@ -343,6 +407,9 @@ fn run_desktop_concrete(
         redraws: 0,
         submissions: 0,
         presentation_requests: 0,
+        coalesced_cursor_moves: 0,
+        gpu_releases: 0,
+        gpu_restores: 0,
     };
     event_loop.run_app(&mut app).map_err(io::Error::other)?;
     app.error
@@ -357,6 +424,7 @@ struct Desktop<'a> {
     title: &'a str,
     size: [u32; 2],
     decorations: WindowDecorations,
+    lifecycle_policy: LifecyclePolicy,
     ui: Ui,
     activate: ActivateCb<'a>,
     paint: PaintCb<'a>,
@@ -368,14 +436,22 @@ struct Desktop<'a> {
     redraws: u64,
     submissions: u64,
     presentation_requests: u64,
+    coalesced_cursor_moves: u64,
+    gpu_releases: u64,
+    gpu_restores: u64,
 }
 
 struct Live {
     motion_clock: Option<Instant>,
-    renderer: ActivePresenter,
+    renderer: Option<ActivePresenter>,
+    lifecycle: ResourceLifecycle,
+    active_generation: u64,
     window: Arc<Window>,
     scene: Option<Scene>,
     cursor: Option<PhysicalPosition<f64>>,
+    pending_hover: Option<PhysicalPosition<f64>>,
+    last_dispatched_cursor: Option<(i32, i32)>,
+    pointer_pressed: bool,
     active_cursor: CursorIcon,
     modifiers: ModifiersState,
     redraw_queued: bool,
@@ -610,12 +686,79 @@ impl Desktop<'_> {
         event_loop.exit();
     }
 
+    fn flush_pending_hover(&mut self) {
+        let next = {
+            let Some(live) = &mut self.live else { return };
+            let Some(pos) = live.pending_hover.take() else {
+                return;
+            };
+            live.cursor = Some(pos);
+            let logical = live.cursor_position();
+            if live.last_dispatched_cursor == Some(logical) {
+                None
+            } else {
+                live.last_dispatched_cursor = Some(logical);
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
+                Some(logical)
+            }
+        };
+        if let Some((x, y)) = next {
+            self.dispatch(Input::PointerMove { x, y });
+        }
+    }
+
+    fn apply_lifecycle_action(&mut self, action: lutara_core::LifecycleAction) {
+        let Some(live) = &mut self.live else { return };
+        if let Some(tier) = action.trim_tier
+            && let Some(renderer) = &mut live.renderer
+        {
+            renderer.apply_rest_tier(tier);
+            if self.trace {
+                eprintln!(
+                    "lifecycle trim_tier={tier:?} generation={}",
+                    action.generation
+                );
+            }
+        }
+        if action.release_gpu && live.renderer.take().is_some() {
+            live.scene = None;
+            self.gpu_releases += 1;
+            if self.trace {
+                eprintln!(
+                    "lifecycle gpu_released=true generation={} gpu_releases={}",
+                    action.generation, self.gpu_releases
+                );
+            }
+        }
+    }
+
     fn redraw(&mut self) -> Result<(), String> {
         let live = self.live.as_mut().expect("live window");
         live.redraw_queued = false;
         self.redraws += 1;
         if !live.drawable() {
             return Ok(());
+        }
+        if live.renderer.is_none() {
+            let proxy = self.proxy.clone();
+            let restored = self.presenter.create(
+                Arc::clone(&live.window),
+                Box::new(move |detail| {
+                    let _ = proxy.send_event(Wake::Error(detail));
+                }),
+                self.trace,
+            )?;
+            live.renderer = Some(restored);
+            live.scene = None;
+            live.viewport_changed = true;
+            self.gpu_restores += 1;
+            if self.trace {
+                eprintln!(
+                    "lifecycle gpu_restored=true generation={} gpu_restores={}",
+                    live.active_generation, self.gpu_restores
+                );
+            }
         }
         if live.viewport_changed {
             let size = live
@@ -634,20 +777,18 @@ impl Desktop<'_> {
             }
         }
         let live = self.live.as_mut().expect("live window");
+        let renderer = live.renderer.as_mut().expect("active presenter");
         if self.ui.take_redraw() || live.scene.is_none() {
             if let Some(scene) = &mut live.scene
                 && __platform::refresh_motion(&self.ui, scene)
             {
-                live.renderer.motion_changed(scene);
+                renderer.motion_changed(scene);
             } else {
                 live.scene = Some(self.paint.call(&self.ui).map_err(|e| e.to_string())?);
-                live.renderer.scene_changed();
+                renderer.scene_changed();
             }
         }
-        if live
-            .renderer
-            .draw(&live.window, live.scene.as_ref().expect("committed scene"))?
-        {
+        if renderer.draw(&live.window, live.scene.as_ref().expect("committed scene"))? {
             self.submissions += 1;
             self.presentation_requests += 1;
             if self.trace {
@@ -727,12 +868,20 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
         };
         #[cfg(all(target_os = "windows", feature = "accessibility"))]
         window.set_visible(true);
+        let now = Instant::now();
+        let lifecycle = ResourceLifecycle::new(self.lifecycle_policy, now);
+        let active_generation = lifecycle.generation();
         self.live = Some(Live {
             motion_clock: None,
-            renderer,
+            renderer: Some(renderer),
+            lifecycle,
+            active_generation,
             window,
             scene: None,
             cursor: None,
+            pending_hover: None,
+            last_dispatched_cursor: None,
+            pointer_pressed: false,
             active_cursor: CursorIcon::Default,
             modifiers: ModifiersState::empty(),
             redraw_queued: false,
@@ -785,11 +934,20 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
         match event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => event_loop.exit(),
             WindowEvent::Resized(size) if !drawable_size(size.width, size.height) => {
-                live.renderer.surface_suspended();
+                live.pending_hover = None;
+                let action = live.lifecycle.on_minimized(Instant::now());
                 live.viewport_changed = true;
+                self.apply_lifecycle_action(action);
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 // A changed physical viewport needs presentation even when the scene is unchanged.
+                let now = Instant::now();
+                if live.lifecycle.is_minimized() && !live.occluded {
+                    let _ = live.lifecycle.on_restored(now);
+                    live.active_generation = live.lifecycle.generation();
+                } else {
+                    live.lifecycle.record_activity(ActivityKind::UserInput, now);
+                }
                 live.viewport_changed = true;
                 #[cfg(feature = "accessibility")]
                 {
@@ -799,6 +957,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 if live.cursor.is_some() && matches!(event, WindowEvent::ScaleFactorChanged { .. })
                 {
                     let (x, y) = live.cursor_position();
+                    live.last_dispatched_cursor = Some((x, y));
                     self.dispatch(Input::PointerMove { x, y });
                 }
             }
@@ -809,28 +968,71 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             }
             WindowEvent::Occluded(occluded) => {
                 live.occluded = occluded;
+                let now = Instant::now();
                 if occluded {
-                    live.renderer.surface_suspended();
+                    live.pending_hover = None;
+                    let action = live.lifecycle.on_minimized(now);
+                    self.apply_lifecycle_action(action);
                 } else {
+                    let _ = live.lifecycle.on_restored(now);
+                    live.active_generation = live.lifecycle.generation();
                     live.viewport_changed = true;
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 if position.x.is_finite() && position.y.is_finite() {
-                    live.cursor = Some(position);
-                    let (x, y) = live.cursor_position();
-                    self.dispatch(Input::PointerMove { x, y });
+                    let dragging = live.pointer_pressed
+                        || self.pointer.is_some()
+                        || __platform::is_pointer_dragging(&self.ui);
+                    if dragging {
+                        live.pending_hover = None;
+                        live.cursor = Some(position);
+                        let (x, y) = live.cursor_position();
+                        live.last_dispatched_cursor = Some((x, y));
+                        live.lifecycle
+                            .record_activity(ActivityKind::UserInput, Instant::now());
+                        self.dispatch(Input::PointerMove { x, y });
+                    } else {
+                        if live.pending_hover.replace(position).is_some() {
+                            self.coalesced_cursor_moves += 1;
+                        }
+                        live.cursor = Some(position);
+                    }
+                }
+            }
+            WindowEvent::DroppedFile(path) if live.drawable() => {
+                self.flush_pending_hover();
+                if let Some(live) = &mut self.live {
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                }
+                if let Some(id) = __platform::propose_dropped_file(&mut self.ui, path) {
+                    self.activate.call(id, &mut self.ui);
+                    let _ = self.ui.take_dropped_file(id);
+                    self.sync_ime();
+                    self.sync_cursor();
+                    self.sync_accessibility();
                 }
             }
             WindowEvent::Ime(Ime::Preedit(text, cursor)) => {
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
                 self.dispatch(Input::PreeditRange {
                     text: &text,
                     cursor,
                 });
             }
-            WindowEvent::Ime(Ime::Commit(text)) => self.dispatch(Input::Text(&text)),
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
+                self.dispatch(Input::Text(&text));
+            }
             WindowEvent::Ime(Ime::Disabled) => self.dispatch(Input::Preedit("")),
             WindowEvent::MouseWheel { delta, .. } => {
+                self.flush_pending_hover();
+                let Some(live) = &mut self.live else { return };
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
                 let (x, y) = live.cursor_position();
                 let (dx, dy) = match delta {
                     MouseScrollDelta::LineDelta(cols, lines) => {
@@ -854,6 +1056,10 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 button: MouseButton::Right,
                 ..
             } => {
+                self.flush_pending_hover();
+                let Some(live) = &mut self.live else { return };
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
                 let (x, y) = live.cursor_position();
                 let win_size = live.logical_window_size();
                 if let WindowDecorations::Custom(chrome) = &self.decorations
@@ -866,7 +1072,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 self.dispatch(Input::Context { x, y });
             }
             WindowEvent::CursorLeft { .. } => {
+                live.pending_hover = None;
                 live.cursor = None;
+                live.last_dispatched_cursor = None;
                 self.dispatch(Input::PointerLeave);
             }
             WindowEvent::MouseInput {
@@ -874,6 +1082,11 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 button: MouseButton::Left,
                 ..
             } => {
+                self.flush_pending_hover();
+                let Some(live) = &mut self.live else { return };
+                live.pointer_pressed = state == ElementState::Pressed;
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
                 if state == ElementState::Pressed
                     && let WindowDecorations::Custom(chrome) = &self.decorations
                 {
@@ -896,8 +1109,14 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             WindowEvent::Focused(focused) => {
                 #[cfg(feature = "accessibility")]
                 live.a11y.update_focus(focused);
-                if !focused {
+                if focused {
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                } else {
+                    live.pending_hover = None;
                     live.cursor = None;
+                    live.last_dispatched_cursor = None;
+                    live.pointer_pressed = false;
                     live.modifiers = ModifiersState::empty();
                     self.dispatch(Input::Cancel);
                 }
@@ -908,6 +1127,10 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 is_synthetic: false,
                 ..
             } => {
+                self.flush_pending_hover();
+                let Some(live) = &mut self.live else { return };
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
                 let state = match (event.state, event.repeat) {
                     (ElementState::Released, _) => KeyState::Up,
                     (ElementState::Pressed, true) => KeyState::Repeat,
@@ -1036,16 +1259,22 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.flush_pending_hover();
+        let now = Instant::now();
         let mut wait = ControlFlow::Wait;
+        let mut lifecycle_action = None;
         if let Some(live) = &mut self.live {
             if live.drawable()
                 && let Some(delay) = self.ui.next_frame()
             {
-                let now = Instant::now();
+                let ambient_only = __platform::is_ambient_motion_only(&self.ui);
                 let start = *live.motion_clock.get_or_insert(now);
                 if now.duration_since(start) >= delay {
                     self.ui.advance_motion(now.duration_since(start));
                     live.motion_clock = Some(now);
+                    if ambient_only {
+                        live.lifecycle.record_activity(ActivityKind::Ambient, now);
+                    }
                 }
                 if let Some(next) = self.ui.next_frame() {
                     wait = ControlFlow::WaitUntil(live.motion_clock.unwrap() + next);
@@ -1055,6 +1284,22 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             } else {
                 live.motion_clock = None
             }
+            let action = live.lifecycle.poll(now);
+            if action.trim_tier.is_some() || action.release_gpu {
+                lifecycle_action = Some(action);
+            }
+            if let Some(delay) = live.lifecycle.next_deadline(now) {
+                let deadline = now + delay;
+                wait = match wait {
+                    ControlFlow::WaitUntil(existing) => {
+                        ControlFlow::WaitUntil(existing.min(deadline))
+                    }
+                    _ => ControlFlow::WaitUntil(deadline),
+                };
+            }
+        }
+        if let Some(action) = lifecycle_action {
+            self.apply_lifecycle_action(action);
         }
         event_loop.set_control_flow(wait);
         if let Some(live) = &mut self.live
@@ -1085,8 +1330,14 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             }
             eprintln!("resources released window_state={released}");
             eprintln!(
-                "closed self_redraws={} redraws={} submissions={} presentation_requests={}",
-                self.requests, self.redraws, self.submissions, self.presentation_requests
+                "closed self_redraws={} redraws={} submissions={} presentation_requests={} coalesced_cursor_moves={} gpu_releases={} gpu_restores={}",
+                self.requests,
+                self.redraws,
+                self.submissions,
+                self.presentation_requests,
+                self.coalesced_cursor_moves,
+                self.gpu_releases,
+                self.gpu_restores
             );
         }
     }

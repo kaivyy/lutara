@@ -152,7 +152,14 @@ impl SliderVisual {
     pub(super) fn row_height(visual: Option<&Self>) -> i32 {
         let (_, th) = Self::thumb_dims(visual);
         let tr = Self::track_height_px(visual);
-        Slider::TRACK_HEIGHT.max(th + 10).max(tr + 10)
+        let ticks_h = if visual.is_some_and(|v| v.style.ticks.is_some()) {
+            6
+        } else {
+            0
+        };
+        Slider::TRACK_HEIGHT
+            .max(th + 10 + ticks_h)
+            .max(tr + 10 + ticks_h)
     }
 
     pub(super) fn press_swell_pct(visual: Option<&Self>) -> (u8, u8) {
@@ -380,6 +387,27 @@ impl Slider {
     pub fn press_swell(mut self, width_pct: u8, height_pct: u8) -> Self {
         let v = self.visual.get_or_insert_with(Default::default);
         v.style = v.style.press_swell(width_pct, height_pct);
+        self
+    }
+
+    /// Show evenly spaced tick marks beneath the track (`2..=25`). Values `< 2` disable ticks.
+    pub fn ticks(mut self, count: u8) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.ticks(count);
+        self
+    }
+
+    /// Override tick mark color (defaults to theme `border`).
+    pub fn tick_color(mut self, color: Color) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.tick_color(color);
+        self
+    }
+
+    /// Show a floating current-value pill above the thumb when hovered, focused, or dragged.
+    pub fn show_value_bubble(mut self, show: bool) -> Self {
+        let v = self.visual.get_or_insert_with(Default::default);
+        v.style = v.style.show_value_bubble(show);
         self
     }
 

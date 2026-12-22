@@ -80,19 +80,23 @@ fn srgb_to_lin(c: [f32; 3]) -> [f32; 3] {
         }
     })
 }
+#[cold]
+#[inline(never)]
+fn init_srgb_lut() -> [f32; 1025] {
+    std::array::from_fn(|i| {
+        let x = i as f32 / 1024.0;
+        if x <= 0.0031308 {
+            x * 12.92
+        } else {
+            (1.055 * x.powf(1.0 / 2.4) - 0.055).clamp(0.0, 1.0)
+        }
+    })
+}
+
 #[inline]
 fn lin_to_srgb_ch(v: f32) -> f32 {
     static LUT: std::sync::OnceLock<[f32; 1025]> = std::sync::OnceLock::new();
-    let table = LUT.get_or_init(|| {
-        std::array::from_fn(|i| {
-            let x = i as f32 / 1024.0;
-            if x <= 0.0031308 {
-                x * 12.92
-            } else {
-                (1.055 * x.powf(1.0 / 2.4) - 0.055).clamp(0.0, 1.0)
-            }
-        })
-    });
+    let table = LUT.get_or_init(init_srgb_lut);
     let idx = (v.clamp(0.0, 1.0) * 1024.0 + 0.5) as usize;
     table[idx]
 }
@@ -248,6 +252,14 @@ impl<'a> Prepared<'a> {
             K::LiquidMetal | K::Iridescent | K::Plastic => {
                 let inner = if (f.flags & FLAG_MATERIAL_BORDER) != 0 && f.width > 0.0 {
                     f.width + 2.0
+                } else {
+                    f32::INFINITY
+                };
+                (inner, 1.5)
+            }
+            K::BorderSpot => {
+                let inner = if f.param_b <= 0.001 {
+                    f.width + 3.0
                 } else {
                     f32::INFINITY
                 };
@@ -682,6 +694,28 @@ impl<'a> Prepared<'a> {
                     self.c0[2] * diff + add,
                 ];
                 (to_color(rgb, f.colors[0].3), sat(mask_a * f.strength))
+            }
+            K::Sheen => {
+                if inside <= 0.0 {
+                    return (f.colors[0], 0.0);
+                }
+                let center = -0.35 + 1.70 * f.progress;
+                let s = u + f.param_a * (w - 0.5) - center;
+                let band = bell(s / f.width.max(0.04));
+                (f.colors[0], sat(inside * band * f.strength))
+            }
+            K::BorderSpot => {
+                if inside <= 0.0 {
+                    return (f.colors[0], 0.0);
+                }
+                let dx = x - (2.0 * h * cx - h);
+                let dy = y - (2.0 * v * cy - v);
+                let dist = dx.hypot(dy);
+                let spot = bell(dist / f.radius.max(1.0));
+                let bw = f.width.max(0.75);
+                let rim = (1.0 - smoothstep(0.0, bw + 1.0 / self.scale, -d)) * inside;
+                let wash = inside * f.param_b * 0.45 * bell(dist / (f.radius * 1.15).max(1.0));
+                (f.colors[0], sat(spot * (rim * 1.15 + wash) * f.strength))
             }
         }
     }

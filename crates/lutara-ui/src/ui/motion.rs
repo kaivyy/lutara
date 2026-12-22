@@ -1,31 +1,105 @@
 //! Controlled elapsed time. No clock, timers or background work in the UI core.
 use super::{
-    ElementId, Label, Spring, Ui,
+    ElementId, Label, Spring, TextStyle, Ui,
     components::{Appearance, ButtonAppearance},
     layout::{Layout, Node},
     visual::Visual,
 };
 use crate::core::ButtonStyleExt;
 use crate::core::RectExt;
-use crate::core::TextStyleExt;
 #[cfg(feature = "text")]
 use crate::core::{scene_motion, scene_paint_mut};
-use crate::{Color, EffectDiagnostic, core::Interaction};
+use crate::{Color, EffectDiagnostic, SpinnerVariant, core::Interaction};
 use std::time::Duration;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "text"),
+    allow(
+        dead_code,
+        reason = "spinner paint style is consumed under text feature"
+    )
+)]
+pub(super) struct SpinnerSpec {
+    pub(super) active: bool,
+    pub(super) variant: SpinnerVariant,
+    pub(super) size: u16,
+    pub(super) stroke_q: u8,
+    pub(super) color: Option<Color>,
+    pub(super) track_color: Option<Color>,
+    pub(super) secondary_color: Option<Color>,
+}
+
+impl Default for SpinnerSpec {
+    fn default() -> Self {
+        Self {
+            active: true,
+            variant: SpinnerVariant::Ring,
+            size: 18,
+            stroke_q: 0,
+            color: None,
+            track_color: None,
+            secondary_color: None,
+        }
+    }
+}
+
+/// Animated activity indicator with anti-aliased SDF [`SpinnerVariant`] styles (`Ring` default,
+/// `Dots`, `Bars`, `Orbit`, `DualRing`) and full geometry/color customization.
 pub struct Spinner {
     pub(super) label: Label,
-    pub(super) active: bool,
+    pub(super) spec: SpinnerSpec,
 }
+
 impl Spinner {
     pub fn new(key: &'static str, label: impl Into<String>) -> Self {
         Self {
             label: Label::themed(key, label),
-            active: true,
+            spec: SpinnerSpec::default(),
         }
     }
+
     pub fn active(mut self, active: bool) -> Self {
-        self.active = active;
+        self.spec.active = active;
+        self
+    }
+
+    pub fn variant(mut self, variant: SpinnerVariant) -> Self {
+        self.spec.variant = variant;
+        self
+    }
+
+    /// Spinner icon box size in logical pixels (`10..=64`, default `18`).
+    pub fn size(mut self, pixels: u16) -> Self {
+        self.spec.size = pixels.clamp(10, 64);
+        self
+    }
+
+    /// Stroke thickness override in logical pixels (`1.0..=8.0`).
+    pub fn stroke_width(mut self, pixels: f32) -> Self {
+        if pixels.is_finite() {
+            self.spec.stroke_q = (pixels.clamp(1.0, 8.0) * 10.0).round() as u8;
+        }
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        self.spec.color = Some(color);
+        self
+    }
+
+    pub fn track_color(mut self, color: Color) -> Self {
+        self.spec.track_color = Some(color);
+        self
+    }
+
+    pub fn secondary_color(mut self, color: Color) -> Self {
+        self.spec.secondary_color = Some(color);
+        self
+    }
+
+    pub fn text_style(mut self, style: TextStyle) -> Self {
+        self.label = self.label.text_style(style);
         self
     }
 }
@@ -37,10 +111,77 @@ pub enum Easing {
     Linear,
     EaseOut,
     EaseInOut,
+    /// Snappy arrival with long exponential settle (`cubic-bezier(0.16, 1.0, 0.3, 1.0)`).
+    ExpoOut,
+    /// Symmetric quartic acceleration and deceleration (`cubic-bezier(0.76, 0.0, 0.24, 1.0)`).
+    QuartInOut,
+    /// Crisp slight overshoot micro-pop (`cubic-bezier(0.34, 1.56, 0.64, 1.0)`).
+    SpringPop,
+    /// Custom cubic Bezier encoded as normalized thousandths `(x1, y1, x2, y2)` so `Eq` holds.
+    CubicBezier([i16; 4]),
+}
+
+fn eval_cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let sample_x = |u: f32| {
+        let inv = 1.0 - u;
+        3.0 * inv * inv * u * x1 + 3.0 * inv * u * u * x2 + u * u * u
+    };
+    let sample_dx = |u: f32| {
+        let inv = 1.0 - u;
+        3.0 * inv * inv * x1 + 6.0 * inv * u * (x2 - x1) + 3.0 * u * u * (1.0 - x2)
+    };
+    let mut lo = 0.0_f32;
+    let mut hi = 1.0_f32;
+    let mut u = t;
+    for _ in 0..8 {
+        let err = sample_x(u) - t;
+        if err.abs() < 1e-5 {
+            break;
+        }
+        if err < 0.0 {
+            lo = u;
+        } else {
+            hi = u;
+        }
+        let dx = sample_dx(u);
+        u = if dx.abs() > 1e-4 {
+            let next = u - err / dx;
+            if next > lo && next < hi {
+                next
+            } else {
+                0.5 * (lo + hi)
+            }
+        } else {
+            0.5 * (lo + hi)
+        };
+    }
+    let inv = 1.0 - u;
+    3.0 * inv * inv * u * y1 + 3.0 * inv * u * u * y2 + u * u * u
 }
 
 impl Easing {
-    fn eval(self, t: f32) -> f32 {
+    /// Construct a bounded cubic-Bezier curve (`x` clamped to `0..=1`, `y` clamped to `-2..=2`).
+    pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
+        let qx =
+            |v: f32| (if v.is_finite() { v } else { 0.0 }.clamp(0.0, 1.0) * 1000.0).round() as i16;
+        let qy =
+            |v: f32| (if v.is_finite() { v } else { 0.0 }.clamp(-2.0, 2.0) * 1000.0).round() as i16;
+        Self::CubicBezier([qx(x1), qy(y1), qx(x2), qy(y2)])
+    }
+
+    /// Evaluate the normalized curve at progress `t` (`0.0..=1.0`). May exceed `0..=1` for overshoot curves.
+    pub fn sample(self, t: f32) -> f32 {
+        self.eval(t)
+    }
+
+    pub(super) fn eval(self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         match self {
             Self::Linear => t,
@@ -49,12 +190,26 @@ impl Easing {
                 1.0 - u * u * u
             }
             Self::EaseInOut => t * t * (3.0 - 2.0 * t),
+            Self::ExpoOut => eval_cubic_bezier(0.16, 1.0, 0.3, 1.0, t),
+            Self::QuartInOut => eval_cubic_bezier(0.76, 0.0, 0.24, 1.0, t),
+            Self::SpringPop => eval_cubic_bezier(0.34, 1.56, 0.64, 1.0, t),
+            Self::CubicBezier([x1, y1, x2, y2]) => eval_cubic_bezier(
+                f32::from(x1) / 1000.0,
+                f32::from(y1) / 1000.0,
+                f32::from(x2) / 1000.0,
+                f32::from(y2) / 1000.0,
+                t,
+            ),
         }
     }
 }
 
 const STEP: u64 = 80;
+const SPIN_WRAP: u64 = 792_000;
+const SHIMMER_PERIOD: u64 = 1600;
+const PULSE_PERIOD: u64 = 1800;
 const DEFAULT_FADE: u64 = 120;
+const DEFAULT_TOOLTIP_GRACE: u16 = 400;
 
 pub(super) struct Motion {
     pub(super) transitions: bool,
@@ -67,12 +222,20 @@ pub(super) struct Motion {
     pub(super) accent_budget: u8,
     spinning: bool,
     phase: u64,
+    shimmering: bool,
+    shimmer_phase: u64,
+    pulsing: bool,
+    pulse_phase: u64,
+    pub(super) clock_ms: u64,
     fades: Vec<Fade>,
     scalars: Vec<ScalarSpring>,
     overlay_fades: Vec<OverlayFade>,
+    pub(super) exiting_overlays: Vec<ExitingOverlay>,
     tab_lenses: Vec<TabLens>,
     pub(super) tooltip_ms: u16,
+    pub(super) tooltip_grace_ms: u16,
     pub(super) tooltip: Option<(ElementId, u64)>,
+    pub(super) tooltip_warm_until: Option<u64>,
     pub(super) only_motion: bool,
     pub(super) diagnostics: Option<Vec<EffectDiagnostic>>,
 }
@@ -82,7 +245,7 @@ impl Default for Motion {
         Self {
             transitions: false,
             transition_ms: DEFAULT_FADE,
-            easing: Easing::EaseOut,
+            easing: Easing::ExpoOut,
             control_spring: Spring::new(560.0, 0.94),
             reduced: false,
             cards: Vec::new(),
@@ -90,15 +253,40 @@ impl Default for Motion {
             accent_budget: crate::Scene::MAX_ACCENTS as u8,
             spinning: false,
             phase: 0,
+            shimmering: false,
+            shimmer_phase: 0,
+            pulsing: false,
+            pulse_phase: 0,
+            clock_ms: 0,
             fades: Vec::new(),
             scalars: Vec::new(),
             overlay_fades: Vec::new(),
+            exiting_overlays: Vec::new(),
             tab_lenses: Vec::new(),
             tooltip_ms: 0,
+            tooltip_grace_ms: DEFAULT_TOOLTIP_GRACE,
             tooltip: None,
+            tooltip_warm_until: None,
             only_motion: false,
             diagnostics: None,
         }
+    }
+}
+
+impl Motion {
+    /// Returns `true` when the active motion clock is driven exclusively by infinite
+    /// passive loops (spinner, skeleton shimmer, ambient pulse) with no user-driven
+    /// finite transition, overlay fade, tab lens, accent, or tooltip timer active.
+    pub(super) fn is_ambient_only(&self) -> bool {
+        !self.reduced
+            && (self.spinning || self.shimmering || self.pulsing)
+            && !self.lit
+            && self.fades.is_empty()
+            && self.scalars.is_empty()
+            && self.overlay_fades.is_empty()
+            && self.exiting_overlays.is_empty()
+            && !self.tab_lenses.iter().any(|t| t.animating)
+            && self.tooltip.is_none()
     }
 }
 
@@ -114,7 +302,8 @@ impl Fade {
     fn color(&self) -> Color {
         let frac = self
             .easing
-            .eval(self.elapsed as f32 / self.duration.max(1) as f32);
+            .eval(self.elapsed as f32 / self.duration.max(1) as f32)
+            .clamp(0.0, 1.0);
         let amt = (frac * 255.0) as u8;
         self.from.mix(self.to, amt)
     }
@@ -137,6 +326,35 @@ impl OverlayFade {
     fn alpha(&self) -> f32 {
         self.easing
             .eval(self.elapsed as f32 / self.duration.max(1) as f32)
+            .clamp(0.0, 1.0)
+    }
+}
+
+/// Visual-only ghost shell for a recently closed overlay so hit-testing, focus, and
+/// semantics release immediately while the receding surface fades smoothly out.
+#[cfg_attr(
+    not(feature = "text"),
+    allow(dead_code, reason = "ghost overlay exit is painted under text feature")
+)]
+#[derive(Clone, Copy)]
+pub(super) struct ExitingOverlay {
+    pub(super) panel: crate::Rect,
+    pub(super) view: Option<crate::Rect>,
+    pub(super) surface: super::overlay::OverlaySurface,
+    pub(super) theme_radius: u8,
+    pub(super) colors: crate::Palette,
+    pub(super) is_dialog: bool,
+    elapsed: u64,
+    duration: u64,
+    easing: Easing,
+}
+
+#[cfg(feature = "text")]
+impl ExitingOverlay {
+    /// Returns remaining visibility (`1.0` at close down to `0.0` once settled).
+    pub(super) fn alpha(&self) -> f32 {
+        let t = (self.elapsed as f32 / self.duration.max(1) as f32).clamp(0.0, 1.0);
+        (1.0 - self.easing.eval(t)).clamp(0.0, 1.0)
     }
 }
 
@@ -177,6 +395,11 @@ struct TabLens {
     v_wobble_y: f64,
     tail_cx: f64,
     v_tail_cx: f64,
+    left_edge: f64,
+    v_left: f64,
+    right_edge: f64,
+    v_right: f64,
+    stretch: bool,
     animating: bool,
     pressed: bool,
     cy: f64,
@@ -203,6 +426,10 @@ impl TabLens {
         self.vw = 0.0;
         self.tail_cx = self.target_cx;
         self.v_tail_cx = 0.0;
+        self.left_edge = self.target_cx - self.target_w * 0.5;
+        self.v_left = 0.0;
+        self.right_edge = self.target_cx + self.target_w * 0.5;
+        self.v_right = 0.0;
         self.swell = 0.0;
         self.swell_target = 0.0;
         self.v_swell = 0.0;
@@ -215,18 +442,53 @@ impl TabLens {
 
     fn step_slice(&mut self, dt_sec: f64) {
         let is_liquid = self.is_liquid();
-        let slide = if is_liquid {
-            Spring::new(260.0, 0.76)
+        let (dx, vx, dw, vw) = if self.stretch && !is_liquid {
+            let target_left = self.target_cx - self.target_w * 0.5;
+            let target_right = self.target_cx + self.target_w * 0.5;
+            let fast = Spring::new(620.0, 0.90);
+            let slow = Spring::new(220.0, 0.88);
+            let (left_sp, right_sp) = if self.target_cx >= self.cx {
+                (slow, fast)
+            } else {
+                (fast, slow)
+            };
+            let (dl, vl) = left_sp.step_scalar(self.left_edge - target_left, self.v_left, dt_sec);
+            let (dr, vr) =
+                right_sp.step_scalar(self.right_edge - target_right, self.v_right, dt_sec);
+            self.left_edge = target_left + dl;
+            self.v_left = vl;
+            self.right_edge = (target_right + dr).max(self.left_edge + 8.0);
+            self.v_right = vr;
+            self.cx = (self.left_edge + self.right_edge) * 0.5;
+            self.vx = (self.v_left + self.v_right) * 0.5;
+            self.w = (self.right_edge - self.left_edge).max(16.0);
+            self.vw = self.v_right - self.v_left;
+            (
+                self.cx - self.target_cx,
+                self.vx,
+                self.w - self.target_w,
+                self.vw,
+            )
         } else {
-            Spring::new(360.0, 0.88)
-        };
-        let (dx, vx) = slide.step_scalar(self.cx - self.target_cx, self.vx, dt_sec);
-        self.cx = self.target_cx + dx;
-        self.vx = vx;
+            let slide = if is_liquid {
+                Spring::new(260.0, 0.76)
+            } else {
+                Spring::new(360.0, 0.88)
+            };
+            let (dx, vx) = slide.step_scalar(self.cx - self.target_cx, self.vx, dt_sec);
+            self.cx = self.target_cx + dx;
+            self.vx = vx;
 
-        let (dw, vw) = slide.step_scalar(self.w - self.target_w, self.vw, dt_sec);
-        self.w = (self.target_w + dw).max(16.0);
-        self.vw = vw;
+            let (dw, vw) = slide.step_scalar(self.w - self.target_w, self.vw, dt_sec);
+            self.w = (self.target_w + dw).max(16.0);
+            self.vw = vw;
+            self.left_edge = self.cx - self.w * 0.5;
+            self.right_edge = self.cx + self.w * 0.5;
+            self.v_left = self.vx - self.vw * 0.5;
+            self.v_right = self.vx + self.vw * 0.5;
+            (dx, vx, dw, vw)
+        };
+        let _ = (dx, vx, dw, vw);
 
         if is_liquid {
             let cfg = match self.visual {
@@ -289,7 +551,16 @@ impl TabLens {
             self.v_wobble_y = 0.0;
         }
 
+        let target_left = self.target_cx - self.target_w * 0.5;
+        let target_right = self.target_cx + self.target_w * 0.5;
+        let edges_done = !self.stretch
+            || is_liquid
+            || ((self.left_edge - target_left).abs() < 0.3
+                && self.v_left.abs() < 2.0
+                && (self.right_edge - target_right).abs() < 0.3
+                && self.v_right.abs() < 2.0);
         let done = !(is_liquid && self.pressed)
+            && edges_done
             && (self.cx - self.target_cx).abs() < 0.3
             && self.vx.abs() < 2.0
             && (self.w - self.target_w).abs() < 0.3
@@ -353,17 +624,18 @@ fn fill(node: &Node, state: Interaction) -> Option<Color> {
             variant,
             style,
             states,
+            extras,
             ..
         },
         selected,
-    ) = node.leaf.appearance
+    ) = &node.leaf.appearance
     else {
         return None;
     };
     let theme = node.leaf.theme;
-    if !node.leaf.disabled
-        && let Some([hover, press]) = states
-    {
+    let is_loading = extras.as_deref().is_some_and(|ex| ex.loading);
+    let disabled = node.leaf.disabled && !is_loading;
+    if !disabled && let Some([hover, press]) = *states {
         if state.pressed {
             return Some(press);
         }
@@ -371,15 +643,13 @@ fn fill(node: &Node, state: Interaction) -> Option<Color> {
             return Some(hover);
         }
     }
-    let mut style = style;
-    if selected && node.leaf.id.role == super::Role::NavigationItem {
+    let mut style = *style;
+    if *selected && node.leaf.id.role == super::Role::NavigationItem {
         style.fill.get_or_insert(theme.colors.selected_surface());
     }
-    let base = style
-        .resolve(theme, variant, node.leaf.disabled, state)
-        .fill;
+    let base = style.resolve(theme, *variant, disabled, state).fill;
     // Transparent ghost buttons need an opaque inside when the ring is painted.
-    Some(if state.focused && base.3 == 0 && !node.leaf.disabled {
+    Some(if state.focused && base.3 == 0 && !disabled {
         theme.colors.surface
     } else {
         base
@@ -423,6 +693,15 @@ impl Ui {
         self.motion.tooltip = None;
     }
 
+    /// Configure the grace window during which moving to the next tooltip opens immediately
+    /// without waiting for the full delay again (default `400` ms, `0` disables).
+    pub fn set_tooltip_grace(&mut self, milliseconds: u16) {
+        self.motion.tooltip_grace_ms = milliseconds;
+        if milliseconds == 0 {
+            self.motion.tooltip_warm_until = None;
+        }
+    }
+
     /// Configure finite transition duration in milliseconds (clamped to `40..=600`).
     pub fn set_transition_duration(&mut self, milliseconds: u16) {
         self.motion.transition_ms = u64::from(milliseconds.clamp(40, 600));
@@ -461,6 +740,7 @@ impl Ui {
             self.motion.fades.clear();
             self.motion.scalars.clear();
             self.motion.overlay_fades.clear();
+            self.motion.exiting_overlays.clear();
             for t in &mut self.motion.tab_lenses {
                 t.snap();
             }
@@ -475,6 +755,7 @@ impl Ui {
             self.motion.fades.clear();
             self.motion.scalars.clear();
             self.motion.overlay_fades.clear();
+            self.motion.exiting_overlays.clear();
             for t in &mut self.motion.tab_lenses {
                 t.snap();
             }
@@ -488,17 +769,28 @@ impl Ui {
             self.motion.fades.clear();
             self.motion.scalars.clear();
             self.motion.overlay_fades.clear();
+            self.motion.exiting_overlays.clear();
             for t in &mut self.motion.tab_lenses {
                 t.snap();
             }
             self.motion.phase = 0;
+            self.motion.shimmer_phase = 0;
+            self.motion.pulse_phase = 0;
             self.invalidate();
         }
     }
     /// Earliest useful wakeup. None means the host can sleep indefinitely.
     pub fn next_frame(&self) -> Option<Duration> {
         let m = &self.motion;
-        let spin = (m.spinning && !m.reduced).then_some(STEP - m.phase % STEP);
+        let spin = (m.spinning && !m.reduced).then(|| {
+            if m.transitions {
+                16
+            } else {
+                STEP - m.phase % STEP
+            }
+        });
+        let shimmer = (m.shimmering && !m.reduced).then_some(16);
+        let pulse = (m.pulsing && !m.reduced).then_some(16);
         let fade = m
             .fades
             .iter()
@@ -511,11 +803,19 @@ impl Ui {
             .iter()
             .map(|f| f.duration.saturating_sub(f.elapsed).min(16))
             .min();
+        let overlay_exit = m
+            .exiting_overlays
+            .iter()
+            .map(|f| f.duration.saturating_sub(f.elapsed).min(16))
+            .min();
         spin.into_iter()
+            .chain(shimmer)
+            .chain(pulse)
             .chain(fade)
             .chain(scalar)
             .chain(tab_lens)
             .chain(overlay)
+            .chain(overlay_exit)
             .chain(m.lit.then_some(16))
             .chain(m.tooltip.map(|(_, remaining)| remaining))
             .min()
@@ -528,6 +828,7 @@ impl Ui {
         if dt == 0 {
             return false;
         }
+        self.motion.clock_ms = self.motion.clock_ms.saturating_add(dt);
         let mut changed = self.motion.lit;
         let mut repaint_geometry = false;
         if changed {
@@ -536,8 +837,32 @@ impl Ui {
         let m = &mut self.motion;
         if m.spinning && !m.reduced {
             let old = m.phase;
-            m.phase = (old + dt % (8 * STEP)) % (8 * STEP);
-            changed |= old / STEP != m.phase / STEP;
+            m.phase = (old.saturating_add(dt)) % SPIN_WRAP;
+            if m.transitions {
+                changed = true;
+            } else {
+                changed |= dt >= STEP || old / STEP != m.phase / STEP;
+            }
+        }
+        if m.shimmering && !m.reduced {
+            let old = m.shimmer_phase;
+            m.shimmer_phase = (old + dt) % SHIMMER_PERIOD;
+            if m.shimmer_phase != old {
+                changed = true;
+                repaint_geometry = true;
+            }
+        } else {
+            m.shimmer_phase = 0;
+        }
+        if m.pulsing && !m.reduced {
+            let old = m.pulse_phase;
+            m.pulse_phase = (old + dt) % PULSE_PERIOD;
+            if m.pulse_phase != old {
+                changed = true;
+                repaint_geometry = true;
+            }
+        } else {
+            m.pulse_phase = 0;
         }
         m.fades.retain_mut(|f| {
             let old = f.color();
@@ -573,13 +898,28 @@ impl Ui {
             }
             f.elapsed < f.duration
         });
+        m.exiting_overlays.retain_mut(|f| {
+            f.elapsed = f.elapsed.saturating_add(dt).min(f.duration);
+            changed = true;
+            repaint_geometry = true;
+            f.elapsed < f.duration
+        });
         if !m.reduced {
             let mut rem = dt.min(4000);
             for t in &mut m.tab_lenses {
                 if !t.animating {
                     continue;
                 }
-                let old = (t.cx, t.w, t.swell, t.tail_cx, t.wobble_x, t.wobble_y);
+                let old = (
+                    t.cx,
+                    t.w,
+                    t.left_edge,
+                    t.right_edge,
+                    t.swell,
+                    t.tail_cx,
+                    t.wobble_x,
+                    t.wobble_y,
+                );
                 let mut left = rem;
                 while left > 0 && t.animating {
                     let step_ms = left.min(16);
@@ -589,13 +929,24 @@ impl Ui {
                 if dt > 4000 && t.animating && !t.pressed {
                     t.snap();
                 }
-                let now = (t.cx, t.w, t.swell, t.tail_cx, t.wobble_x, t.wobble_y);
+                let now = (
+                    t.cx,
+                    t.w,
+                    t.left_edge,
+                    t.right_edge,
+                    t.swell,
+                    t.tail_cx,
+                    t.wobble_x,
+                    t.wobble_y,
+                );
                 if (now.0 - old.0).abs() > 1e-3
                     || (now.1 - old.1).abs() > 1e-3
-                    || (now.2 - old.2).abs() > 1e-4
+                    || (now.2 - old.2).abs() > 1e-3
                     || (now.3 - old.3).abs() > 1e-3
                     || (now.4 - old.4).abs() > 1e-4
-                    || (now.5 - old.5).abs() > 1e-4
+                    || (now.5 - old.5).abs() > 1e-3
+                    || (now.6 - old.6).abs() > 1e-4
+                    || (now.7 - old.7).abs() > 1e-4
                     || !t.animating
                 {
                     changed = true;
@@ -629,17 +980,61 @@ impl Ui {
 
     // Start once, on actual entry. Reconciliation and later pointer events
     // must not make a settled panel translucent again.
+    // Distance-scaled defaults: tooltips feel crisp (150ms), menus/popovers balanced (180ms),
+    // and modal dialogs deliberate (240ms) at the default 120ms control fade.
     pub(super) fn overlay_entered(&mut self, owner: ElementId) {
         let m = &mut self.motion;
         if m.transitions && !m.reduced {
+            let base = m.transition_ms;
+            let duration = match owner.role {
+                super::Role::Tooltip => (base.saturating_mul(5) / 4).clamp(150, 600),
+                super::Role::Dialog => base.saturating_mul(2).clamp(240, 600),
+                _ => (base.saturating_mul(3) / 2).clamp(180, 600),
+            };
             m.overlay_fades.retain(|f| f.owner != owner);
             m.overlay_fades.push(OverlayFade {
                 owner,
                 elapsed: 0,
-                duration: m.transition_ms,
+                duration,
                 easing: m.easing,
             });
         }
+    }
+
+    pub(super) fn overlay_exited(
+        &mut self,
+        role: super::Role,
+        panel: crate::Rect,
+        view: Option<crate::Rect>,
+        surface: super::overlay::OverlaySurface,
+        theme_radius: u8,
+        colors: crate::Palette,
+    ) {
+        let m = &mut self.motion;
+        if !m.transitions || m.reduced {
+            return;
+        }
+        let base = m.transition_ms;
+        // ~60% of entrance durations so dismissals feel crisp and unobtrusive.
+        let duration = match role {
+            super::Role::Tooltip => (base.saturating_mul(3) / 4).clamp(90, 360),
+            super::Role::Dialog => (base.saturating_mul(5) / 4).clamp(150, 360),
+            _ => base.clamp(110, 360),
+        };
+        if m.exiting_overlays.len() >= 4 {
+            m.exiting_overlays.remove(0);
+        }
+        m.exiting_overlays.push(ExitingOverlay {
+            panel,
+            view,
+            surface,
+            theme_radius,
+            colors,
+            is_dialog: role == super::Role::Dialog,
+            elapsed: 0,
+            duration,
+            easing: m.easing,
+        });
     }
 
     pub(super) fn sync_motion(
@@ -653,18 +1048,50 @@ impl Ui {
         let m = &mut self.motion;
         if previous.is_some() || !self.open.is_empty() || m.spinning {
             m.spinning = self.layout.nodes.iter().any(|node| {
-                !node.leaf.disabled
+                let is_spinner = !node.leaf.disabled
                     && matches!(
                         node.leaf.appearance,
-                        Appearance::Visual(Visual::Spinner(true))
+                        Appearance::Visual(Visual::Spinner(spec)) if spec.active
                     )
                     && node
                         .visible
-                        .is_some_and(|v| v.intersect(spinner_bounds(node)).is_some())
+                        .is_some_and(|v| v.intersect(spinner_bounds(node)).is_some());
+                let is_loading_btn = matches!(
+                    &node.leaf.appearance,
+                    Appearance::Button(
+                        ButtonAppearance::Themed {
+                            extras: Some(ex), ..
+                        },
+                        _,
+                    ) if ex.loading
+                ) && node.visible.is_some();
+                is_spinner || is_loading_btn
             });
             if !m.spinning {
                 m.phase = 0
             }
+        }
+        m.shimmering = !m.reduced
+            && self.layout.nodes.iter().any(|node| {
+                node.visible.is_some()
+                    && matches!(
+                        node.leaf.appearance,
+                        Appearance::Visual(Visual::Skeleton { shimmer: true, .. })
+                    )
+            });
+        if !m.shimmering {
+            m.shimmer_phase = 0;
+        }
+        m.pulsing = !m.reduced
+            && self.layout.nodes.iter().any(|node| {
+                node.visible.is_some()
+                    && matches!(
+                        node.leaf.appearance,
+                        Appearance::Visual(Visual::Badge { pulse: true, .. })
+                    )
+            });
+        if !m.pulsing {
+            m.pulse_phase = 0;
         }
         m.fades.retain(|f| {
             self.layout
@@ -678,7 +1105,7 @@ impl Ui {
                 ..s.id
             };
             self.layout.nodes.iter().any(|n| {
-                (n.leaf.id == s.id || (s.id.option == Some(1) && n.leaf.id == base_id))
+                (n.leaf.id == s.id || (matches!(s.id.option, Some(1 | 2)) && n.leaf.id == base_id))
                     && n.visible.is_some()
             })
         });
@@ -801,6 +1228,60 @@ impl Ui {
                     }
                 }
             }
+            // Switch knob elastic press stretch (`0.0` at rest -> zero overhead unless pressed).
+            if matches!(node.leaf.appearance, Appearance::Switch { .. }) {
+                let stretch_id = ElementId {
+                    option: Some(1),
+                    ..id
+                };
+                let target = if !node.leaf.disabled && state.pressed {
+                    1.0
+                } else {
+                    0.0
+                };
+                let prev_pressed =
+                    !node.leaf.disabled && (before[1] == Some(id) || before[2] == Some(id));
+                let from = if prev_pressed { 1.0 } else { 0.0 };
+                if let Some(slot) = self.motion.scalars.iter_mut().find(|s| s.id == stretch_id) {
+                    slot.target = target;
+                } else if (from - target).abs() > 1e-4 {
+                    self.motion.scalars.push(ScalarSpring {
+                        id: stretch_id,
+                        value: from,
+                        target,
+                        velocity: 0.0,
+                    });
+                }
+            }
+            // Opt-in icon hover/focus micro-motion on themed buttons (`0 B` when IconMotion::None).
+            if let Appearance::Button(
+                ButtonAppearance::Themed {
+                    extras: Some(ex), ..
+                },
+                _,
+            ) = &node.leaf.appearance
+                && ex.icon_motion != crate::IconMotion::None
+            {
+                let icon_id = ElementId {
+                    option: Some(2),
+                    ..id
+                };
+                let active_now = !node.leaf.disabled && (state.hovered || state.focused);
+                let target = if active_now { 1.0 } else { 0.0 };
+                let prev_active =
+                    !node.leaf.disabled && (before[0] == Some(id) || before[3] == Some(id));
+                let from = if prev_active { 1.0 } else { 0.0 };
+                if let Some(slot) = self.motion.scalars.iter_mut().find(|s| s.id == icon_id) {
+                    slot.target = target;
+                } else if (from - target).abs() > 1e-4 {
+                    self.motion.scalars.push(ScalarSpring {
+                        id: icon_id,
+                        value: from,
+                        target,
+                        velocity: 0.0,
+                    });
+                }
+            }
         }
     }
 
@@ -817,6 +1298,7 @@ impl Ui {
                     variant,
                     style,
                     accents,
+                    extras,
                     ..
                 },
                 true,
@@ -837,6 +1319,9 @@ impl Ui {
                 }
                 None => TabVisual::Underline(style.focus.unwrap_or(node.leaf.theme.colors.accent)),
             };
+            let pill_stretch = extras.as_deref().is_some_and(|ex| ex.tab_stretch);
+            let stretch = matches!(visual, TabVisual::Underline(_))
+                || (matches!(visual, TabVisual::Pill { .. }) && pill_stretch);
             let key = self.layout.groups[node.group].key();
             seen.push(key);
             let [l, t, r, b] = node.bounds.edges();
@@ -852,6 +1337,7 @@ impl Ui {
                 lens.cy = cy;
                 lens.h = h;
                 lens.visual = visual;
+                lens.stretch = stretch;
                 lens.border = paint.border;
                 lens.border_width = paint.border_width;
                 lens.radius = paint.radius;
@@ -913,6 +1399,11 @@ impl Ui {
                     v_wobble_y: 0.0,
                     tail_cx: cx,
                     v_tail_cx: 0.0,
+                    left_edge: cx - w * 0.5,
+                    v_left: 0.0,
+                    right_edge: cx + w * 0.5,
+                    v_right: 0.0,
+                    stretch,
                     animating: false,
                     pressed,
                     cy,
@@ -1084,6 +1575,9 @@ impl Ui {
                 }))
             }
             TabVisual::Underline(color) => {
+                if self.layout.groups[group].vertical_axis {
+                    return None;
+                }
                 let clip = self.layout.groups[group]
                     .geometry
                     .visible_bounds
@@ -1161,6 +1655,58 @@ impl Ui {
     }
 
     #[cfg(feature = "text")]
+    pub(super) fn switch_stretch(&self, id: ElementId, pressed: bool, enabled: bool) -> f32 {
+        let target = if enabled && pressed { 1.0 } else { 0.0 };
+        if !self.motion.transitions || self.motion.reduced {
+            return target;
+        }
+        let stretch_id = ElementId {
+            option: Some(1),
+            ..id
+        };
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == stretch_id)
+            .map_or(target, |s| s.value.clamp(0.0, 1.35) as f32)
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn button_icon_motion_t(&self, id: ElementId, active: bool) -> f32 {
+        let target = if active { 1.0 } else { 0.0 };
+        if !self.motion.transitions || self.motion.reduced {
+            return target;
+        }
+        let icon_id = ElementId {
+            option: Some(2),
+            ..id
+        };
+        self.motion
+            .scalars
+            .iter()
+            .find(|s| s.id == icon_id)
+            .map_or(target, |s| s.value.clamp(-0.35, 1.35) as f32)
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn shimmer_progress(&self) -> Option<f32> {
+        if !self.motion.shimmering || self.motion.reduced {
+            return None;
+        }
+        let u = (self.motion.shimmer_phase as f32 / SHIMMER_PERIOD as f32).clamp(0.0, 1.0);
+        Some(Easing::ExpoOut.eval(u).clamp(0.0, 1.0))
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn pulse_progress(&self) -> Option<f32> {
+        if !self.motion.pulsing || self.motion.reduced {
+            return None;
+        }
+        let u = (self.motion.pulse_phase as f32 / PULSE_PERIOD as f32).clamp(0.0, 1.0);
+        Some(Easing::ExpoOut.eval(u).clamp(0.0, 1.0))
+    }
+
+    #[cfg(feature = "text")]
     pub(super) fn progress_value(&self, id: ElementId, percent: u8) -> f32 {
         let committed = f32::from(percent.min(100)) / 100.0;
         if !self.motion.transitions || self.motion.reduced {
@@ -1208,6 +1754,43 @@ impl Ui {
     }
 
     #[cfg(feature = "text")]
+    pub(super) fn overlay_alpha_for_node(&self, index: usize) -> Option<f32> {
+        if !self.motion.transitions || self.motion.reduced || self.motion.overlay_fades.is_empty() {
+            return None;
+        }
+        let open = self.overlay_at(index)?;
+        let alpha = self.overlay_alpha(open.owner);
+        (alpha < 0.999).then_some(alpha)
+    }
+
+    #[cfg(feature = "text")]
+    pub(super) fn overlay_offset_y(&self, open: &super::overlay::Open) -> i32 {
+        if open.rich || !self.motion.transitions || self.motion.reduced {
+            return 0;
+        }
+        let alpha = self.overlay_alpha(open.owner);
+        if alpha >= 0.999 {
+            return 0;
+        }
+        let rem = 1.0 - alpha;
+        if open.owner.role == super::Role::Dialog {
+            (rem * 8.0).round() as i32
+        } else {
+            let owner_y = self
+                .layout
+                .nodes
+                .iter()
+                .find(|n| n.leaf.id == open.owner)
+                .map(|n| n.bounds.top());
+            let dir = match owner_y {
+                Some(top) if open.panel.top() < top => 1.0,
+                _ => -1.0,
+            };
+            (rem * 4.0 * dir).round() as i32
+        }
+    }
+
+    #[cfg(feature = "text")]
     pub(super) fn button_fill(&self, node: &Node, base: Color) -> Color {
         if !self.motion.transitions {
             return fill(node, self.interaction(node.leaf.id)).unwrap_or(base);
@@ -1221,20 +1804,24 @@ impl Ui {
     }
 
     #[cfg(feature = "text")]
-    pub(super) fn dot(&self, node: &Node, i: u8) -> Color {
-        let colors = node.leaf.theme.colors;
-        if self.motion.reduced
-            || node.leaf.disabled
-            || !matches!(
-                node.leaf.appearance,
-                Appearance::Visual(Visual::Spinner(true))
-            )
-        {
-            return colors.muted;
+    pub(super) fn spinner_time_ms(&self, node: &Node) -> Option<u64> {
+        let active = match &node.leaf.appearance {
+            Appearance::Visual(Visual::Spinner(spec)) => spec.active && !node.leaf.disabled,
+            Appearance::Button(
+                ButtonAppearance::Themed {
+                    extras: Some(ex), ..
+                },
+                _,
+            ) => ex.loading,
+            _ => false,
+        };
+        if !active || self.motion.reduced {
+            None
+        } else if self.motion.transitions {
+            Some(self.motion.phase)
+        } else {
+            Some((self.motion.phase / STEP) * STEP)
         }
-        colors
-            .primary
-            .opacity(255 - ((self.motion.phase / STEP) as u8 + 8 - i) % 8 * 28)
     }
 
     #[cfg(feature = "text")]
@@ -1248,7 +1835,7 @@ impl Ui {
             let (index, cmd, dot) = scene_motion(scene)[slot];
             let node = &self.layout.nodes[index];
             let paint = &mut scene_paint_mut(scene)[cmd];
-            let color = match paint {
+            match paint {
                 Paint::Effect {
                     effect: crate::core::Effect::Accent(field),
                     ..
@@ -1257,14 +1844,45 @@ impl Ui {
                         return false;
                     };
                     a.apply(field, dot.expect("accent layer") as usize);
-                    continue;
                 }
-                Paint::Solid(_, c) | Paint::Rounded { color: c, .. } => c,
-                _ => unreachable!("only flat fills have motion bindings"),
-            };
-            *color = match dot {
-                Some(i) => self.dot(node, i),
-                None => self.button_fill(node, *color),
+                Paint::Mask {
+                    bounds,
+                    scale,
+                    coverage,
+                    ..
+                } => {
+                    let Some(layer) = dot else {
+                        continue;
+                    };
+                    let (variant, stroke_q) = match &node.leaf.appearance {
+                        Appearance::Visual(Visual::Spinner(spec)) => (spec.variant, spec.stroke_q),
+                        Appearance::Button(
+                            ButtonAppearance::Themed {
+                                extras: Some(ex), ..
+                            },
+                            _,
+                        ) => (ex.spinner_variant, 0),
+                        _ => continue,
+                    };
+                    let px = bounds.right().saturating_sub(bounds.left()).max(1) as u16;
+                    *coverage = super::visual_paint::rasterize_spinner_layer(
+                        variant,
+                        stroke_q,
+                        *scale,
+                        px,
+                        self.spinner_time_ms(node),
+                        layer,
+                    );
+                }
+                Paint::Solid(_, c) | Paint::Rounded { color: c, .. } => {
+                    *c = match dot {
+                        Some(_) => *c,
+                        None => self.button_fill(node, *c),
+                    };
+                }
+                _ => {
+                    unreachable!("only flat fills, accents, and spinner masks have motion bindings")
+                }
             };
         }
         true
@@ -1272,11 +1890,23 @@ impl Ui {
 }
 
 pub(super) fn spinner_bounds(node: &Node) -> crate::Rect {
-    let top = node
+    let side = match &node.leaf.appearance {
+        Appearance::Visual(Visual::Spinner(spec)) => i32::from(spec.size).clamp(10, 64),
+        _ => 20,
+    };
+    let bw = node.bounds.right().saturating_sub(node.bounds.left());
+    let bh = node
         .bounds
-        .top()
-        .saturating_add(node.leaf.text_style.line_height().max(20) / 2 - 10);
-    crate::Rect::new(node.bounds.left(), top, 20, 20)
+        .bottom()
+        .saturating_sub(node.bounds.top())
+        .max(side);
+    let left = if node.leaf.text.is_empty() && bw > side {
+        node.bounds.left().saturating_add((bw - side) / 2)
+    } else {
+        node.bounds.left()
+    };
+    let top = node.bounds.top().saturating_add((bh - side) / 2);
+    crate::Rect::new(left, top, side, side)
 }
 
 #[cfg(test)]
@@ -1640,5 +2270,78 @@ mod tests {
             ui.advance_motion(Duration::from_millis(16));
         }
         assert_eq!(ui.next_frame(), None);
+    }
+
+    #[test]
+    #[cfg(feature = "text")]
+    fn spinner_mask_bindings_match_full_repaint_across_all_variants() {
+        use crate::core::{Paint, scene_paint};
+        let mut engine = crate::TextEngine::new(
+            include_bytes!(
+                "../../../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+            ),
+            "IBM Plex Sans",
+        )
+        .unwrap();
+        let masks = |s: &Scene| {
+            scene_paint(s)
+                .iter()
+                .filter_map(|p| {
+                    if let Paint::Mask {
+                        color, coverage, ..
+                    } = p
+                    {
+                        Some((*color, coverage.as_ref().to_vec()))
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+
+        for variant in [
+            SpinnerVariant::Ring,
+            SpinnerVariant::Dots,
+            SpinnerVariant::Bars,
+            SpinnerVariant::Orbit,
+            SpinnerVariant::DualRing,
+        ] {
+            let mut ui = Ui::default();
+            ui.set_transitions(true);
+            ui.set_view(
+                Column::new("sp_root", Rect::new(0, 0, 260, 140))
+                    .spinner(
+                        Spinner::new("s", "Running")
+                            .variant(variant)
+                            .size(20)
+                            .stroke_width(2.0),
+                    )
+                    .button(
+                        Button::themed("b", "Save")
+                            .loading(true)
+                            .spinner_variant(variant),
+                    ),
+            );
+            assert_eq!(ui.next_frame(), Some(Duration::from_millis(16)));
+            let mut scene = Scene::default();
+            engine.append_ui(&mut scene, &ui).unwrap();
+            ui.take_redraw();
+            let initial_masks = masks(&scene);
+            assert!(initial_masks.len() >= 2);
+            let mut changed_at_least_once = false;
+            for _ in 0..5 {
+                assert!(ui.advance_motion(Duration::from_millis(48)));
+                assert!(ui.refresh_motion(&mut scene));
+                assert!(ui.take_redraw());
+                let mut full = Scene::default();
+                engine.append_ui(&mut full, &ui).unwrap();
+                let updated = masks(&scene);
+                assert_eq!(updated, masks(&full));
+                if updated != initial_masks {
+                    changed_at_least_once = true;
+                }
+            }
+            assert!(changed_at_least_once);
+        }
     }
 }

@@ -4,4 +4,4 @@ Backend-independent core types, geometry, styling tokens, vector icon data, wind
 
 This crate has zero external dependencies and forbids `unsafe` code. Most applications should depend on the [`lutara`](https://github.com/kaivyy/lutara) facade crate rather than importing internal workspace crates directly.
 
-Status: development preview (`0.1.0-dev.2`). Dual-licensed under `MIT OR Apache-2.0`.
+Status: development preview (`0.1.0-dev.6`). Dual-licensed under `MIT OR Apache-2.0`.

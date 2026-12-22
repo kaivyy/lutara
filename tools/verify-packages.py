@@ -7,12 +7,15 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 import tomllib
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATES_IO_MAX_TARBALL_BYTES = 10 * 1024 * 1024
@@ -28,7 +31,125 @@ FORBIDDEN_PREFIXES = (
     ".github/",
 )
 FORBIDDEN_SUFFIXES = (".ttf", ".webp", ".ppm", ".png")
-SENSITIVE_PATTERNS = ("@gmail.com", "/root/", "C:\\Users\\", "E:\\lutara-qualification")
+SENSITIVE_PATTERNS = (
+    "@gmail.com",
+    "/root/",
+    "C:\\Users\\",
+    "E:\\lutara-qualification",
+    "-----BEGIN ",
+)
+CGNAT_IP_RE = re.compile(r"\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b")
+
+
+def find_sensitive_match(txt: str) -> str | None:
+    for pat in SENSITIVE_PATTERNS:
+        if pat in txt:
+            return pat
+    if m := CGNAT_IP_RE.search(txt):
+        return m.group(0)
+    return None
+
+
+def verify_packaged_manifest(
+    name: str,
+    packaged_pkg: dict[str, object],
+    expected_version: str,
+    expected_repo: str,
+    expected_homepage: str,
+) -> None:
+    if packaged_pkg.get("name") != name:
+        sys.exit(f"{name}: packaged Cargo.toml name mismatch: {packaged_pkg.get('name')!r}")
+    if packaged_pkg.get("version") != expected_version:
+        sys.exit(f"{name}: packaged Cargo.toml version mismatch: {packaged_pkg.get('version')!r}")
+    if packaged_pkg.get("license") != "MIT OR Apache-2.0":
+        sys.exit(f"{name}: unexpected license {packaged_pkg.get('license')!r}")
+    if not str(packaged_pkg.get("rust-version") or "").strip():
+        sys.exit(f"{name}: missing packaged rust-version")
+    if packaged_pkg.get("repository") != expected_repo:
+        sys.exit(f"{name}: packaged repository mismatch: {packaged_pkg.get('repository')!r}")
+    if packaged_pkg.get("homepage") != expected_homepage:
+        sys.exit(f"{name}: packaged homepage mismatch: {packaged_pkg.get('homepage')!r}")
+
+
+def verify_extracted_consumer(
+    pkg_dir: Path,
+    order: list[str],
+    version: str,
+    online: bool,
+    target_dir: Path,
+) -> None:
+    with tempfile.TemporaryDirectory(prefix="lutara-extract-verify-") as tmp:
+        root = Path(tmp)
+        unpacked: dict[str, Path] = {}
+        for name in order:
+            tarball = pkg_dir / f"{name}-{version}.crate"
+            with tarfile.open(tarball, "r:gz") as tf:
+                tf.extractall(root, filter="data")
+            crate_root = root / f"{name}-{version}"
+            if not (crate_root / "Cargo.toml").is_file():
+                sys.exit(f"Extracted {tarball.name} missing Cargo.toml")
+            unpacked[name] = crate_root
+
+        consumer = root / "consumer"
+        (consumer / "src").mkdir(parents=True)
+        patch_lines = "\n".join(
+            f'{name} = {{ path = "{path.as_posix()}" }}' for name, path in unpacked.items()
+        )
+        (consumer / "Cargo.toml").write_text(
+            f"""[package]
+name = "lutara-packaged-smoke"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+lutara = {{ version = "{version}", default-features = false, features = ["desktop-cpu", "visualization"] }}
+
+[patch.crates-io]
+{patch_lines}
+""",
+            encoding="utf-8",
+        )
+        shutil.copy2(ROOT / "Cargo.lock", consumer / "Cargo.lock")
+        (consumer / "src" / "main.rs").write_text(
+            """use lutara::prelude::*;
+
+fn main() {
+    let mut ui = Ui::default();
+    ui.set_view(
+        Column::new("smoke", Rect::new(0, 0, 128, 64))
+            .label(Label::themed("lbl", "Packaged OK"))
+            .button(Button::themed("btn", "Go")),
+    );
+    let mut scene = Scene::default();
+    let bounds = Rect::new(0, 0, 128, 64);
+    scene.rect(bounds, bounds, Color::rgb(16, 20, 28));
+    let mut cpu = CpuSurface::new(128, 64).expect("CpuSurface");
+    let stats = cpu.render_incremental(&scene, 1.0);
+    assert!(stats.commands_total >= 1);
+}
+
+#[test]
+fn extracted_tarballs_build_and_render() {
+    main();
+}
+""",
+            encoding="utf-8",
+        )
+        test_cmd = [
+            *cargo_cmd(),
+            "test",
+            "--target-dir",
+            str(target_dir / "extract-verify"),
+            "-j",
+            "1",
+        ]
+        if not online:
+            test_cmd.append("--offline")
+        proc = subprocess.run(test_cmd, cwd=consumer, capture_output=True, text=True)
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stdout + proc.stderr)
+            sys.exit(f"Extracted .crate consumer smoke test failed ({proc.returncode})")
+        print("verify-extract OK: built and tested unpacked 7-crate consumer cleanly", flush=True)
 
 
 def cargo_cmd() -> list[str]:
@@ -48,12 +169,42 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def verify_unpublished(names: list[str], version: str) -> None:
+    """Check the entire release before requesting a publishing token."""
+    conflicts = []
+    for name in names:
+        request = Request(
+            f"https://crates.io/api/v1/crates/{name}/{version}",
+            headers={"User-Agent": "Lutara package preflight (https://github.com/kaivyy/lutara)"},
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                if response.status != 200:
+                    raise ValueError(f"{name}: unexpected registry HTTP {response.status}")
+                conflicts.append(name)
+        except HTTPError as error:
+            if error.code != 404:
+                raise ValueError(f"{name}: registry preflight returned HTTP {error.code}") from error
+        except (URLError, TimeoutError) as error:
+            raise ValueError(f"{name}: registry preflight could not confirm availability") from error
+    if conflicts:
+        raise ValueError(f"{version} already exists on crates.io for: {', '.join(conflicts)}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target-dir", default=None, help="Cargo target directory for package output")
     parser.add_argument("--allow-dirty", action="store_true", help="Pass --allow-dirty to cargo package")
     parser.add_argument("--online", action="store_true", help="Omit --offline when needed outside offline caches")
     parser.add_argument("--json-out", default=None, help="Optional path to write verification summary JSON")
+    parser.add_argument(
+        "--require-unpublished", action="store_true",
+        help="Check the registry for existing versions across the entire release plan",
+    )
+    parser.add_argument(
+        "--verify-extract", action="store_true",
+        help="Extract packaged .crate tarballs and compile/test an isolated consumer crate",
+    )
     args = parser.parse_args()
 
     manifest_toml = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
@@ -72,12 +223,17 @@ def main() -> int:
         sys.exit(f"cargo metadata failed with exit code {meta_proc.returncode}")
     metadata = json.loads(meta_proc.stdout)
     ws_pkgs = {pkg["name"]: pkg for pkg in metadata.get("packages", [])}
-    order = publish_order(metadata)
+    order = publish_order(metadata, version)
     for name in order:
         if ws_pkgs[name]["version"] != version:
             sys.exit(f"Crate {name} version mismatch")
     if not order:
         sys.exit("No publishable packages")
+    if args.require_unpublished:
+        try:
+            verify_unpublished(order, version)
+        except ValueError as error:
+            sys.exit(str(error))
     created_temp = None
     if args.target_dir:
         target_dir = Path(args.target_dir)
@@ -152,14 +308,26 @@ def main() -> int:
                 sys.exit(f"{name}: description length {len(desc)} outside 1..=1000 crates.io limit")
             prefix = f"{name}-{version}/"
             with tarfile.open(tarball, "r:gz") as tf:
-                members = [m for m in tf.getmembers() if m.isfile()]
-                rel_paths = [
-                    m.name[len(prefix) :] if m.name.startswith(prefix) else m.name
-                    for m in members
-                ]
-                for needed in ("LICENSE-MIT", "LICENSE-APACHE"):
+                rel_paths = []
+                for member in tf:
+                    relative = member.name.removeprefix(prefix)
+                    if (not member.isfile() or relative == member.name
+                            or ".." in Path(relative).parts or Path(relative).is_absolute()):
+                        sys.exit(f"{tarball.name} contains unexpected member: {member.name}")
+                    rel_paths.append(relative)
+                if len(rel_paths) != len(set(rel_paths)):
+                    sys.exit(f"{tarball.name} contains duplicate paths")
+                for needed in ("LICENSE-MIT", "LICENSE-APACHE", "README.md"):
                     if needed not in rel_paths:
-                        sys.exit(f"{tarball.name} missing required license file {needed}")
+                        sys.exit(f"{tarball.name} missing required package file {needed}")
+                packaged_toml_member = tf.getmember(prefix + "Cargo.toml")
+                packaged_toml_obj = tf.extractfile(packaged_toml_member)
+                if packaged_toml_obj is None:
+                    sys.exit(f"{tarball.name} missing readable Cargo.toml")
+                packaged_pkg = tomllib.loads(
+                    packaged_toml_obj.read().decode("utf-8")
+                )["package"]
+                verify_packaged_manifest(name, packaged_pkg, version, repository, homepage)
                 if name in NOTICE_BUNDLED_CRATES:
                     for needed in ("THIRD_PARTY_NOTICES.md", "BSL-1.0-LICENSE"):
                         if needed not in rel_paths:
@@ -172,9 +340,8 @@ def main() -> int:
                     if fobj is not None:
                         raw = fobj.read()
                         txt = raw.decode("utf-8", errors="ignore")
-                        for pat in SENSITIVE_PATTERNS:
-                            if pat in txt:
-                                sys.exit(f"{tarball.name}:{rel} matched forbidden literal {pat!r}")
+                        if match := find_sensitive_match(txt):
+                            sys.exit(f"{tarball.name}:{rel} matched forbidden literal {match!r}")
 
             crates_info.append(
                 {
@@ -188,6 +355,9 @@ def main() -> int:
                 }
             )
 
+        if args.verify_extract:
+            verify_extracted_consumer(pkg_dir, order, version, args.online, target_dir)
+
         summary = {
             "gate": "C6",
             "version": version,
@@ -195,6 +365,7 @@ def main() -> int:
             "repository": repository,
             "manifest_warnings": warnings,
             "manifest_limits_checked": True,
+            "extract_verified": bool(args.verify_extract),
             "expected_excluded_target_notices": len(ignored_exclusion_notices),
             "total_compressed_bytes": total_bytes,
             "crates": crates_info,

@@ -97,6 +97,7 @@ impl ChoicePaint {
         scene: &mut Scene,
         height: i32,
         progress: f32,
+        stretch: f32,
         accent: Option<(Color, Color)>,
     ) -> Rect {
         let mark = self.mark(34, 20);
@@ -137,10 +138,12 @@ impl ChoicePaint {
             self.state,
         );
         let thumb = off_thumb.mix(on_thumb, mix_u8);
+        let extra = (4.0 * stretch.clamp(0.0, 1.2)).round() as i32;
+        let knob_w = 14 + extra;
         let x0 = mark.left().saturating_add(3) as f32;
-        let x1 = mark.right().saturating_sub(17) as f32;
+        let x1 = mark.right().saturating_sub(3 + knob_w) as f32;
         let x = (x0 + (x1 - x0) * t).round() as i32;
-        let knob = Rect::new(x, mark.top().saturating_add(3), 14, 14);
+        let knob = Rect::new(x, mark.top().saturating_add(3), knob_w, 14);
         if t < 0.5
             && let Some(outline) = off_outline
         {

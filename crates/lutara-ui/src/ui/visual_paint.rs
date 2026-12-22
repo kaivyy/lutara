@@ -1,7 +1,10 @@
-use super::{Avatar, IconKind, IconSource, layout::Node, visual::Visual};
-use crate::core::{RectExt, SceneExt, TextStyleExt};
+use super::{
+    Avatar, Easing, IconKind, IconSource, Ui, layout::Node, motion::SpinnerSpec, visual::Visual,
+};
+use crate::core::{RectExt, SceneExt, TextStyleExt, scene_paint, scene_push_motion};
 use crate::{
-    FillRule, IconStyle, LineCap, Rect, Scene, TextEngine, VectorIcon, VectorOp, VectorPaint,
+    Color, FillRule, IconStyle, LineCap, Rect, Scene, SpinnerVariant, TextEngine, VectorIcon,
+    VectorOp, VectorPaint,
 };
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::io;
@@ -126,8 +129,43 @@ impl TextEngine {
                     }
                 }
             }
-            Visual::Skeleton(_) => {
-                scene.rounded_rect(bounds, clip, theme.button_radius, colors.secondary)
+            Visual::Skeleton {
+                height: _,
+                radius,
+                shimmer,
+                color,
+                highlight,
+            } => {
+                let bw = bounds.right().saturating_sub(bounds.left()).max(1);
+                let bh = bounds.bottom().saturating_sub(bounds.top()).max(1);
+                let max_r = (bw.min(bh) / 2).clamp(0, 255) as u8;
+                let r = radius.unwrap_or(theme.button_radius).min(max_r);
+                let base = color.unwrap_or(colors.secondary);
+                if *shimmer && let Some(t) = ui.shimmer_progress() {
+                    let hi_col = highlight.unwrap_or_else(|| {
+                        if colors.is_light() {
+                            base.mix(colors.surface, 150)
+                        } else {
+                            base.mix(colors.foreground, 28)
+                        }
+                    });
+                    let c = -25.0 + t * 150.0;
+                    let band_fade =
+                        (1.0 - ((c - 50.0).abs() - 50.0).max(0.0) / 25.0).clamp(0.0, 1.0);
+                    let peak = base.mix(hi_col, (band_fade * 255.0).round() as u8);
+                    let lo = (c - 26.0).clamp(0.0, 100.0).round() as u8;
+                    let mid = (c.clamp(0.0, 100.0).round() as u8).max(lo);
+                    let hi = (c + 26.0).clamp(0.0, 100.0).round() as u8;
+                    let hi = hi.max(mid);
+                    let stops = [(0, base), (lo, base), (mid, peak), (hi, base), (100, base)];
+                    if let Ok(ramp) = crate::MultiGradient::new(crate::Ramp::Horizontal, &stops) {
+                        scene.multi_gradient(bounds, clip, r, ramp);
+                    } else {
+                        scene.rounded_rect(bounds, clip, r, base);
+                    }
+                } else {
+                    scene.rounded_rect(bounds, clip, r, base);
+                }
             }
             Visual::Loading => {
                 let top = bounds.top().saturating_add((style.line_height() - 4) / 2);
@@ -231,18 +269,20 @@ impl TextEngine {
                             },
                         ),
                     };
-                    if is_liquid && local.shadow_color.is_none() && local.shadow_offset.is_none() {
-                        // Dual contact + ambient elevation shadow for floating liquid-glass cards.
+                    if local.shadow_color.is_none() && local.shadow_offset.is_none() {
+                        // Dual contact + ambient elevation shadow for refined depth on floating cards.
                         let amb_rect = crate::core::rect_from_edges(
                             bounds.left().saturating_add(dx),
                             bounds.top().saturating_add(default_dy),
                             bounds.right().saturating_add(dx),
                             bounds.bottom().saturating_add(default_dy),
                         );
-                        let amb_alpha = if colors.background.luminance() > 0.4 {
-                            22
-                        } else {
+                        let amb_alpha = if colors.is_light() {
+                            if is_liquid { 22 } else { 18 }
+                        } else if is_liquid {
                             64
+                        } else {
+                            52
                         };
                         scene.shadow(
                             amb_rect,
@@ -251,17 +291,19 @@ impl TextEngine {
                             elev,
                             crate::Color(0, 0, 0, amb_alpha),
                         );
-                        let con_blur = (elev / 3).max(4);
+                        let con_blur = (elev / 3).clamp(2, 6);
                         let con_rect = crate::core::rect_from_edges(
                             bounds.left(),
                             bounds.top().saturating_add(2),
                             bounds.right(),
                             bounds.bottom().saturating_add(2),
                         );
-                        let con_alpha = if colors.background.luminance() > 0.4 {
-                            16
-                        } else {
+                        let con_alpha = if colors.is_light() {
+                            if is_liquid { 16 } else { 12 }
+                        } else if is_liquid {
                             46
+                        } else {
+                            36
                         };
                         scene.shadow(
                             con_rect,
@@ -321,16 +363,28 @@ impl TextEngine {
                 }
                 let border = local.border.unwrap_or(colors.border_subtle);
                 let surface = local.fill.unwrap_or(colors.surface);
+                let inner = bounds.inset(i32::from(bw));
                 scene.rounded_rect(bounds, clip, radius, border);
-                scene.rounded_rect(
-                    bounds.inset(i32::from(bw)),
-                    clip,
-                    radius.saturating_sub(bw),
-                    surface,
-                );
+                scene.rounded_rect(inner, clip, radius.saturating_sub(bw), surface);
+                if elev > 0 && !colors.is_light() {
+                    let inset_x = i32::from(radius.saturating_sub(bw).max(2));
+                    let rw = inner
+                        .right()
+                        .saturating_sub(inner.left())
+                        .saturating_sub(inset_x * 2);
+                    if rw > 4 {
+                        scene.rect(
+                            Rect::new(inner.left().saturating_add(inset_x), inner.top(), rw, 1),
+                            clip,
+                            colors.highlight(),
+                        );
+                    }
+                }
             }
             Visual::Badge {
                 variant,
+                dot,
+                pulse,
                 fill: custom_fill,
                 foreground: custom_fg,
                 border: custom_border,
@@ -398,13 +452,56 @@ impl TextEngine {
                 let lh = style.line_height();
                 let top = bounds.top().saturating_add((bh - lh) / 2);
                 let bw = bounds.right().saturating_sub(bounds.left());
-                let inner = Rect::new(
-                    bounds.left().saturating_add(4),
-                    top,
-                    bw.saturating_sub(8).max(1),
-                    lh.max(1),
-                );
-                self.append_centered(scene, &node.leaf.text, style, inner, clip)?;
+                if let Some(dot_opt) = dot {
+                    let dot_col = dot_opt.unwrap_or(style.color);
+                    let (tw, _) = self.measure(&node.leaf.text, style, None);
+                    let group_w = 12_i32.saturating_add(tw);
+                    let gx = bounds
+                        .left()
+                        .saturating_add((bw - group_w).max(0) / 2)
+                        .max(bounds.left().saturating_add(8));
+                    let dy = bounds.top().saturating_add((bh - 6) / 2);
+                    if *pulse && let Some(p) = ui.pulse_progress() {
+                        let expand = (p * 4.0).round() as i32;
+                        let halo_d = 6 + expand * 2;
+                        let alpha = ((1.0 - p) * 150.0).round().clamp(0.0, 255.0) as u8;
+                        if alpha > 2 {
+                            scene.rounded_rect(
+                                Rect::new(
+                                    gx.saturating_sub(expand),
+                                    dy.saturating_sub(expand),
+                                    halo_d,
+                                    halo_d,
+                                ),
+                                clip,
+                                (halo_d / 2).clamp(3, 12) as u8,
+                                dot_col.opacity(alpha),
+                            );
+                        }
+                    }
+                    scene.rounded_rect(Rect::new(gx, dy, 6, 6), clip, 3, dot_col);
+                    let text_left = gx.saturating_add(12);
+                    let text_w = bounds
+                        .right()
+                        .saturating_sub(text_left)
+                        .saturating_sub(6)
+                        .max(1);
+                    self.append_text(
+                        scene,
+                        &node.leaf.text,
+                        style,
+                        Rect::new(text_left, top, text_w, lh.max(1)),
+                        clip,
+                    )?;
+                } else {
+                    let inner = Rect::new(
+                        bounds.left().saturating_add(4),
+                        top,
+                        bw.saturating_sub(8).max(1),
+                        lh.max(1),
+                    );
+                    self.append_centered(scene, &node.leaf.text, style, inner, clip)?;
+                }
             }
             Visual::Separator => scene.rect(bounds, clip, colors.border_subtle),
         }
@@ -412,6 +509,166 @@ impl TextEngine {
     }
 
     /// Paint a crisp anti-aliased vector icon centered inside `mark`, scaled to the active DPI.
+    /// Paint an anti-aliased SDF [`SpinnerVariant`] centered inside `mark`, registering
+    /// animated mask layers in `scene_motion` for zero-layout in-place CPU/GPU updates.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paint_spinner(
+        &mut self,
+        scene: &mut Scene,
+        ui: &Ui,
+        node: &Node,
+        index: usize,
+        mark: Rect,
+        clip: Rect,
+        spec: SpinnerSpec,
+        fallback_ink: Color,
+    ) {
+        if mark.intersect(clip).is_none() {
+            return;
+        }
+        let mw = mark.right().saturating_sub(mark.left()).max(1);
+        let mh = mark.bottom().saturating_sub(mark.top()).max(1);
+        let logical = mw.min(mh).max(1);
+        let scale = self.scale();
+        let px = ((logical as f32 * scale).round() as u16).clamp(8, 128);
+        let side = i32::from(px);
+        let ox = mark.left().saturating_add((mw - logical) / 2);
+        let oy = mark.top().saturating_add((mh - logical) / 2);
+        let native = (scale - 1.0).abs() > f32::EPSILON;
+        let dest = if native {
+            let left = (ox as f32 * scale).round() as i32;
+            let top = (oy as f32 * scale).round() as i32;
+            Rect::new(left, top, side, side)
+        } else {
+            Rect::new(ox, oy, side, side)
+        };
+        let ink = spec.color.unwrap_or(fallback_ink);
+        let time_ms = ui.spinner_time_ms(node);
+
+        let mut cached_static = |variant: SpinnerVariant, layer: u8| -> Arc<[u8]> {
+            let vtag = match variant {
+                SpinnerVariant::Ring => 1_u64,
+                SpinnerVariant::Dots => 2,
+                SpinnerVariant::Bars => 3,
+                SpinnerVariant::Orbit => 4,
+                SpinnerVariant::DualRing => 5,
+            };
+            let tag = 0x5350_494E_0000_0000_u64 | (vtag << 8) | u64::from(layer);
+            let scale_q = (scale.clamp(0.5, 4.0) * 100.0).round() as u16;
+            let key = (tag, px, u16::from(spec.stroke_q), scale_q, 0);
+            if let Some(hit) = self.vector_icons.get(&key) {
+                return Arc::clone(hit);
+            }
+            let mask: Arc<[u8]> =
+                rasterize_spinner_layer(variant, spec.stroke_q, scale, px, None, layer);
+            self.insert_cached_mask(key, Arc::clone(&mask));
+            mask
+        };
+
+        let emit = |scene: &mut Scene, layer: Option<u8>, color: Color, coverage: Arc<[u8]>| {
+            if let Some(l) = layer {
+                scene_push_motion(scene, index, scene_paint(scene).len(), Some(l));
+            }
+            if native {
+                scene.scaled_mask(dest, clip, scale, color, coverage);
+            } else {
+                scene.mask(dest, clip, color, coverage);
+            }
+        };
+
+        match spec.variant {
+            SpinnerVariant::Ring => {
+                let track = spec.track_color.unwrap_or_else(|| ink.opacity(52));
+                emit(scene, None, track, cached_static(SpinnerVariant::Ring, 0));
+                let arc = rasterize_spinner_layer(
+                    SpinnerVariant::Ring,
+                    spec.stroke_q,
+                    scale,
+                    px,
+                    time_ms,
+                    1,
+                );
+                emit(scene, Some(1), ink, arc);
+            }
+            SpinnerVariant::Dots | SpinnerVariant::Bars => {
+                let mask =
+                    rasterize_spinner_layer(spec.variant, spec.stroke_q, scale, px, time_ms, 1);
+                emit(scene, Some(1), ink, mask);
+            }
+            SpinnerVariant::Orbit => {
+                let core = spec.track_color.unwrap_or_else(|| ink.opacity(64));
+                let outer_sat = ink;
+                let inner_sat = spec.secondary_color.unwrap_or_else(|| ink.opacity(153));
+                emit(scene, None, core, cached_static(SpinnerVariant::Orbit, 0));
+                let m1 = rasterize_spinner_layer(
+                    SpinnerVariant::Orbit,
+                    spec.stroke_q,
+                    scale,
+                    px,
+                    time_ms,
+                    1,
+                );
+                emit(scene, Some(1), outer_sat, m1);
+                let m2 = rasterize_spinner_layer(
+                    SpinnerVariant::Orbit,
+                    spec.stroke_q,
+                    scale,
+                    px,
+                    time_ms,
+                    2,
+                );
+                emit(scene, Some(2), inner_sat, m2);
+            }
+            SpinnerVariant::DualRing => {
+                let outer_col = spec.color.unwrap_or_else(|| {
+                    if spec.active
+                        && !node.leaf.disabled
+                        && matches!(
+                            node.leaf.appearance,
+                            super::components::Appearance::Visual(_)
+                        )
+                    {
+                        node.leaf.theme.colors.foreground
+                    } else {
+                        fallback_ink
+                    }
+                });
+                let track = spec.track_color.unwrap_or_else(|| outer_col.opacity(34));
+                let inner_col = spec.secondary_color.unwrap_or_else(|| {
+                    if !spec.active || node.leaf.disabled {
+                        outer_col.opacity(140)
+                    } else {
+                        node.leaf.theme.colors.accent
+                    }
+                });
+                emit(
+                    scene,
+                    None,
+                    track,
+                    cached_static(SpinnerVariant::DualRing, 0),
+                );
+                let m1 = rasterize_spinner_layer(
+                    SpinnerVariant::DualRing,
+                    spec.stroke_q,
+                    scale,
+                    px,
+                    time_ms,
+                    1,
+                );
+                emit(scene, Some(1), outer_col, m1);
+                let m2 = rasterize_spinner_layer(
+                    SpinnerVariant::DualRing,
+                    spec.stroke_q,
+                    scale,
+                    px,
+                    time_ms,
+                    2,
+                );
+                emit(scene, Some(2), inner_col, m2);
+            }
+        }
+    }
+
     pub fn paint_icon(
         &mut self,
         scene: &mut Scene,
@@ -1671,4 +1928,218 @@ fn icon_sdf(kind: IconKind, p: (f32, f32)) -> f32 {
             box_l.min(shaft).min(head) - 1.15
         }
     }
+}
+
+/// Rasterize one SDF alpha layer (`0` = static track/core, `1` = primary moving shape,
+/// `2` = secondary counter-moving shape) into a `px * px` subpixel anti-aliased mask.
+pub(super) fn rasterize_spinner_layer(
+    variant: SpinnerVariant,
+    stroke_q: u8,
+    scale: f32,
+    px: u16,
+    time_ms: Option<u64>,
+    layer: u8,
+) -> Arc<[u8]> {
+    let side = usize::from(px.max(4));
+    let s = side as f32;
+    let c = (s * 0.5, s * 0.5);
+    let mut out = vec![0_u8; side * side];
+
+    let default_stroke = (s * 0.115).clamp(1.5, 4.0 * scale);
+    let custom_stroke = if stroke_q > 0 {
+        (f32::from(stroke_q) * 0.1 * scale).clamp(1.2, s * 0.30)
+    } else {
+        default_stroke
+    };
+
+    match variant {
+        SpinnerVariant::Ring => {
+            let half_w = custom_stroke * 0.5;
+            let radius = (s * 0.5 - half_w - 1.0).max(2.0);
+            let rot = time_ms.map_or(0.0, |t| ((t % 800) as f32 / 800.0) * TAU);
+            let a0 = -FRAC_PI_2 + rot;
+            let a1 = a0 + FRAC_PI_2;
+            for row in 0..side {
+                let y = row as f32 + 0.5;
+                for col in 0..side {
+                    let x = col as f32 + 0.5;
+                    let d = if layer == 0 {
+                        sd_ring((x, y), c, radius, half_w)
+                    } else {
+                        sd_arc((x, y), c, radius, a0, a1) - half_w
+                    };
+                    let cov = (0.5 - d).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
+        }
+        SpinnerVariant::Dots => {
+            let base_r = (s * 0.125).clamp(1.2, s * 0.16);
+            let step_x = (s * 0.30).max(base_r * 2.2);
+            let xs = [c.0 - step_x, c.0, c.0 + step_x];
+            let weights: [f32; 3] = match time_ms {
+                None => [0.95, 0.55, 0.20],
+                Some(t) => [0, 1, 2].map(|i| {
+                    let phase = ((t + 1100 - i * 160) % 1100) as f32 / 1100.0;
+                    if phase < 0.40 {
+                        Easing::EaseInOut.sample(phase / 0.40).clamp(0.0, 1.0)
+                    } else if phase < 0.80 {
+                        (1.0 - Easing::EaseInOut.sample((phase - 0.40) / 0.40)).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                }),
+            };
+            let specs = [
+                (
+                    xs[0],
+                    base_r * (0.58 + 0.42 * weights[0]),
+                    0.35 + 0.65 * weights[0],
+                ),
+                (
+                    xs[1],
+                    base_r * (0.58 + 0.42 * weights[1]),
+                    0.35 + 0.65 * weights[1],
+                ),
+                (
+                    xs[2],
+                    base_r * (0.58 + 0.42 * weights[2]),
+                    0.35 + 0.65 * weights[2],
+                ),
+            ];
+            for row in 0..side {
+                let y = row as f32 + 0.5;
+                for col in 0..side {
+                    let x = col as f32 + 0.5;
+                    let mut best = 0.0_f32;
+                    for (dx, rad, op) in specs {
+                        let d = sd_circle((x, y), (dx, c.1), rad);
+                        let cov = (0.5 - d).clamp(0.0, 1.0) * op;
+                        best = best.max(cov);
+                    }
+                    if best > 0.0 {
+                        out[row * side + col] = (best * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
+        }
+        SpinnerVariant::Bars => {
+            let bar_w = if stroke_q > 0 {
+                custom_stroke.clamp(1.3, s * 0.17)
+            } else {
+                (s * 0.125).clamp(1.6, 3.6 * scale)
+            };
+            let half_w = bar_w * 0.5;
+            let step_x = s * 0.22;
+            let start_x = c.0 - 1.5 * step_x;
+            let max_hh = (s * 0.38).max(2.5);
+            let weights: [f32; 4] = match time_ms {
+                None => [0.35, 0.92, 0.62, 0.42],
+                Some(t) => [0, 1, 2, 3].map(|i| {
+                    let phase = ((t + 900 - i * 120) % 900) as f32 / 900.0;
+                    0.5 - 0.5 * (phase * TAU).cos()
+                }),
+            };
+            for row in 0..side {
+                let y = row as f32 + 0.5;
+                for col in 0..side {
+                    let x = col as f32 + 0.5;
+                    let mut best = 0.0_f32;
+                    for (i, w) in weights.into_iter().enumerate() {
+                        let bx = start_x + (i as f32) * step_x;
+                        let hh = max_hh * (0.35 + 0.65 * w);
+                        let d = sd_rbox((x, y), (bx, c.1), (half_w, hh), half_w.min(hh));
+                        let op = 0.55 + 0.45 * w;
+                        best = best.max((0.5 - d).clamp(0.0, 1.0) * op);
+                    }
+                    if best > 0.0 {
+                        out[row * side + col] = (best * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
+        }
+        SpinnerVariant::Orbit => {
+            let core_r = (s * 0.19).clamp(1.6, s * 0.22);
+            let sat1_r = (s * 0.12).clamp(1.3, s * 0.15);
+            let orbit1_r = (s * 0.5 - sat1_r - 1.0).max(core_r + sat1_r + 1.2);
+            let sat2_r = (s * 0.095).clamp(1.1, s * 0.13);
+            let orbit2_r = (orbit1_r * 0.80).max(core_r + sat2_r + 0.8);
+            let (center, rad) = match layer {
+                0 => (c, core_r),
+                1 => {
+                    let theta = match time_ms {
+                        None => -FRAC_PI_2,
+                        Some(t) => {
+                            let u = (t % 1200) as f32 / 1200.0;
+                            let curve = Easing::cubic_bezier(0.6, 0.1, 0.4, 0.9);
+                            -FRAC_PI_2 + curve.sample(u) * TAU
+                        }
+                    };
+                    (
+                        (c.0 + orbit1_r * theta.cos(), c.1 + orbit1_r * theta.sin()),
+                        sat1_r,
+                    )
+                }
+                _ => {
+                    let theta = match time_ms {
+                        None => FRAC_PI_2,
+                        Some(t) => FRAC_PI_2 - ((t % 1800) as f32 / 1800.0) * TAU,
+                    };
+                    (
+                        (c.0 + orbit2_r * theta.cos(), c.1 + orbit2_r * theta.sin()),
+                        sat2_r,
+                    )
+                }
+            };
+            for row in 0..side {
+                let y = row as f32 + 0.5;
+                for col in 0..side {
+                    let x = col as f32 + 0.5;
+                    let d = sd_circle((x, y), center, rad);
+                    let cov = (0.5 - d).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
+        }
+        SpinnerVariant::DualRing => {
+            let stroke_out = if stroke_q > 0 {
+                custom_stroke
+            } else {
+                (s * 0.105).clamp(1.4, 3.2 * scale)
+            };
+            let hw_out = stroke_out * 0.5;
+            let r_out = (s * 0.5 - hw_out - 1.0).max(3.5);
+            let hw_in = ((stroke_out * 0.80).max(1.2)) * 0.5;
+            let r_in = (r_out * 0.48).max(2.0);
+            let rot_out = time_ms.map_or(0.0, |t| ((t % 1000) as f32 / 1000.0) * TAU);
+            let a0_out = -FRAC_PI_2 + rot_out;
+            let a1_out = a0_out + FRAC_PI_2;
+            let swing = time_ms.map_or(0.0, |t| {
+                let u = (t % 1600) as f32 / 1600.0;
+                0.5 - 0.5 * (u * TAU).cos()
+            });
+            let a0_in = PI + swing.clamp(0.0, 1.0) * 140.0_f32.to_radians();
+            let a1_in = a0_in + FRAC_PI_2;
+            for row in 0..side {
+                let y = row as f32 + 0.5;
+                for col in 0..side {
+                    let x = col as f32 + 0.5;
+                    let d = match layer {
+                        0 => sd_ring((x, y), c, r_out, hw_out),
+                        1 => sd_arc((x, y), c, r_out, a0_out, a1_out) - hw_out,
+                        _ => sd_arc((x, y), c, r_in, a0_in, a1_in) - hw_in,
+                    };
+                    let cov = (0.5 - d).clamp(0.0, 1.0);
+                    if cov > 0.0 {
+                        out[row * side + col] = (cov * 255.0 + 0.5) as u8;
+                    }
+                }
+            }
+        }
+    }
+    out.into()
 }

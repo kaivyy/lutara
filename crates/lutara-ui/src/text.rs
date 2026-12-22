@@ -133,7 +133,7 @@ impl TextEngine {
     pub(crate) fn mask_usage(&self) -> (usize, usize) {
         (self.masks.entries.len(), self.masks.bytes)
     }
-    fn shape(&mut self, text: &str, style: TextStyle, width: Option<i32>) {
+    fn shape(&mut self, runs: &[crate::TextRun], text: &str, style: TextStyle, width: Option<i32>) {
         let size = f32::from(style.size.max(1));
         let line_h = style.line_height() as f32;
         self.buffer.set_metrics(Metrics::new(size, line_h));
@@ -152,17 +152,49 @@ impl TextEngine {
             } else {
                 cosmic_text::Style::Normal
             });
-        self.buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        if runs.is_empty() {
+            self.buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        } else {
+            let spans = runs.iter().map(|run| {
+                let mut span = attrs.clone();
+                if let Some(weight) = run.style.weight {
+                    span.weight = cosmic_text::Weight(weight);
+                }
+                if let Some(italic) = run.style.italic {
+                    span.style = if italic {
+                        cosmic_text::Style::Italic
+                    } else {
+                        cosmic_text::Style::Normal
+                    };
+                }
+                if let Some(Color(r, g, b, a)) = run.style.color {
+                    span.color_opt = Some(cosmic_text::Color::rgba(r, g, b, a));
+                }
+                (&text[run.range.clone()], span)
+            });
+            self.buffer
+                .set_rich_text(spans, &attrs, Shaping::Advanced, None);
+        }
         self.buffer.shape_until_scroll(&mut self.fonts, false);
     }
+    #[cfg(test)]
     pub(crate) fn positions(
         &mut self,
         text: &str,
         style: TextStyle,
         width: Option<i32>,
     ) -> Vec<(usize, i32, i32, bool)> {
+        self.styled_positions(&[], text, style, width)
+    }
+    pub(crate) fn styled_positions(
+        &mut self,
+        spans: &[crate::TextRun],
+        text: &str,
+        style: TextStyle,
+        width: Option<i32>,
+    ) -> Vec<(usize, i32, i32, bool)> {
         use unicode_segmentation::UnicodeSegmentation;
-        self.shape(text, style, width);
+        self.shape(spans, text, style, width);
         let mut stops = Vec::new();
         let runs: Vec<_> = self.buffer.layout_runs().collect();
         let mut bases = Vec::with_capacity(runs.len());
@@ -258,11 +290,13 @@ impl TextEngine {
         selection: std::ops::Range<usize>,
         preedit: std::ops::Range<usize>,
         wrap: bool,
+        runs: &[crate::TextRun],
     ) -> io::Result<()> {
         let Some(clip) = clip.intersect(content) else {
             return Ok(());
         };
         self.shape(
+            runs,
             text,
             style,
             wrap.then_some(content.right() - content.left()),
@@ -352,7 +386,7 @@ impl TextEngine {
     }
 
     pub fn measure(&mut self, text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
-        self.shape(text, style, width);
+        self.shape(&[], text, style, width);
         let mut size = (0, style.line_height());
         for run in self.buffer.layout_runs() {
             size.0 = size.0.max(run.line_w.ceil() as i32);
@@ -524,7 +558,7 @@ impl TextEngine {
         let Some(clip) = clip.intersect(content) else {
             return Ok(content.right());
         };
-        self.shape(text, style, None);
+        self.shape(&[], text, style, None);
         // Measure the caret and draw the line from the same shaping pass.
         let caret = if let LineKind::Field {
             caret: Some((offset, ink)),
@@ -632,6 +666,10 @@ impl Masks {
                 ));
             }
             let s = if native { scale } else { 1.0 };
+            let ink = glyph.color_opt.map_or(style.color, |color| {
+                let [r, g, b, a] = color.as_rgba();
+                Color(r, g, b, a)
+            });
             let glyph = glyph.physical((origin as f32 * s, (top as f32 + line.line_y) * s), s);
             if let Some(mask) = self.get(fonts, glyph.cache_key)? {
                 let bounds = Rect::new(
@@ -641,9 +679,9 @@ impl Masks {
                     mask.height as i32,
                 );
                 if native {
-                    scene.scaled_mask(bounds, clip, scale, style.color, mask.coverage);
+                    scene.scaled_mask(bounds, clip, scale, ink, mask.coverage);
                 } else {
-                    scene.mask(bounds, clip, style.color, mask.coverage);
+                    scene.mask(bounds, clip, ink, mask.coverage);
                 }
             }
         }

@@ -97,8 +97,8 @@ pub(super) mod shared_gpu {
             self.0.motion_changed(scene);
         }
 
-        pub(crate) fn surface_suspended(&mut self) {
-            self.0.surface_suspended();
+        pub(crate) fn apply_rest_tier(&mut self, tier: RestTier) {
+            self.0.apply_rest_tier(tier);
         }
 
         pub(crate) fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
@@ -285,6 +285,7 @@ fn run_windows_concrete<'a>(
             title: w.title,
             size: w.size,
             decorations: WindowDecorations::Native,
+            lifecycle_policy: LifecyclePolicy::default(),
             ui: w.ui,
             activate: ActivateCb::Boxed(Box::new(move |id: ElementId, ui: &mut Ui| {
                 pending.set((w.activate)(id, ui))
@@ -298,6 +299,9 @@ fn run_windows_concrete<'a>(
             redraws: 0,
             submissions: 0,
             presentation_requests: 0,
+            coalesced_cursor_moves: 0,
+            gpu_releases: 0,
+            gpu_restores: 0,
         };
         app.children.push((w.id, w.open, child));
     }

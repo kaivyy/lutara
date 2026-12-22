@@ -8,14 +8,14 @@ struct Sample {
     @location(1) normal: vec3f,
     @location(2) grid: vec2f,
 }
-@vertex fn surface(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) color: vec4f) -> Sample {
+@vertex fn surface_vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) color: vec4f) -> Sample {
     let h = vec4f(p,1);
     let clip = vec4f(dot(frame.x,h),dot(frame.y,h),dot(frame.z,h),dot(frame.w,h));
     let r = frame.rotation.xy;
     let normal = vec3f(r.x*n.x+r.y*n.z,n.y,r.x*n.z-r.y*n.x);
     return Sample(clip,color.rgb,normalize(normal),(p.xz+1.0)*frame.rotation.z*0.5);
 }
-@fragment fn shade(v: Sample) -> @location(0) vec4f {
+@fragment fn surface_fs(v: Sample) -> @location(0) vec4f {
     let diffuse = max(dot(v.normal * inverseSqrt(max(dot(v.normal,v.normal),0.000001)),frame.sun.xyz),0.0);
     let pitch = max(fwidth(v.grid),vec2f(0.00001));
     let d = abs(fract(v.grid+0.5)-0.5)/pitch;

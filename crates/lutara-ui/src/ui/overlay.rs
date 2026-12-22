@@ -6,11 +6,15 @@ use super::{
 };
 use crate::Rect;
 use crate::core::{RectExt, TextStyleExt};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct MenuItem {
     pub(super) key: u64,
     pub(super) text: String,
     disabled: bool,
+    children: Option<Arc<Vec<MenuItem>>>,
 }
 
 impl MenuItem {
@@ -19,6 +23,34 @@ impl MenuItem {
             key,
             text: text.into(),
             disabled: false,
+            children: None,
+        }
+    }
+    /// Build a branch for a dropdown or context menu. Keys must be unique among
+    /// siblings. A leaf key identifies an application command.
+    ///
+    /// Panics for an empty branch, duplicate child keys or more than four branch levels.
+    pub fn submenu(key: u64, text: impl Into<String>, children: Vec<MenuItem>) -> Self {
+        fn within_depth(items: &[MenuItem], remaining: usize) -> bool {
+            items.iter().all(|item| {
+                item.children
+                    .as_deref()
+                    .is_none_or(|next| remaining > 0 && within_depth(next, remaining - 1))
+            })
+        }
+        assert!(!children.is_empty(), "empty submenu");
+        assert!(
+            within_depth(&children, 3),
+            "submenu exceeds four branch levels"
+        );
+        let mut keys = std::collections::HashSet::with_capacity(children.len());
+        assert!(
+            children.iter().all(|item| keys.insert(item.key)),
+            "duplicate submenu option key"
+        );
+        Self {
+            children: Some(Arc::new(children)),
+            ..Self::new(key, text)
         }
     }
     /// Borrow the visible label text of this menu item.
@@ -65,7 +97,7 @@ pub(super) struct OverlaySurface {
 pub(super) struct Spec {
     pub role: Role,
     pub selected: Option<u64>,
-    pub items: Vec<MenuItem>,
+    pub items: Arc<Vec<MenuItem>>,
     body: Option<String>,
     content: Option<Box<dyn Fn() -> Column>>,
     pub surface: OverlaySurface,
@@ -78,7 +110,7 @@ impl Overlay {
             spec: Spec {
                 role,
                 selected: None,
-                items: Vec::new(),
+                items: Arc::new(Vec::new()),
                 body: None,
                 content: None,
                 surface: OverlaySurface::default(),
@@ -131,7 +163,11 @@ impl Overlay {
             !self.spec.items.iter().any(|i| i.key == item.key),
             "duplicate option key"
         );
-        self.spec.items.push(item);
+        assert!(
+            item.children.is_none() || matches!(self.spec.role, Role::Dropdown | Role::ContextMenu),
+            "submenu branches require a dropdown or context menu"
+        );
+        Arc::make_mut(&mut self.spec.items).push(item);
         self
     }
     /// Replace the trigger label text on this overlay at any time.
@@ -287,11 +323,28 @@ impl Ui {
 
     pub(super) fn close_top(&mut self) {
         let Some(open) = self.open.pop() else { return };
+        let exit_theme = self
+            .layout
+            .nodes
+            .get(open.first)
+            .or_else(|| self.layout.nodes.first())
+            .map(|n| n.leaf.theme);
+        let exit_view = self.layout.groups[0].geometry.visible_bounds;
         self.advance_semantic_revision();
         self.layout.nodes.truncate(open.first);
         self.layout.groups.truncate(open.first_group);
         self.pointer = None;
         self.pressed_key = None;
+        if let Some(theme) = exit_theme {
+            self.overlay_exited(
+                open.owner.role,
+                open.panel,
+                exit_view,
+                open.surface,
+                theme.overlay_radius,
+                theme.colors,
+            );
+        }
         if open.owner.role != Role::Tooltip {
             let restore = self
                 .layout
@@ -300,6 +353,12 @@ impl Ui {
                 .any(|n| n.leaf.id == open.owner && n.available())
                 .then_some(open.owner);
             self.set_focus(restore);
+        } else if self.motion.tooltip_grace_ms > 0 {
+            self.motion.tooltip_warm_until = Some(
+                self.motion
+                    .clock_ms
+                    .saturating_add(u64::from(self.motion.tooltip_grace_ms)),
+            );
         }
         self.hover = self.cursor.and_then(|(x, y)| self.hit(x, y));
         self.invalidate();
@@ -467,7 +526,9 @@ impl Ui {
         } else {
             210
         };
-        let w = (a.right() - a.left()).max(min_w).min(view_w);
+        let branch = owner.role == Role::MenuItem;
+        let anchor_width = if branch { 0 } else { a.right() - a.left() };
+        let w = anchor_width.max(min_w).min(view_w);
 
         // Lazily resolve rich content using the shared private Taffy solver only when open.
         let mut rich_layout = None;
@@ -526,7 +587,8 @@ impl Ui {
         let space_below = view.bottom().saturating_sub(below).max(0);
         let space_above = above.saturating_sub(view.top()).max(0);
         let best_anchor_h = space_below.max(space_above).min(view_h);
-        let max_h = if !has_rich
+        let max_h = if !branch
+            && !has_rich
             && body_rows == 0
             && owner.role != Role::Dialog
             && full_h > best_anchor_h
@@ -550,6 +612,27 @@ impl Ui {
                 view.left() + (view_w - w) / 2,
                 view.top() + (view_h - h) / 2,
             )
+        } else if branch {
+            let parent = self.open.last()?.panel;
+            let right = parent.right();
+            let left = parent.left().saturating_sub(w);
+            let px = if right.saturating_add(w) <= view.right() {
+                right
+            } else if left >= view.left() {
+                left
+            } else if view.right().saturating_sub(right)
+                >= parent.left().saturating_sub(view.left())
+            {
+                right
+            } else {
+                left
+            };
+            (
+                px.clamp(view.left(), view.right().saturating_sub(w)),
+                a.top()
+                    .saturating_sub(pad)
+                    .clamp(view.top(), view.bottom().saturating_sub(h)),
+            )
         } else {
             let py = if below >= view.top() && space_below >= h {
                 below
@@ -571,11 +654,7 @@ impl Ui {
         let body_text = spec.body.clone();
         let selected_key = spec.selected;
         let surface = spec.surface;
-        let items: Vec<(u64, String, bool)> = spec
-            .items
-            .iter()
-            .map(|item| (item.key, item.text.clone(), item.disabled))
-            .collect();
+        let items = Arc::clone(&spec.items);
 
         let first = self.layout.nodes.len();
         let first_group = self.layout.groups.len();
@@ -667,16 +746,36 @@ impl Ui {
         // 3. Menu / dialog option entries (with scroll shift for oversized menus).
         let items_first = self.layout.nodes.len();
         let entry_w = (w - 2 * pad - scroll_gutter).max(12);
-        for (i, (key, label, disabled)) in items.into_iter().enumerate() {
+        let lineage = if branch {
+            let mut hash = DefaultHasher::new();
+            (owner.lineage, owner.option).hash(&mut hash);
+            hash.finish().max(1)
+        } else {
+            owner.lineage
+        };
+        for (i, item) in items.iter().enumerate() {
+            let key = item.key;
             let mut leaf =
-                Leaf::Label(Label::themed(owner.key, label)).resolve(owner.scope, owner_theme);
+                Leaf::Label(Label::themed(owner.key, &item.text)).resolve(owner.scope, owner_theme);
             leaf.id = ElementId {
                 role: Role::MenuItem,
                 option: Some(key),
+                lineage,
                 ..owner
             };
-            leaf.disabled = disabled;
-            leaf.appearance = Appearance::Entry(Some(key) == selected_key);
+            leaf.disabled = item.disabled;
+            leaf.appearance = if let Some(children) = &item.children {
+                Appearance::Overlay(Spec {
+                    role: Role::MenuItem,
+                    selected: None,
+                    items: Arc::clone(children),
+                    body: None,
+                    content: None,
+                    surface,
+                })
+            } else {
+                Appearance::Entry(Some(key) == selected_key)
+            };
             let bounds = if paired {
                 let width = (entry_w - 8) / 2;
                 Rect::new(x + pad + i as i32 * (width + 8), cursor_y, width, step)
@@ -711,14 +810,16 @@ impl Ui {
     }
 
     pub(super) fn activate(&mut self, id: ElementId) -> Option<ElementId> {
+        if id.role == Role::MenuItem && self.open_focused_branch(id) {
+            return None;
+        }
         if let Some(open) = self.top_overlay()
             && let Some(key) = id.option
             && self.layout.nodes[open.items_first..]
                 .iter()
                 .any(|n| n.leaf.id == id)
         {
-            let owner = open.owner;
-            self.close_top();
+            let owner = self.dismiss_menu_chain()?;
             if self.layout.nodes.iter().any(|n| {
                 n.leaf.id == owner
                     && matches!(&n.leaf.appearance, Appearance::Overlay(spec) if spec.selected == Some(key))
@@ -738,6 +839,30 @@ impl Ui {
             return None;
         }
         self.choice_activation(id)
+    }
+
+    fn dismiss_menu_chain(&mut self) -> Option<ElementId> {
+        while self.top_overlay()?.owner.role == Role::MenuItem {
+            self.close_top();
+        }
+        let owner = self.top_overlay()?.owner;
+        self.close_top();
+        Some(owner)
+    }
+
+    fn open_focused_branch(&mut self, id: ElementId) -> bool {
+        let Some(open) = self.top_overlay() else {
+            return false;
+        };
+        if id.role != Role::MenuItem
+            || !self.layout.nodes[open.items_first..].iter().any(|node| {
+                node.leaf.id == id && matches!(&node.leaf.appearance, Appearance::Overlay(_))
+            })
+        {
+            return false;
+        }
+        self.show(id, None, None);
+        true
     }
 
     pub(super) fn tooltip(&mut self, input: Input<'_>) {
@@ -771,7 +896,12 @@ impl Ui {
             self.close_top();
         }
         if let Some(id) = target {
-            if self.motion.tooltip_ms != 0 && matches!(input, Input::PointerMove { .. }) {
+            let warm = self.motion.tooltip_grace_ms > 0
+                && self
+                    .motion
+                    .tooltip_warm_until
+                    .is_some_and(|until| self.motion.clock_ms < until);
+            if self.motion.tooltip_ms != 0 && !warm && matches!(input, Input::PointerMove { .. }) {
                 self.motion
                     .tooltip
                     .get_or_insert((id, u64::from(self.motion.tooltip_ms)));
@@ -823,7 +953,10 @@ impl Ui {
                             self.close_top();
                         }
                     }
-                    return true;
+                    return open.owner.role != Role::MenuItem
+                        || !self
+                            .top_overlay()
+                            .is_some_and(|parent| parent.panel.contains(x, y));
                 }
                 if open.rich {
                     return false;
@@ -841,6 +974,15 @@ impl Ui {
             }
             Input::Context { .. } => true,
             Input::Key(key, KeyState::Down | KeyState::Repeat) => {
+                if key == Key::ArrowLeft && open.owner.role == Role::MenuItem {
+                    self.close_top();
+                    return true;
+                }
+                if key == Key::ArrowRight
+                    && self.focus.is_some_and(|id| self.open_focused_branch(id))
+                {
+                    return true;
+                }
                 if open.rich {
                     if matches!(key, Key::Tab | Key::BackTab) {
                         if !modal {
@@ -891,7 +1033,7 @@ impl Ui {
                     return false;
                 }
                 if matches!(key, Key::Tab | Key::BackTab) && !modal {
-                    self.close_top();
+                    self.dismiss_menu_chain();
                     return false;
                 }
                 if matches!(key, Key::Enter | Key::Space) {

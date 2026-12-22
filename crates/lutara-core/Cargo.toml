@@ -12,6 +12,7 @@ readme = "README.md"
 description = "Backend-independent core types, geometry, styling tokens, vector icons, window chrome contracts, and 2D scene representation for Lutara"
 keywords = ["gui", "ui", "scene", "layout", "lutara"]
 categories = ["gui", "graphics"]
+exclude = ["tests/**"]
 
 [features]
 default = []

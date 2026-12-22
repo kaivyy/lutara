@@ -1,6 +1,6 @@
 # Lutara — Engineering Constitution
 
-**Current directive.** Public live baseline `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`v0.1.0-dev.4`, `73168d9c`) with experimental Windows support; **`0.1.0-dev.5`** is prepared on `dev` with the completed `161`-term Phase 4F catalog (`LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle` + `CircularSlider`, universal `Color`/`color!()`, `9` declarative zero-dependency charts). Follow [current priorities](ROADMAP.md), then Phase 5, then 4D, 6 and 7. Earlier sequences and dev.2 candidate labels below describe historical checkpoints. Preserve separate acceptance dimensions. Check [API vocabulary](docs/api-design-guidelines.md) and run `python3 tools/components.py` before advertising a component. Keep proposed terms out of imports. Use the reviewed release list independently from Cargo graph discovery.
+**Current directive.** Development preview `0.1.0-dev.6` is prepared for release across all seven crates (owner-authorized 2026-12-23, superseding `0.1.0-dev.5` at `bfa97e9`) with `179` active catalog terms, `ADR-004` Strategy B (`EXP-1..EXP-5`), and dedicated `.github/workflows/macos-portable.yml`. Follow the 2026-12-22 owner-approved execution sequence in [current priorities](ROADMAP.md): `dev` sync -> `0.1.0-dev.6` release (`main`, OIDC `crates.io`, `v0.1.0-dev.6`, `lutara-web`) -> Phase 6A/6B independent `kiviTuner` migration (`migration/lutara` promoted to `=0.1.0-dev.6`) -> remaining physical Phase 4F & Phase 5 validation (`EXP-6` Windows Session `1+` `BLOCKED`, Linux DRI3/Wayland/Orca/IME, macOS Metal/`dispatch 0.2.0`) -> deferred Phase 4D Gallery & Lab -> Phase 7 production readiness. Check the [API vocabulary](docs/api-design-guidelines.md) and run `python3 -B tools/components.py` before advertising an API. Keep physical drop, assistive-technology, and platform qualification separate from deterministic dispatch.
 
 ## Identity
 
@@ -81,7 +81,7 @@ implemented capability as fully qualified across all dimensions:
    VRAM residency, memory pressure, and physical energy/watt measurements.
 6. **License approval and production readiness:** Unresolved third-party notice
    gates (such as macOS `dispatch 0.2.0`), security/privacy closure, and stability
-   requirements above the current `0.1.0-dev.2` development preview.
+   requirements above the current `0.1.0-dev.5` development preview.
 
 ## Independent project boundaries
 
@@ -117,15 +117,16 @@ implemented capability as fully qualified across all dimensions:
 
 ## Architecture direction
 
-- Preserve strict five-way status clarity (`published 0.1.0-dev.2`, `unreleased platform/windows-native candidate`, `experimental P5-P0`, `qualified integration candidate`, `planned Phase 5/P5-R research`) across all documentation and reviews.
+- Distinguish public dev.5, local changes, experiments, qualified integrations and future research across all documentation and reviews.
 - Apply consistent Rust conventions (`PascalCase` types/traits, `snake_case` modules/functions/variables/examples, `SCREAMING_SNAKE_CASE` constants, descriptive `kebab-case` Cargo packages/features), clear contextual error messages, no unreviewed public API breaks for cosmetic renaming, and zero leakage of third-party types.
 - Keep the UI core and ordinary Rust API independent of concrete GPU types.
   Use a small backend-neutral 2D scene and keep device resources and
   presentation inside the renderer. Define boundaries by ownership and
   responsibility. Start with internal modules.
-- Use approved wgpu on Linux Vulkan only inside the currently published `0.1.0-dev.2` crates (with native Windows DX12 integration gated in unreleased candidate `platform/windows-native`). Preserve a
+- Use approved wgpu on Linux Vulkan and experimental Windows DX12. Keep physical desktop qualification separate. Preserve a
   separate CPU software path for headless pixels and supported 2D fallback.
   Keep 3D optional and evaluate sharing resources with 2D where supported.
+- **Post-2026-12-22 Rune `6d6ee55d6` re-audit decision (Strategy B):** Retain stock `wgpu`, `winit`, `taffy`, `tiny-skia`, `cosmic-text`, `arboard`, `accesskit`, `#![forbid(unsafe_code)]`, and the `7`-crate workspace while selectively adapting independent safe-Rust memory/rendering/build techniques under Phase 5. Do not introduce first-party GPU HALs, WGSL compilers, custom windowing/OS FFI, or custom layout/text/codec/crypto rewrites; keep any future optional direct native backend (`Strategy C`) strictly deferred to `P5-R4..R6`/`P5-R9` with physical hardware proof and explicit owner approval ([architecture decision ledger](docs/architecture.md#architectural-decision-ledger)).
 - Distinguish Session `0` non-interactive headless/offscreen runs from physical Console Session `1+` interactive swapchain qualification; allow temporary `InteractiveToken` Scheduled Task launch only when the authorized account SID matches Console Session `1+` with unconditional `try/finally` removal and zero password storage or lock bypass, otherwise report `BLOCKED`. Follow [performance methodology](docs/performance-methodology.md) before changing production allocator or descriptor policies (`P5-P0..P5-I` & `P5-R`).
 - Use event-driven rendering with explicit invalidation, coalesced wakeups, and
   sleeping idle event loops. Track redraw requests, renderer submissions,
@@ -360,8 +361,7 @@ Independent standalone historical reports `00..14`, `16`, `17`, and `phase-1-*`
 intact) and preserved transparently without fabrication. **Phase 7A.4** (`kaivyy/lutara-web`,
 `https://lutara.kaivylabs.com`, initial host Vercel) was deployed independently per
 owner confirmation while website doc sync and quality qualification remain open;
-Phase 4D Gallery & Lab and Phase 5 implementation (`P5-A`+) remain gated on
-explicit approval.
+Targeted Phase 5 measurements are authorized during 4F closure. Phase 4D Gallery & Lab follows Phase 5 and requires separate approval.
 
 ## Anti-bloat rules
 
@@ -467,6 +467,8 @@ Distinguish verified facts from assumptions.
 Do not fabricate benchmarks.
 
 ## Development environment
+
+Record the compiler under the same supervisor as the measured build. Confirm Cargo target metadata before comparing runs. Preserve fresh semantic targets even when a layout reuses geometry. See [local edit workflow](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
 
 - Project working directory: repository root (local reference environment: headless Linux x86_64, 3 online CPU cores, 12–16 GiB RAM)
 - Windows and macOS available for separate native testing once approved

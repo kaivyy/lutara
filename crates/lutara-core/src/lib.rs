@@ -10,7 +10,9 @@ mod fx;
 mod icon;
 mod image;
 pub mod interop;
+mod lifecycle;
 mod scene;
+mod scrub;
 pub mod shader;
 mod style;
 
@@ -20,30 +22,38 @@ pub use chrome::{
 };
 pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, LiquidMotion, MultiGradient, Ramp};
 pub use icon::{
-    FillRule, IconProvider, IconRegistry, IconStyle, LineCap, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS,
-    VectorIcon, VectorOp, VectorPaint,
+    FillRule, IconMotion, IconProvider, IconRegistry, IconStyle, LineCap, MAX_SVG_PATH_BYTES,
+    MAX_VECTOR_OPS, VectorIcon, VectorOp, VectorPaint,
 };
 pub use image::{Filter, ImageFit, RgbaImage};
 pub use interop::{
     ColorSpace, ExternalSurface, InteropStatus, MAX_EXTERNAL_SURFACES, SurfaceCapabilities,
     SurfaceFormat,
 };
-pub use scene::{Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, Rect, Scene};
+pub use lifecycle::{
+    ActivityKind, LifecycleAction, LifecyclePolicy, MemoryDomainSnapshot, ResourceLifecycle,
+    RestTier, ShrinkAction, StagedShrink,
+};
+pub use scene::{
+    Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, MAX_SPATIAL_GROUPS, Rect, Scene,
+    SpatialGroup,
+};
+pub use scrub::parse_scrub_expression;
 pub use shader::{
     CustomMaterial, MAX_CUSTOM_SHADERS_PER_SCENE, MAX_SHADER_SOURCE_BYTES,
     MAX_SHADER_UNIFORM_FLOATS, ShaderSpec, ShaderUniforms,
 };
 pub use style::{
     BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle, CircularSliderStyle,
-    Interaction, LabelTone, Palette, ScrollbarStyle, SliderStyle, Spacing, SurfaceStyle, TabStyle,
-    TextAlign, TextStyle, Theme, Typography, palette,
+    Interaction, LabelTone, Palette, ScrollbarStyle, SliderStyle, Spacing, SpinnerVariant,
+    SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme, Typography, palette,
 };
 
 #[doc(hidden)]
 pub mod internal {
     pub use crate::accent::{
         FLAG_COOL_COLOR, FLAG_MATERIAL_BORDER, FLAG_THIRD_COLOR, Field, Kind as FieldKind,
-        emit as emit_accent, follows as follows_pointer, reaches as accent_reaches,
+        emit as emit_accent, follows as follows_pointer, follows_nearby, reaches as accent_reaches,
         running as accent_running, valid as valid_accent,
     };
     pub use crate::fx::crop::Crop;
@@ -106,6 +116,14 @@ pub mod internal {
 
     pub fn scene_motion(scene: &crate::Scene) -> &[(usize, usize, Option<u8>)] {
         &scene.motion
+    }
+
+    pub fn scene_spatial_groups(scene: &crate::Scene) -> &[crate::SpatialGroup] {
+        scene.spatial_groups()
+    }
+
+    pub fn scene_paint_spatial_ids(scene: &crate::Scene) -> &[u8] {
+        scene.paint_spatial_ids()
     }
 
     pub fn scene_paint_capacity_bytes(scene: &crate::Scene) -> usize {

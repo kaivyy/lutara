@@ -12,6 +12,7 @@ readme = "README.md"
 description = "Software tiny-skia, canvas, and backdrop glass renderer for Lutara"
 keywords = ["gui", "rendering", "2d", "cpu", "lutara"]
 categories = ["graphics", "rendering"]
+exclude = ["tests/**"]
 
 [features]
 default = []

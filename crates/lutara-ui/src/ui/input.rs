@@ -162,12 +162,15 @@ impl Ui {
     /// Process one input and return the activated control, if any.
     pub fn dispatch(&mut self, input: Input<'_>) -> Option<ElementId> {
         self.command = None;
+        self.calendar_navigation = None;
+        self.dropped_file = None;
         self.resize.change = None;
         self.collection.navigation = None;
         self.slider_proposal = None;
         self.editor.clipboard = None;
         self.editor.number = None;
         self.editor.change = None;
+        self.editor.proposed_runs = None;
         self.editor.proposed_caret = None;
         let before = self.visual_interaction();
         let previous = self.motion_state();
@@ -191,6 +194,51 @@ impl Ui {
             self.invalidate();
         }
         activation
+    }
+
+    /// Consume the native file associated with this Browse activation.
+    /// The application decides whether and how to open the path.
+    pub fn take_dropped_file(&mut self, id: ElementId) -> Option<std::path::PathBuf> {
+        if self
+            .dropped_file
+            .as_ref()
+            .is_some_and(|(target, _)| *target == id)
+        {
+            self.dropped_file.take().map(|(_, path)| path)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn propose_dropped_file(&mut self, path: std::path::PathBuf) -> Option<ElementId> {
+        self.dropped_file = None;
+        self.command = None;
+        if path.as_os_str().is_empty() {
+            return None;
+        }
+        let first = self.blocking_overlay().map_or(0, |open| open.first);
+        let targets = || {
+            self.layout.nodes[first..].iter().filter_map(|node| {
+                (node.available()
+                    && node
+                        .leaf
+                        .button_extras()
+                        .is_some_and(|extras| extras.accepts_file_drop))
+                .then_some(node.leaf.id)
+            })
+        };
+        let id = if let Some(focus) = self.focus.filter(|focus| targets().any(|id| id == *focus)) {
+            focus
+        } else {
+            let mut eligible = targets();
+            let one = eligible.next()?;
+            if eligible.next().is_some() {
+                return None;
+            }
+            one
+        };
+        self.dropped_file = Some((id, path));
+        Some(id)
     }
 
     fn handle_input(&mut self, input: Input<'_>) -> Option<ElementId> {
@@ -272,6 +320,15 @@ impl Ui {
             ) if self.focus.is_some_and(|id| id.role == Role::RadioOption) => {
                 return self.move_radio_focus(matches!(key, Key::ArrowLeft | Key::ArrowUp));
             }
+            Input::Key(
+                key @ (Key::ArrowLeft
+                | Key::ArrowRight
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::Home
+                | Key::End),
+                KeyState::Down | KeyState::Repeat,
+            ) if self.move_calendar_focus(key) => {}
             Input::Text(text) | Input::Paste(text)
                 if self.focus.is_some_and(|id| id.role == Role::DataGrid) =>
             {
@@ -601,6 +658,102 @@ impl Ui {
             .find(|node| node.hit_area().is_some_and(|bounds| bounds.contains(x, y)))
             .filter(|node| node.leaf.actionable())
             .map(|node| node.leaf.id)
+    }
+
+    fn move_calendar_focus(&mut self, key: Key) -> bool {
+        let Some(focus) = self
+            .focus
+            .filter(|id| id.key() == "day" && id.role == Role::Button)
+        else {
+            return false;
+        };
+        // Each day belongs to a keyed column inside a week row.
+        let calendar_group = |group: usize| {
+            let row = self.layout.groups[group].parent?;
+            self.layout.groups[row].parent
+        };
+        let first = self.blocking_overlay().map_or(0, |open| open.first);
+        let nodes = &self.layout.nodes[first..];
+        let Some(node) = nodes.iter().find(|node| node.leaf.id == focus) else {
+            return false;
+        };
+        let Some((day, _)) = node
+            .leaf
+            .button_extras()
+            .and_then(|extras| extras.calendar_day)
+        else {
+            return false;
+        };
+        let Some(group) = calendar_group(node.group) else {
+            return false;
+        };
+        let direction: i16 = match key {
+            Key::ArrowLeft => -1,
+            Key::ArrowRight => 1,
+            Key::ArrowUp => -7,
+            Key::ArrowDown => 7,
+            Key::Home | Key::End => 0,
+            _ => return false,
+        };
+        let Some(date) = focus.item().and_then(crate::Date::from_code) else {
+            return false;
+        };
+        let in_calendar = |node: &&super::layout::Node| {
+            calendar_group(node.group) == Some(group)
+                && node
+                    .leaf
+                    .button_extras()
+                    .is_some_and(|extras| extras.calendar_day.is_some())
+        };
+        if direction != 0
+            && let Some(target) = date
+                .add_days(direction)
+                .filter(|target| !target.same_month(date))
+        {
+            let mounted = nodes
+                .iter()
+                .filter(in_calendar)
+                .find(|node| node.leaf.id.item().and_then(crate::Date::from_code) == Some(target));
+            if let Some(node) = mounted {
+                if node.available() {
+                    self.set_focus(Some(node.leaf.id));
+                }
+            } else {
+                self.calendar_navigation = Some((focus, target));
+            }
+            return true;
+        }
+        let next = nodes
+            .iter()
+            .filter_map(|node| {
+                let (candidate, _) = node.leaf.button_extras()?.calendar_day?;
+                if calendar_group(node.group) != Some(group)
+                    || !node.available()
+                    || !node
+                        .leaf
+                        .id
+                        .item()
+                        .and_then(crate::Date::from_code)?
+                        .same_month(date)
+                {
+                    return None;
+                }
+                let delta = i16::from(candidate) - i16::from(day);
+                let distance = match key {
+                    Key::Home => candidate,
+                    Key::End => 31 - candidate,
+                    _ if delta.signum() == direction.signum() && delta % direction == 0 => {
+                        delta.unsigned_abs() as u8
+                    }
+                    _ => return None,
+                };
+                Some((distance, node.leaf.id))
+            })
+            .min_by_key(|&(distance, _)| distance);
+        if let Some((_, id)) = next {
+            self.set_focus(Some(id));
+        }
+        true
     }
 
     pub(super) fn set_focus(&mut self, focus: Option<ElementId>) {

@@ -1,9 +1,82 @@
 //! Explicit deterministic captures. The fixture and font stay outside packages.
-#![cfg(all(feature = "cpu-headless", feature = "desktop-gpu", target_os = "linux"))]
+#![cfg(all(
+    feature = "cpu-headless",
+    feature = "desktop-gpu",
+    any(target_os = "linux", target_os = "windows")
+))]
 use lutara::{MenuItem, TextEngine, prelude::*};
 use lutara_render_gpu::offscreen::OffscreenRenderer;
 use std::path::PathBuf;
+#[path = "../src/capture_isolation.rs"]
+mod capture_isolation;
 const SCREEN: Rect = Rect::new(0, 0, 1080, 630);
+
+fn capture_dir(suite: &str) -> std::io::Result<PathBuf> {
+    let slug = capture_isolation::gpu_adapter_slug();
+    capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, suite)
+}
+
+#[test]
+#[ignore = "requires a Vulkan or DX12 adapter"]
+fn readback_can_reuse_buffer_after_capture_error() -> Result<(), Box<dyn std::error::Error>> {
+    let mut gpu = OffscreenRenderer::qualification()?;
+    let mut capture = gpu.capture(17, 9);
+    let mut scene = Scene::default();
+    let viewport = Rect::new(0, 0, 17, 9);
+    scene.rect(viewport, viewport, Color(9, 15, 22, 255));
+    let path = std::path::Path::new("readback-error-check");
+    let mut pixels = Vec::new();
+    capture.set_alpha_check(Some(0));
+    assert!(
+        capture
+            .write_ppm_vec(&mut gpu, &scene, path, &mut pixels)
+            .is_err()
+    );
+    capture.set_alpha_check(Some(255));
+    pixels.clear();
+    capture.write_ppm_vec(&mut gpu, &scene, path, &mut pixels)?;
+    assert_eq!(&pixels[..12], b"P6\n17 9\n255\n");
+    assert_eq!(pixels.len(), 12 + 17 * 9 * 3);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a Vulkan or DX12 adapter"]
+fn motion_mask_reuses_unchanged_bytes() -> Result<(), Box<dyn std::error::Error>> {
+    use lutara_core::internal::{scene_mask, scene_push_motion};
+    let mut gpu = OffscreenRenderer::qualification()?;
+    let mut capture = gpu.capture(17, 9);
+    let viewport = Rect::new(0, 0, 17, 9);
+    let mask_bounds = Rect::new(2, 2, 3, 2);
+    let scene = |coverage: [u8; 6]| {
+        let mut scene = Scene::default();
+        scene_mask(
+            &mut scene,
+            mask_bounds,
+            viewport,
+            Color(255, 255, 255, 255),
+            coverage.into(),
+        );
+        scene_push_motion(&mut scene, 0, 0, None);
+        scene
+    };
+    let first = scene([0, 0, 0, 0, 0, 255]);
+    let second = scene([255, 0, 0, 0, 0, 0]);
+    let name = std::path::Path::new("motion-mask");
+    let mut before = Vec::new();
+    capture.write_ppm_vec(&mut gpu, &first, name, &mut before)?;
+    assert_eq!(gpu.update_colors(&first), 0);
+    assert_eq!(gpu.update_colors(&second), 8);
+    assert_eq!(gpu.update_colors(&second), 0);
+    let mut after = Vec::new();
+    capture.write_ppm_vec(&mut gpu, &second, name, &mut after)?;
+    gpu.invalidate_scene();
+    let mut rebuilt = Vec::new();
+    capture.write_ppm_vec(&mut gpu, &second, name, &mut rebuilt)?;
+    assert_ne!(before, after);
+    assert_eq!(after, rebuilt);
+    Ok(())
+}
 
 fn schedule(theme: Theme, glass: bool) -> Column {
     let fields = Column::settings_group(
@@ -34,6 +107,150 @@ fn schedule(theme: Theme, glass: bool) -> Column {
         } else {
             card
         })
+}
+
+#[test]
+#[ignore = "explicit CPU and GPU evidence"]
+fn review_calendar_and_submenu() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = capture_dir("component-review-calendar")?;
+    let area = Rect::new(0, 0, 920, 696);
+    let mut gpu = OffscreenRenderer::qualification()?;
+    let mut text = TextEngine::new(
+        include_bytes!("../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"),
+        "IBM Plex Sans",
+    )?;
+    for (slug, theme, scale) in [
+        ("review-rich-light", Theme::light(), 1.0),
+        ("review-rich-dark-125", Theme::studio(), 1.25),
+        ("review-calendar-light", Theme::light(), 1.0),
+        ("review-calendar-dark-125", Theme::studio(), 1.25),
+    ] {
+        let (w, h) = ((920.0 * scale) as u32, (696.0 * scale) as u32);
+        text.set_scale(scale);
+        let mut cpu = CpuSurface::new(w, h)?;
+        let mut capture = gpu.capture(w, h);
+        let mut ui = Ui::default();
+        if slug.starts_with("review-rich") {
+            let title = "Publication notes";
+            let mut doc = RichDocument::new(
+                "Design review
+Keep the selected date visible when the review window spans two months. Check narrow layouts before sending the proof.
+
+Next step   Share the approved changes with the editorial team.",
+            )
+            .unwrap();
+            let emphasis = RunStyle {
+                color: Some(theme.colors.focus),
+                weight: Some(650),
+                italic: None,
+            };
+            assert!(doc.format(0..13, emphasis));
+            let start = doc.text().find("Next step").unwrap();
+            assert!(doc.format(start..start + 9, emphasis));
+            let start = doc.text().find("selected date").unwrap();
+            assert!(doc.format(
+                start..start + 13,
+                RunStyle {
+                    italic: Some(true),
+                    ..RunStyle::default()
+                }
+            ));
+            ui.set_measured_view(
+                Column::new("proof", area)
+                    .theme(theme)
+                    .spacing(36, 16)
+                    .label(Label::themed("title", title).tone(LabelTone::Heading))
+                    .rich_text_editor(RichTextEditor::new("notes", "Editorial brief", &doc, 7))
+                    .rich_text_editor(
+                        RichTextEditor::new("snapshot", "Read-only proof", &doc, 7).read_only(true),
+                    ),
+                &mut text,
+            );
+            ui.dispatch(Input::Key(Key::Tab, KeyState::Down));
+            ui.dispatch(Input::Key(Key::Home, KeyState::Down));
+            for _ in 0..9 {
+                ui.dispatch(Input::Shift(Key::ArrowRight));
+            }
+            assert!(
+                ui.semantics()
+                    .any(|n| n.selection.is_some_and(|(a, b)| a != b))
+            );
+        } else {
+            let calendar = DatePicker::new("dates", Date::new(2028, 2, 26).unwrap())
+                .range(Date::new(2028, 3, 3).unwrap())
+                .months(2);
+            let menu = Submenu::new("export", "Export proof")
+                .branch(1, "Document", vec![MenuItem::new(11, "PDF proof")])
+                .branch(2, "Image", vec![MenuItem::new(22, "PNG proof")]);
+            let left = Column::nested("schedule")
+                .spacing(16, 10)
+                .label(Label::themed("section", "Review window").tone(LabelTone::Subheading))
+                .column(calendar.view());
+            let right = Column::nested("attachments")
+                .spacing(16, 12)
+                .label(Label::themed("section", "Attachments").tone(LabelTone::Subheading))
+                .column(
+                    FileUpload::new("upload", "Reference files")
+                        .native_drop(true)
+                        .view(),
+                )
+                .overlay(menu.view());
+
+            ui.set_measured_view(
+                Column::new("proof", area)
+                    .theme(theme)
+                    .spacing(30, 16)
+                    .label(Label::themed("title", "Publication review").tone(LabelTone::Heading))
+                    .row(Row::new("body").spacing(0, 12).column(left).column(right)),
+                &mut text,
+            );
+            for label in ["Export proof", "Document"] {
+                let target = ui
+                    .semantics()
+                    .find(|node| node.label == label)
+                    .unwrap()
+                    .target;
+                ui.perform(target, Action::Activate);
+            }
+            assert!(ui.semantics().any(|node| node.label == "March 2028"));
+            assert!(
+                ui.semantics()
+                    .any(|node| node.label == "PDF proof" && node.focused)
+            );
+        }
+        let mut scene = Scene::default();
+        scene.rect(area, area, theme.colors.background);
+        text.append_ui_sync(&mut scene, &mut ui)?;
+        capture.set_scale(scale);
+        gpu.invalidate_scene();
+        let path = dir.join(format!("{slug}.ppm"));
+        let mut first = (Vec::new(), Vec::new());
+        for repeat in [false, true] {
+            cpu.render_scaled(&scene, scale);
+            let mut soft = Vec::new();
+            cpu.write_ppm(&mut soft)?;
+            let mut pixels = Vec::new();
+            capture.write_ppm_vec(&mut gpu, &scene, &path, &mut pixels)?;
+            assert_eq!(pixels.len(), soft.len());
+            let max = pixels
+                .iter()
+                .zip(&soft)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            println!("{slug} repeat={repeat} max_cpu_gpu_rgb_delta={max}");
+            assert!(max <= 3);
+            if repeat {
+                assert!(first == (pixels, soft), "unstable repeat in {slug}");
+            } else {
+                std::fs::write(&path, &pixels)?;
+                std::fs::write(dir.join(format!("cpu-{slug}.ppm")), &soft)?;
+                first = (pixels, soft);
+            }
+        }
+    }
+    capture_isolation::write_capture_manifest(&dir)?;
+    Ok(())
 }
 
 fn planner(theme: Theme, name: &str) -> Column {
@@ -93,8 +310,7 @@ fn planner(theme: Theme, name: &str) -> Column {
 #[test]
 #[ignore = "explicit CPU and GPU evidence"]
 fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("component-pixels")?;
     let mut gpu = OffscreenRenderer::qualification()?;
     let mut capture = gpu.capture(1080, 630);
     let mut cpu = CpuSurface::new(1080, 630)?;
@@ -192,6 +408,7 @@ fn component_pixels() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("{name} fx_bytes={:?}", gpu.fx_bytes());
     }
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -201,8 +418,7 @@ fn liquid_glass_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{Accent, BackdropBlur, Mesh, SurfaceStyle, TabStyle};
 
-    let dir = PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").unwrap());
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("liquid-glass")?;
     let w = 1280u32;
     let h = 560u32;
     let full = Rect::new(0, 0, w as i32, h as i32);
@@ -679,6 +895,7 @@ fn liquid_glass_showcase() -> Result<(), Box<dyn std::error::Error>> {
         );
         assert!(gpu.fx_bytes().is_some());
     }
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -688,11 +905,7 @@ fn liquid_glass_slide_motion() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{Accent, Mesh, TabStyle};
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("liquid-glass-slide")?;
 
     let w = 1280u32;
     let strip_h = 220u32;
@@ -916,6 +1129,7 @@ fn liquid_glass_slide_motion() -> Result<(), Box<dyn std::error::Error>> {
     cpu_out.extend_from_slice(&cpu_composite);
     std::fs::write(dir.join("liquid-glass-slide-motion-cpu.ppm"), &cpu_out)?;
     println!("slide_motion fx_bytes={:?}", gpu.fx_bytes());
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -925,11 +1139,7 @@ fn icon_and_centering_audit() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::prelude::*;
     use lutara::{TabStyle, palette};
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("icon-audit")?;
 
     let w = 1280u32;
     let h = 880u32;
@@ -1199,6 +1409,7 @@ fn icon_and_centering_audit() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(v_bytes <= 128 * 1024);
     assert!(g_bytes <= 256 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -1209,11 +1420,7 @@ fn slider_customization_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::{BackdropBlur, LiquidGlass, Mesh, SliderStyle, palette};
     use std::time::Duration;
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("slider-showcase")?;
 
     let w = 1280u32;
     let h = 560u32;
@@ -1531,6 +1738,7 @@ fn slider_customization_showcase() -> Result<(), Box<dyn std::error::Error>> {
     let fx_bytes = gpu.fx_bytes().unwrap_or(0);
     println!("slider_showcase fx_pool={fx_bytes} B");
     assert!(fx_bytes <= 16 * 1024 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -1541,11 +1749,7 @@ fn circular_slider_showcase() -> Result<(), Box<dyn std::error::Error>> {
     use lutara::{BackdropBlur, CircularSlider, LiquidGlass, Mesh, color, palette};
     use std::time::Duration;
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("circular-slider")?;
 
     let w = 1280u32;
     let h = 580u32;
@@ -1847,6 +2051,7 @@ fn circular_slider_showcase() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(fx_bytes <= 16 * 1024 * 1024);
     assert!(v_bytes <= 128 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }
 
@@ -1859,11 +2064,7 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
         LineChart, Mesh, RadarChart, RadialBarChart, Sparkline, color, palette,
     };
 
-    let dir = std::env::var_os("LUTARA_CAPTURE_DIR").map_or_else(
-        || PathBuf::from("research/reports/phase-4f-completion-evidence/visual"),
-        PathBuf::from,
-    );
-    std::fs::create_dir_all(&dir)?;
+    let dir = capture_dir("charts-suite")?;
 
     let w = 1440u32;
     let h = 1120u32;
@@ -2145,7 +2346,7 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
                         .label(
                             Label::themed(
                                 "sub",
-                                "Zero external chart crates · Analytic anti-aliased SDF curves, arcs, trapezoids & splines · 100% customizable",
+                                "Synthetic dashboard data · Timing, throughput and session values are illustrative",
                             )
                             .tone(LabelTone::Muted),
                         ),
@@ -2248,5 +2449,6 @@ fn charts_suite_showcase() -> Result<(), Box<dyn std::error::Error>> {
     let fx_bytes = gpu.fx_bytes().unwrap_or(0);
     println!("charts_suite_showcase fx_pool={fx_bytes} B");
     assert!(fx_bytes <= 16 * 1024 * 1024);
+    capture_isolation::write_capture_manifest(&dir)?;
     Ok(())
 }

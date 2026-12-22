@@ -1,7 +1,7 @@
 //! Bounded calendar and time controls. The caller commits changes.
 use crate::{
-    Align, Button, ButtonSize, ButtonStyle, ButtonVariant, Column, ElementId, IconKind, Label,
-    LabelTone, MenuItem, Overlay, Row, TextAlign, Width,
+    Action, Align, Button, ButtonSize, ButtonStyle, ButtonVariant, Column, ElementId, IconKind,
+    Label, LabelTone, MenuItem, Overlay, Role, Row, TextAlign, Ui, Width,
 };
 
 const MONTHS: [&str; 12] = [
@@ -62,6 +62,31 @@ impl Date {
             .sum();
         ((y * 365 + y / 4 - y / 100 + y / 400 + prior) % 7) as u8
     }
+    pub(crate) fn from_code(code: u64) -> Option<Self> {
+        Self::new(
+            u16::try_from(code / 10_000).ok()?,
+            ((code / 100) % 100) as u8,
+            (code % 100) as u8,
+        )
+    }
+    pub(crate) fn add_days(mut self, days: i16) -> Option<Self> {
+        for _ in 0..days.unsigned_abs() {
+            let last = month_length(self.0, self.1)?;
+            self = match (days.is_negative(), self.2) {
+                (true, 1) => {
+                    let earlier = self.shift(-1)?;
+                    Self(earlier.0, earlier.1, month_length(earlier.0, earlier.1)?)
+                }
+                (true, day) => Self(self.0, self.1, day - 1),
+                (false, day) if day == last => self.shift(1).map(|next| Self(next.0, next.1, 1))?,
+                (false, day) => Self(self.0, self.1, day + 1),
+            };
+        }
+        Some(self)
+    }
+    pub(crate) fn same_month(self, other: Self) -> bool {
+        (self.0, self.1) == (other.0, other.1)
+    }
 }
 
 /// Navigation is independent of the application's committed selection.
@@ -71,13 +96,16 @@ pub enum DateChange {
     Select(Date),
 }
 
-/// Monday-first month view. Tab moves between buttons, Space or Enter activates.
+/// Monday-first calendar. Arrows move focus among displayed days.
+/// Tab moves between buttons. Space or Enter activates the focused button.
 /// Every visible label, month/weekday name, spacing, and button variant can be customized.
 pub struct DatePicker {
     scope: &'static str,
     visible: Date,
     start: Date,
     end: Date,
+    limits: Option<(Date, Date)>,
+    month_count: u8,
     prev_label: String,
     next_label: String,
     custom_nav: bool,
@@ -95,6 +123,8 @@ impl DatePicker {
             visible: selected,
             start: selected,
             end: selected,
+            limits: None,
+            month_count: 1,
             prev_label: "Previous".to_owned(),
             next_label: "Next".to_owned(),
             custom_nav: false,
@@ -110,11 +140,78 @@ impl DatePicker {
         self.visible = visible;
         self
     }
+    /// Display one to three consecutive months in a vertical stack.
+    pub fn months(mut self, count: u8) -> Self {
+        self.month_count = count.clamp(1, 3);
+        self
+    }
     /// A closed interval. Reverse endpoints are normalized for display.
     pub fn range(mut self, other: Date) -> Self {
         self.end = self.start.max(other);
         self.start = self.start.min(other);
         self
+    }
+    /// Restrict selection and month navigation to an inclusive interval.
+    /// Existing committed values stay under application control.
+    pub fn limits(mut self, a: Date, b: Date) -> Self {
+        self.limits = Some((a.min(b), a.max(b)));
+        self
+    }
+
+    fn allows(&self, date: Date) -> bool {
+        self.limits
+            .is_none_or(|(first, last)| (first..=last).contains(&date))
+    }
+
+    fn visible_date(&self) -> Date {
+        self.limits.map_or(self.visible, |(first, last)| {
+            self.visible.clamp(first, last)
+        })
+    }
+
+    fn browse(&self, delta: i32) -> Option<Date> {
+        let date = self.visible_date().shift(delta)?;
+        if let Some((first, last)) = self.limits {
+            let month = (date.0, date.1);
+            if month < (first.0, first.1) || month > (last.0, last.1) {
+                return None;
+            }
+        }
+        Some(
+            self.limits
+                .map_or(date, |(first, last)| date.clamp(first, last)),
+        )
+    }
+    fn displayed(&self, date: Date) -> bool {
+        (0..self.month_count).any(|offset| {
+            self.browse(i32::from(offset))
+                .is_some_and(|month| month.same_month(date))
+        })
+    }
+    /// Inspect the current dispatch for an arrow that crosses the displayed months.
+    /// Accept by rebuilding with `month(date)`, then call [`Self::focus_date`].
+    pub fn navigation(&self, ui: &Ui) -> Option<DateChange> {
+        let (id, date) = ui.calendar_navigation?;
+        (id.scope() == self.scope && self.allows(date) && !self.displayed(date))
+            .then_some(DateChange::Browse(date))
+    }
+    /// Focus a visible, enabled day after installing this picker's view.
+    pub fn focus_date(&self, ui: &mut Ui, date: Date) -> bool {
+        let Some(target) = ui
+            .semantics()
+            .find(|node| {
+                node.role == Role::Button
+                    && node.id.scope() == self.scope
+                    && node.id.key() == "day"
+                    && node.id.item() == Some(date.code())
+                    && node.actions.contains(&Action::Focus)
+            })
+            .map(|node| node.target)
+        else {
+            return false;
+        };
+        ui.perform(target, Action::Focus);
+        true
     }
     /// Customize the previous/next month button text (e.g., localized labels).
     pub fn nav_labels(mut self, prev: impl Into<String>, next: impl Into<String>) -> Self {
@@ -156,28 +253,28 @@ impl DatePicker {
             return None;
         }
         match id.key() {
-            "previous_month" => Some(DateChange::Browse(self.visible.shift(-1)?)),
-            "next_month" => Some(DateChange::Browse(self.visible.shift(1)?)),
+            "previous_month" => Some(DateChange::Browse(self.browse(-1)?)),
+            "next_month" => Some(DateChange::Browse(self.browse(1)?)),
             "day" => {
-                let n = id.item()?;
-                let d = Date::new(self.visible.0, self.visible.1, (n % 100) as u8)?;
-                (d.code() == n).then_some(DateChange::Select(d))
+                let d = Date::from_code(id.item()?)?;
+                (self.displayed(d) && self.allows(d)).then_some(DateChange::Select(d))
             }
             _ => None,
         }
     }
     pub fn view(&self) -> Column {
-        let date = self.visible;
+        let date = self.visible_date();
         let (year, month, _) = date.parts();
         let mut calendar = Column::nested(self.scope).keyed(0).spacing(0, self.gap);
         let nav = |key, label: &str, icon: IconKind, delta| {
             let mut b = Button::themed(key, if self.custom_nav { label } else { "" })
                 .variant(ButtonVariant::Outline)
                 .size(ButtonSize::Compact)
-                .disabled(date.shift(delta).is_none());
+                .disabled(self.browse(delta).is_none());
             if !self.custom_nav {
                 b = b
                     .icon(icon)
+                    .accessible_name(label)
                     .style(ButtonStyle::new().padding(6, 5).radius(8));
             }
             b
@@ -210,7 +307,35 @@ impl DatePicker {
                 ))
                 .width(Width::Content),
         );
-        let mut names = Row::new("weekdays").keyed(2).spacing(0, 4);
+        for offset in 0..self.month_count {
+            let Some(date) = self.browse(i32::from(offset)) else {
+                break;
+            };
+            if offset != 0 {
+                calendar = calendar.row(
+                    Row::new("month_title").keyed(date.code() / 100).label(
+                        Label::themed(
+                            "month",
+                            format!("{} {}", self.months[date.1 as usize - 1], date.0),
+                        )
+                        .tone(LabelTone::Subheading)
+                        .align(TextAlign::Center),
+                    ),
+                );
+            }
+            calendar = self.append_days(calendar, date);
+        }
+        calendar
+    }
+
+    fn append_days(&self, mut calendar: Column, date: Date) -> Column {
+        let (year, month, _) = date.parts();
+        let month_key = if self.month_count == 1 {
+            0
+        } else {
+            (date.code() / 100) * 8
+        };
+        let mut names = Row::new("weekdays").keyed(month_key + 2).spacing(0, 4);
         for (idx, day) in DAYS.iter().enumerate() {
             names = names.label(
                 Label::themed(day, self.weekdays[idx])
@@ -222,13 +347,16 @@ impl DatePicker {
         let offset = date.monday_offset();
         let last = month_length(year, month).unwrap();
         for week in 0..(offset + last).div_ceil(7) {
-            let mut row = Row::new("week").keyed(week.into()).spacing(0, 4);
+            let mut row = Row::new("week")
+                .keyed(month_key + u64::from(week))
+                .spacing(0, 4);
             for (i, key) in DAYS.iter().enumerate() {
                 let pos = week * 7 + i as u8;
                 row = if pos < offset || pos >= offset + last {
                     row.label(Label::themed(key, ""))
                 } else {
                     let d = Date(year, month, pos - offset + 1);
+                    let selected = (self.start..=self.end).contains(&d);
                     let variant = if d == self.start || d == self.end {
                         self.selected_variant
                     } else if (self.start..self.end).contains(&d) {
@@ -244,6 +372,13 @@ impl DatePicker {
                                 Button::themed("day", d.2.to_string())
                                     .size(ButtonSize::Compact)
                                     .variant(variant)
+                                    .disabled(!self.allows(d))
+                                    .accessible_name(format!(
+                                        "{} {} {year}",
+                                        d.2,
+                                        self.months[month as usize - 1]
+                                    ))
+                                    .calendar_day(d.2, selected)
                                     .style(ButtonStyle::new().padding(4, 4).radius(8)),
                             ),
                     )

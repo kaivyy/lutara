@@ -22,15 +22,27 @@ fn ramp(base:u32,kind:u32,point:vec2f,extent:vec2f)->vec4f{
     return color;
 }
 
-@fragment fn fs(vertex: Vertex) -> @location(0) vec4f {
+@fragment fn fs_main(vertex: Vertex) -> @location(0) vec4f {
+    let spatial_id = (vertex.mask.y >> 24u) & 63u;
+    var pos_xy = vertex.position.xy;
+    if spatial_id != 0u {
+        let sc = spatial[spatial_id * 2u + 1u];
+        if sc.z > sc.x {
+            if pos_xy.x < sc.x || pos_xy.x >= sc.z || pos_xy.y < sc.y || pos_xy.y >= sc.w {
+                discard;
+            }
+        }
+        pos_xy -= spatial[spatial_id * 2u].zw;
+    }
+    let mask_w = vertex.mask.y & 0x00ffffffu;
     var alpha = vertex.color.a;
-    if vertex.mask.y != 0u {
+    if mask_w != 0u {
         // At fractional DPI a pixel center may land exactly between texels.
         // Bias ties toward the higher index by 1/4096 of a source texel
         // so small interpolation errors cannot flip whole glyph columns.
         let uv = max(vertex.mask_position + vec2f(1.0 / 4096.0), vec2f(0));
-        let point = min(vec2u(uv), vertex.mask.yz - vec2u(1));
-        let index = point.y * vertex.mask.y + point.x;
+        let point = min(vec2u(uv), vec2u(mask_w, vertex.mask.z) - vec2u(1));
+        let index = point.y * mask_w + point.x;
         if vertex.corner.z < 0.0 {
             let rgba = unpack4x8unorm(masks[vertex.mask.x / 4u + index]);
             return vec4f(rgba.rgb * rgba.a, rgba.a);
@@ -48,7 +60,7 @@ fn ramp(base:u32,kind:u32,point:vec2f,extent:vec2f)->vec4f{
             let inner = clamp(0.5 - (distance + w), 0.0, 1.0);
             alpha *= max(outer - inner, 0.0);
         } else if vertex.mask.z >= 5u {
-            let ink=ramp(vertex.mask.x,vertex.mask.z,vertex.position.xy,vertex.corner.xy);
+            let ink=ramp(vertex.mask.x,vertex.mask.z,pos_xy,vertex.corner.xy);
             alpha=ink.a*clamp(0.5-distance,0.,1.);
             return vec4f(ink.rgb*alpha,alpha);
         } else if vertex.mask.z == 4u {

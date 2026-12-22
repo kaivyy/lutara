@@ -208,6 +208,7 @@ impl CustomCache {
                 multiview_mask: None,
                 cache: None,
             });
+            drop(module);
             let failed = !matches!(wait_for(scope.pop()), Ok(None));
             self.order.push(hash);
             self.pipelines.insert(
@@ -386,6 +387,7 @@ impl ExternalCompositor {
             multiview_mask: None,
             cache: None,
         });
+        drop(module);
         let sampler = device.create_sampler(&w::SamplerDescriptor {
             label: Some("Lutara external sampler"),
             mag_filter: w::FilterMode::Linear,

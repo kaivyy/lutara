@@ -8,11 +8,32 @@ Lutara is structured as an acyclic Cargo workspace under `#![forbid(unsafe_code)
 | --- | --- | --- | --- |
 | `crates/lutara-core` (`src/{lib,accent,fx,fx/crop,image,scene,style}.rs`) | Always on (`0` external crates) | *(none)* | Backend-neutral `Rect`, `Color` (with `luminance` & `contrast_ratio`), `Gradient`, `RgbaImage`, ordered 2D `Scene`, `EffectDiagnostic`/`EffectLimit`/`EffectOutcome`, `BackdropBlur`, `LiquidGlass`, `FlutedGlass`, `Ramp`, `MultiGradient`, `Accent`/`Electric`/`Glow`/`Light`/`Mesh`/`Material`/`Ripple`, WCAG AA `Theme`/`Palette` (17 tokens)/`Typography`/`Spacing`, `LabelTone`, `ButtonVariant`/`ButtonSize`/`ButtonStyle`, `CardStyle`, `BadgeVariant`, plus `#[doc(hidden)] pub mod internal` keeping geometry and image invariants encapsulated. |
 | `crates/lutara-ui` (`src/core.rs`, `src/text.rs`, `src/ui/*`) | Always on (`text` feature enables `cosmic-text`) | `lutara-core` | Typed builders, composite scoped identity (`ElementId`), private Taffy flex resolution (`flow.rs`, `layout.rs`), fixed-extent `List`/`Table`/`ScrollArea` mounting, shared grapheme/BiDi editor, stacked `Overlay` management, dispatch, generalized spring/eased motion clock (`Easing`, `Spring`), semantic tree export, ordered `Scene` assembly, and single `TextEngine` (`#[cfg(feature = "text")]`) with native physical-scale HiDPI glyph mask reuse (`set_scale`/`mask_stats`). |
-| `crates/lutara-render-cpu` (`src/{lib,accent,glass}.rs`) | Enabled by `cpu-headless`, `desktop-cpu` or `visualization` | `lutara-core` | `CpuSurface` (`render`, `render_scaled`) using `tiny-skia` (`Pixmap`, source-over fills, clips, physical-scale masks, rounded gradients/shadows), cropped reduced backdrop glass, non-refractive liquid/fluted fallback, bounded foreground blur, hoisted analytic accent/material rasterizer, auto-trim & 4x shrink hysteresis, and P6 PPM export. Zero GPU or UI dependencies. |
+| `crates/lutara-render-cpu` (`src/{lib,accent,glass,shadow}.rs`) | Enabled by `cpu-headless`, `desktop-cpu` or `visualization` | `lutara-core` | `CpuSurface` (`render`, `render_scaled`) using `tiny-skia` (`Pixmap`, source-over fills, clips, physical-scale masks, rounded gradients and constant-coverage span blending for shadows), cropped reduced backdrop glass, non-refractive liquid/fluted fallback, bounded foreground blur, hoisted analytic accent/material rasterizer, auto-trim & 4x shrink hysteresis, and P6 PPM export. Zero GPU or UI dependencies. |
 | `crates/lutara-render-gpu` (`src/{lib,accent,glass,offscreen}.rs`, `src/{vertex,quad,accent,glass}.wgsl`) | Linux `desktop-gpu` + experimental Windows DX12 (`window` feature adds `winit`) | `lutara-core` | `SceneRenderer` (60 B instanced `wgpu` quad pipeline, packed mask/image upload prefix reuse, 1:1 physical HiDPI masks, lazy ordered backdrop/fluted/foreground-blur passes sharing one `16 MiB` pool, lazy analytic accent/material pipeline, `m3_16k` allocator/descriptor policy with unified `DevicePolicyInfo` & `AllocatorReportSummary`), `Renderer` surface wrapper under `window`, `#[doc(hidden)] pub mod offscreen` readback harness, and unsupported-target guards. |
 | `crates/lutara-platform` (`src/{lib,platform,multi_window,soft,clipboard,accessibility}.rs`, bundled `THIRD_PARTY_NOTICES.md`, `BSL-1.0-LICENSE`) | Linux `desktop-gpu`/`desktop-cpu`/`native-clipboard`/`accessibility` + experimental Windows Win32/UIA/clipboard | Optional `lutara-core`, `lutara-ui`, `lutara-render-cpu`, `lutara-render-gpu` | Concrete non-generic `Desktop` `winit` event loop & `run_*_concrete` (`platform.rs`), non-generic multi-window coordinator (`multi_window.rs`, eliminating downstream generic monomorphization), HiDPI-aware `SoftPresenter` (`soft.rs` via `softbuffer`), lazy clipboard (`clipboard.rs` via `arboard =3.7.0`), opt-in accessibility (`accessibility.rs` via `accesskit` + `accesskit_unix` / `accesskit_windows`), and unsupported-target guards. Zero dependencies with `--no-default-features`. |
 | `lutara` root facade (`src/lib.rs`, `src/accents.rs`, `src/phase4c1.rs`, `src/gpu/offscreen.rs`, `examples/`) | Always on (`0` direct external crates) | `lutara-core`, `lutara-ui`, optional `lutara-editor`/backends/platform | Public typed API re-exports matching the single developer facade, Cargo feature propagation, non-Linux compile guards in `0.1.0-dev.2` (Windows DX12/Win32 gated in unreleased `platform/windows-native`), runnable examples, and cross-crate CPU/GPU offscreen qualification tests. |
 | `crates/lutara-editor` (`src/{timeline,node_graph,inspector,hierarchy,commands,gizmo,assets,linked,diff,gradient}.rs`) | Enabled by `editor` or `visualization` (`0` extra external crates) | `lutara-core`, `lutara-ui` | Optional application-owned editor toolkit models (`TimelineState`, `NodeGraphState`, `PropertyInspector`, `SceneHierarchy`, `CommandRegistry`, `GizmoState`, `ThumbnailCache`, `LinkedSession`). |
+
+## Menu, calendar and desktop file proposals
+
+The shared overlay stack mounts only the open path of a hierarchical menu.
+Child panels use the same clipping, geometry, dispatch and accessibility nodes
+as the parent. Menu leaves route the original root command key. Branch depth is
+bounded at four. Use unique sibling keys and distinct command keys when the
+application must distinguish commands across branches.
+
+Calendar state belongs to the application. Display up to three consecutive
+months, read `DatePicker::navigation` after dispatch for an arrow that exits
+the displayed months, and install the accepted view before restoring date
+focus. No locale service or native date picker is used.
+
+Each desktop event loop translates the native drop into a Browse
+activation. An opt-in, visible enabled upload control receives one proposed
+path. Focus disambiguates when several targets qualify. A blocking overlay
+keeps underlying controls out of routing. The application takes the path while
+handling that activation. Path validation, opening files and upload quotas
+belong to the application. Physical drop handling and multi-window routing
+have separate qualification requirements.
 
 ## Core Architectural Invariants
 
@@ -255,3 +276,66 @@ and use the existing primitives directly for alternate labels or layouts.
 ## Unreleased 4F picker contracts
 
 The UI crate owns `src/pickers.rs`. DatePicker and MultiSelect build existing rows, columns, buttons and checkboxes. The app owns the committed snapshot. No renderer or dependency changes.
+
+## Post-dev.5 ownership
+
+Gregorian date limits and app proposals live in `lutara-ui/src/pickers.rs`. Day
+metadata stays with the themed button and the existing resolved layout. The
+ordinary dispatcher moves focus and the semantic tree reports selected dates.
+The renderer does not receive calendar-specific commands.
+
+The GPU renderer owns its mapped readback buffers and retained packed masks.
+Capture unmaps after normal and error returns. Unchanged mask bytes reuse
+the existing upload while color changes can still update the packed quad.
+The readback test covers a rejected capture followed by reuse of that buffer.
+
+## Attributed notes (unreleased)
+
+The application owns a `RichDocument`. A snapshot covers at most 16,384 UTF-8
+bytes and 256 adjacent, coalesced runs. A fresh shared identity invalidates
+proposals after every commit, undo and redo, including a return to equal text.
+History retains up to 16 previous or future snapshots combined, plus the current
+document. Form-sized edits scan the new graphemes to handle joins across a splice.
+The field shares immutable runs and takes its usual text snapshot. Large documents,
+persistent formats, rich clipboard interchange and collaborative revisions are outside this contract.
+
+The same cosmic-text spans drive measured caret stops, wrapping and paint. Run
+weight and italic depend on available font faces. Each run inherits missing
+attributes. Selection replacement takes the first selected style and insertion
+inherits the preceding style, or the first at offset zero. The agent and AccessKit
+receive ordinary multiline text. Screen-reader transport of formatting is open.
+A read-only target still permits selection and copy. Programmatic history commands
+belong to the app. Undo restores content and styles, with the field's current caret
+clamped to the new value.
+
+The multi-window coordinator selects a live desktop by window ID before
+forwarding native drops. Each desktop routes the proposal through its own Ui.
+Real desktop delivery is a separate qualification requirement.
+
+### Development layout reuse after dev.5
+
+A submitted view always remounts its data and checks scoped identities.
+A plain root column can reuse the last committed rectangles by position
+when bounds, effective padding, gap, count and per-position heights match.
+Explicit widths, wrapping, intrinsic measurements, visual leaves, nested
+groups, custom layouts and non-default flow settings take the full solve.
+No solver tree is retained. Each installation still refreshes semantic
+targets and reconciles focus. The caller should skip unchanged submissions.
+
+Measured fields try the same position, then search by scoped ID on reorder.
+Caret stops are relative to the field. Moving a field keeps its stops only
+when the engine, style, kind, value, attributed runs and effective multiline
+width match. This reuse does not share document contents between editors.
+The CPU renderer still redraws the ordered scene. PPM output fills an exact
+RGB row and keeps the opacity check before writing any header.
+
+## Architectural Decision Ledger
+
+Concise record of verified architectural decisions preserving `#![forbid(unsafe_code)]`, backend independence, and evidence-driven crate boundaries (detailed forensic audits live in gitignored `research/reports/`):
+
+| ID | Date | Decision | Status | Primary Evidence & Guardrails |
+| --- | --- | --- | --- | --- |
+| `ADR-001` | 2026-12-12 | Backend-neutral 2D `Scene` boundary + stock `wgpu`/`winit`/`tiny-skia`/`cosmic-text`/`taffy` under `#![forbid(unsafe_code)]` | **Active** | Phases 1–3J & 4A–4F (`329` locked external pins, zero third-party types in public UI API). |
+| `ADR-002` | 2026-12-13..16 | Acyclic `7`-crate workspace (`lutara`, `core`, `ui`, `editor`, `render-cpu`, `render-gpu`, `platform`) evaluated across 18 `P5-F` criteria | **Active (Reconfirmed 2026-12-22)** | Retained post-`P5-E2` (`-82.6%` example compile), post-`ce0948f` (`-80.6%` local incremental override), and post-Rune `6d6ee55d6` audit (rejecting Rune's 143-member split). |
+| `ADR-003` | 2026-12-16 | Bounded DX12/Vulkan `m3_16k` policy (`MemoryHints::Manual(4..8 MiB)`, `max_non_sampler_bindings <= 16_384`) | **Active (`dev` / `0.1.0-dev.4+`)** | `P5-P0` DX12 offscreen & 50-reopen checks (`0` leaks, `0` RGB parity delta); Console Session `1+` physical presentation remains open. |
+| `ADR-004` | 2026-12-22 | **Strategy B** after Rune `6d6ee55d6` re-audit: keep stock `wgpu`/`naga`/`winit`/`taffy`/`cosmic-text`/`accesskit`/`arboard` + `#![forbid(unsafe_code)]`; selectively adapt safe-Rust lifecycle, rendering, and build-hygiene techniques; defer optional direct native backends (`Strategy C`) strictly to `P5-R9`; reject full first-party GPU HAL, WGSL compiler, windowing/OS FFI, layout, text, codec, and crypto/TLS rewrites (`Strategies D & E`) | **Active, Implemented & Hardened on `dev` (`b8e9784`..`ecacdc3` -> `97dd92c`..`881985c` -> `099dd36` / `f714ca1`)** | Forensic read-only audit of `anomalyco/rune@6d6ee55d6` plus verified `EXP-1..EXP-5` landing and pre-dev.6 hardening on `dev`: 28 B compact glyphs (`glyph.wgsl`) + `Arc<[u8]>` mask dedup (`quad_index_map` update guard), 64-slot `SpatialTable` (`@group(0) @binding(2)` + overflow reset), `StagedShrink` FSM, `ResourceLifecycle`/`RestTier` (`release_gpu_when_minimized` + minimized/occluded restore guard), `>= 4`-byte WGSL entry points + immediate post-PSO `drop(module)`, pure-hover `CursorMoved` coalescing, 2-frame primed `CpuSurface::render_incremental` wired into `SoftPresenter::draw` with Frame-1 skip & 8-byte `Fnv` `DamageState::blob_hashes` ABA protection, `drm-client-id:` deduplication (`14.54 MiB` flat Intel DRM), `src/capture_isolation.rs` (`45` SHA-256 manifests / `584` files), and scratch `0.1.0-dev.6` `--verify-extract` offline 7-crate preflight (`644,206 B` total). Remote CI `51121676722`: **`7/7` `success`** (incl. `macos-15-intel` after `f714ca1` fixed `macos-26-arm64` timeouts); Security `51121676579`: **`4/4` `success`**. Track `winit 0.31` (`objc2 0.6`/`dispatch2`) to resolve macOS `dispatch 0.2.0` without custom FFI. |

@@ -504,6 +504,19 @@ pub enum Paint {
     },
 }
 
+/// Maximum number of bounded GPU/CPU spatial translation groups per scene (`EXP-3`).
+/// Slot `0` is reserved for the unshifted root identity group.
+pub const MAX_SPATIAL_GROUPS: usize = 64;
+
+/// Bounded spatial translation and optional logical clip rectangle for `O(1)` scrolling (`EXP-3`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpatialGroup {
+    /// Logical translation offset `(dx, dy)` applied to commands belonging to this group.
+    pub offset: [i32; 2],
+    /// Optional logical clip rectangle in viewport coordinates.
+    pub clip: Option<Rect>,
+}
+
 /// Commands are composited in insertion order. Glass filters prior pixels before tinting.
 #[derive(Default)]
 pub struct Scene {
@@ -512,16 +525,88 @@ pub struct Scene {
     pub(crate) accents: u8,
     pub(crate) custom_shaders: u8,
     pub(crate) external_surfaces: u8,
+    pub(crate) active_spatial: u8,
     pub(crate) motion: Vec<(usize, usize, Option<u8>)>,
     image_bytes: usize,
     blur_layer_open: bool,
     diagnostics: Option<Vec<EffectDiagnostic>>,
+    spatial_groups: Option<Vec<SpatialGroup>>,
+    paint_spatial: Option<Vec<u8>>,
     pub(crate) paint: Vec<Paint>,
 }
 
 impl Scene {
     /// Maximum number of local analytic accents admitted per scene.
     pub const MAX_ACCENTS: usize = 64;
+
+    pub(crate) fn push_paint(&mut self, cmd: Paint) {
+        if self.active_spatial != 0 {
+            let ids = self
+                .paint_spatial
+                .get_or_insert_with(|| vec![0u8; self.paint.len()]);
+            if ids.len() < self.paint.len() {
+                ids.resize(self.paint.len(), 0);
+            }
+            ids.push(self.active_spatial);
+        } else if let Some(ids) = &mut self.paint_spatial {
+            if ids.len() < self.paint.len() {
+                ids.resize(self.paint.len(), 0);
+            }
+            ids.push(0);
+        }
+        self.paint.push(cmd);
+    }
+
+    /// Begin a bounded spatial translation group (`1..MAX_SPATIAL_GROUPS`) so translation-only
+    /// scrolling updates only a compact 32-byte GPU node instead of re-uploading scene geometry.
+    /// Returns the assigned group slot (`1..64`), or `None` when the 63 non-root slots are full.
+    pub fn begin_spatial_group(&mut self, dx: i32, dy: i32, clip: Option<Rect>) -> Option<u8> {
+        let groups = self
+            .spatial_groups
+            .get_or_insert_with(|| vec![SpatialGroup::default()]);
+        if groups.len() >= MAX_SPATIAL_GROUPS {
+            // Reset active_spatial so overflowed primitives fall back to the root group.
+            self.active_spatial = 0;
+            return None;
+        }
+        let id = groups.len() as u8;
+        groups.push(SpatialGroup {
+            offset: [dx, dy],
+            clip,
+        });
+        self.active_spatial = id;
+        Some(id)
+    }
+
+    /// Return subsequent scene commands to the root unshifted spatial group (`0`).
+    pub fn end_spatial_group(&mut self) {
+        self.active_spatial = 0;
+    }
+
+    /// Update the logical translation `(dx, dy)` of an existing spatial group in place without
+    /// rebuilding the scene's paint commands (`EXP-3`).
+    pub fn set_spatial_offset(&mut self, group: u8, dx: i32, dy: i32) -> bool {
+        if group == 0 {
+            return false;
+        }
+        if let Some(groups) = &mut self.spatial_groups
+            && let Some(slot) = groups.get_mut(usize::from(group))
+        {
+            slot.offset = [dx, dy];
+            return true;
+        }
+        false
+    }
+
+    /// Registered spatial groups (`&[]` with zero allocation when unused).
+    pub fn spatial_groups(&self) -> &[SpatialGroup] {
+        self.spatial_groups.as_deref().unwrap_or(&[])
+    }
+
+    /// Per-command spatial group IDs (`&[]` when no spatial groups were opened).
+    pub(crate) fn paint_spatial_ids(&self) -> &[u8] {
+        self.paint_spatial.as_deref().unwrap_or(&[])
+    }
 
     /// Number of local accents currently emitted in this scene.
     pub fn accent_count(&self) -> usize {
@@ -570,7 +655,7 @@ impl Scene {
         }
         self.custom_shaders += 1;
         let fallback = material.fallback;
-        self.paint.push(Paint::Effect {
+        self.push_paint(Paint::Effect {
             bounds,
             visible,
             radius,
@@ -601,7 +686,7 @@ impl Scene {
             return false;
         }
         self.external_surfaces += 1;
-        self.paint.push(Paint::Effect {
+        self.push_paint(Paint::Effect {
             bounds,
             visible,
             radius,
@@ -650,7 +735,7 @@ impl Scene {
             return false;
         };
         self.blur_layer_open = true;
-        self.paint.push(Paint::Effect {
+        self.push_paint(Paint::Effect {
             bounds,
             visible,
             radius,
@@ -666,7 +751,7 @@ impl Scene {
             return;
         }
         self.blur_layer_open = false;
-        self.paint.push(Paint::Effect {
+        self.push_paint(Paint::Effect {
             bounds: Rect::new(0, 0, 0, 0),
             visible: Rect::new(0, 0, 0, 0),
             radius: 0,
@@ -724,7 +809,7 @@ impl Scene {
                 bottom: bounds.bottom.max(ty.saturating_add(r_ext)),
             };
             if let Some(visible) = outer.intersect(clip) {
-                self.paint.push(Paint::Effect {
+                self.push_paint(Paint::Effect {
                     bounds,
                     visible,
                     radius,
@@ -756,7 +841,7 @@ impl Scene {
     }
     fn effect(&mut self, bounds: Rect, clip: Rect, radius: u8, color: Color, effect: Effect) {
         if let Some(visible) = bounds.intersect(clip) {
-            self.paint.push(Paint::Effect {
+            self.push_paint(Paint::Effect {
                 bounds,
                 visible,
                 radius,
@@ -785,7 +870,7 @@ impl Scene {
             bottom: bounds.bottom.saturating_add(blur),
         };
         if let Some(visible) = outer.intersect(clip) {
-            self.paint.push(Paint::Effect {
+            self.push_paint(Paint::Effect {
                 bounds,
                 visible,
                 radius,
@@ -813,7 +898,7 @@ impl Scene {
 
     pub fn rect(&mut self, bounds: Rect, clip: Rect, color: Color) {
         if let Some(visible) = bounds.intersect(clip) {
-            self.paint.push(Paint::Solid(visible, color));
+            self.push_paint(Paint::Solid(visible, color));
         }
     }
 
@@ -824,7 +909,7 @@ impl Scene {
         if radius == 0 {
             self.rect(bounds, clip, color);
         } else if let Some(visible) = bounds.intersect(clip) {
-            self.paint.push(Paint::Rounded {
+            self.push_paint(Paint::Rounded {
                 bounds,
                 visible,
                 radius,
@@ -841,7 +926,7 @@ impl Scene {
         coverage: std::sync::Arc<[u8]>,
     ) {
         if bounds.intersect(clip).is_some() {
-            self.paint.push(Paint::Mask {
+            self.push_paint(Paint::Mask {
                 bounds,
                 clip,
                 scale: 1.0,
@@ -875,7 +960,7 @@ impl Scene {
             bottom: (clip.bottom as f32 * s).round() as i32,
         };
         if bounds.intersect(phys_clip).is_some() {
-            self.paint.push(Paint::Mask {
+            self.push_paint(Paint::Mask {
                 bounds,
                 clip,
                 scale: s,
@@ -911,7 +996,7 @@ impl Scene {
                     "scene exceeds 2 MiB image budget",
                 ));
             }
-            self.paint.push(Paint::Image {
+            self.push_paint(Paint::Image {
                 bounds,
                 visible,
                 image: image.clone(),

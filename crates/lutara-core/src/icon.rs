@@ -559,6 +559,21 @@ impl VectorIcon {
     }
 }
 
+/// Optional hover/focus micro-motion preset for button icons. Zero cost at rest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconMotion {
+    #[default]
+    None,
+    NudgeRight,
+    NudgeLeft,
+    NudgeUp,
+    NudgeDown,
+    Spin90,
+    Tilt,
+    Pop,
+    Ring,
+}
+
 /// Per-instance drawing overrides for a vector icon (size, color, stroke, rotation, scale).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IconStyle {

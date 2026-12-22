@@ -3,6 +3,7 @@
 
 pub mod charts;
 mod components_ext;
+mod components_kit;
 mod core;
 mod pickers;
 pub use charts::{
@@ -11,11 +12,20 @@ pub use charts::{
     RadialBarChart, Sparkline,
 };
 pub use components_ext::{
-    ActionBar, AlertDialog, AspectRatioContainer, Banner, Breadcrumb, Callout, CalloutTone,
-    CircularProgress, ComboBox, CopyButton, Dialog, Drawer, DrawerSide, EmptyState, FieldGroup,
-    HoverCard, InputGroup, Kbd, KeyValue, MaskedInput, NumberInput, OtpInput, Pagination,
-    PropertyList, RangeSlider, Rating, SearchInput, SectionHeader, Select, SettingsGroup, Sheet,
-    SplitButton, StatCard, Stepper, Submenu, Tabs, TagInput, Toast, ToggleGroup,
+    ActionBar, AgentPlan, AlertDialog, AspectRatioContainer, Banner, Breadcrumb, Callout,
+    CalloutTone, CircularProgress, ComboBox, ConfirmButton, ConfirmStage, CopyButton, Dialog,
+    DockTool, Drawer, DrawerSide, EmptyState, FieldGroup, HoverCard, InputGroup, Kbd, KeyValue,
+    MaskedInput, NumberInput, OtpInput, Pagination, PlanStep, PlanStepStatus, PropertyList,
+    RangeSlider, Rating, ScrubInput, SearchInput, SectionHeader, Select, SettingsGroup, Sheet,
+    SplitButton, StatCard, Stepper, Submenu, Tabs, TagInput, Thinking, ThinkingStatus, Toast,
+    ToggleGroup, ToolDock, TraceSpan, TraceSpanKind, TraceSpanStatus, TraceWaterfall,
+};
+pub use components_kit::{
+    ActivityTimeline, AutosaveIndicator, AutosaveState, AvatarGroup, AvatarItem, AvatarStatus,
+    ButtonGroup, CitationSource, Citations, ContextMeter, ContextSegment, Countdown,
+    CountdownStyle, CountdownUnit, FileCard, FileUpload, ImageCompare, InlineEdit, LoadingOverlay,
+    Meter, MeterSegment, PasswordRule, PasswordStrength, SortableItem, SortableList, TimelineEntry,
+    TimelineEntryState, ToolApproval, ToolRisk, UploadFile, UploadStatus,
 };
 pub use pickers::{Date, DateChange, DatePicker, DateRange, MultiSelect, SelectOption};
 pub mod plot;
@@ -28,12 +38,13 @@ pub use lutara_core::{
     BackdropBlur, BadgeVariant, ButtonSize, ButtonStyle, ButtonVariant, CardStyle,
     ChromeCapabilities, CircularSliderStyle, Color, ColorSpace, ControlsSide, CursorIcon,
     CustomMaterial, EffectDiagnostic, EffectLimit, EffectOutcome, ExternalSurface, FillRule,
-    FlutedGlass, Gradient, IconProvider, IconRegistry, IconStyle, Interaction, InteropStatus,
-    LabelTone, LineCap, LiquidGlass, LiquidMotion, MAX_SVG_PATH_BYTES, MAX_VECTOR_OPS, Material,
-    MultiGradient, Palette, Ramp, Rect, ResizeEdge, RgbaImage, Scene, ScrollbarStyle, ShaderSpec,
-    ShaderUniforms, SliderStyle, Spacing, SurfaceCapabilities, SurfaceFormat, SurfaceStyle,
-    TabStyle, TextAlign, TextStyle, Theme, Typography, VectorIcon, VectorOp, VectorPaint,
-    WindowAction, WindowChrome, WindowDecorations, color, palette,
+    FlutedGlass, Gradient, IconMotion, IconProvider, IconRegistry, IconStyle, Interaction,
+    InteropStatus, LabelTone, LineCap, LiquidGlass, LiquidMotion, MAX_SVG_PATH_BYTES,
+    MAX_VECTOR_OPS, Material, MultiGradient, Palette, Ramp, Rect, ResizeEdge, RgbaImage, Scene,
+    ScrollbarStyle, ShaderSpec, ShaderUniforms, SliderStyle, Spacing, SpinnerVariant,
+    SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
+    Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
+    color, palette,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
@@ -49,14 +60,22 @@ pub use ui::{
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
     MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, Role, Row, ScrollArea,
-    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
-    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
-    Subject, Switch, Target, TextArea, TextChange, TextInput, Ui, Width,
+    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
+    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
+    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
+    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
+    TextInput, TextRun, Ui, Width,
 };
 
 #[doc(hidden)]
 pub mod __platform {
+    pub fn propose_dropped_file(
+        ui: &mut crate::Ui,
+        path: std::path::PathBuf,
+    ) -> Option<crate::ElementId> {
+        ui.propose_dropped_file(path)
+    }
+
     pub fn ime_allowed(ui: &crate::Ui) -> bool {
         ui.ime_allowed()
     }
@@ -71,6 +90,14 @@ pub mod __platform {
 
     pub fn dragging_slider(ui: &crate::Ui) -> bool {
         ui.dragging_slider()
+    }
+
+    pub fn is_pointer_dragging(ui: &crate::Ui) -> bool {
+        ui.is_pointer_dragging()
+    }
+
+    pub fn is_ambient_motion_only(ui: &crate::Ui) -> bool {
+        ui.is_ambient_motion_only()
     }
 
     pub fn hit_test(ui: &crate::Ui, x: i32, y: i32) -> bool {

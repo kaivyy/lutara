@@ -31,6 +31,7 @@ pub use hierarchy::{
 };
 pub use inspector::{
     InspectorGroup, InspectorProposal, InspectorRow, InspectorState, PropertyId, PropertyValue,
+    ScrubPrecision, parse_scrub_expression,
 };
 pub use linked::{LinkedFocus, LinkedInteraction};
 pub use node_graph::{

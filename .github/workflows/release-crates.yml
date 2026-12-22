@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Expected workspace prerelease version (e.g. 0.1.0-dev.5)"
+        description: "Expected workspace prerelease version (e.g. 0.1.0-dev.6)"
         required: true
         type: string
       mode:
@@ -26,7 +26,7 @@ on:
           - auth-check
           - publish
       confirm_publish:
-        description: "Required ONLY for mode=publish: type PUBLISH-<version> (e.g. PUBLISH-0.1.0-dev.5)"
+        description: "Required ONLY for mode=publish: type PUBLISH-<version> (e.g. PUBLISH-0.1.0-dev.6)"
         required: false
         default: ""
         type: string
@@ -72,7 +72,7 @@ jobs:
       - name: Verify provenance, feature isolation, and zero unsafe
         run: python3 tools/check-ci-isolation.py
       - name: Verify full workspace packaging
-        run: cargo package --workspace --locked
+        run: python3 tools/verify-packages.py --online
       - name: Dry-run publication order check
         run: |
           echo "Dry-run mode enabled. No OIDC token requested and no packages will be uploaded to crates.io."
@@ -181,7 +181,7 @@ jobs:
       - name: Verify full workspace packaging
         run: |
           unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
-          cargo package --workspace --locked
+          python3 tools/verify-packages.py --online --require-unpublished
       - name: Dry-run publication order check
         run: |
           unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN

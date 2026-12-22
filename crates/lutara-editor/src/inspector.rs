@@ -4,7 +4,17 @@
 //! enums, Vec2/Vec3/Vec4 with axis badges, RGBA/HSV colors, ranges, mixed-value
 //! multi-selection indicators, validation errors, read-only state, and reset actions.
 use lutara_core::Color;
+pub use lutara_core::parse_scrub_expression;
 use lutara_ui::Key;
+
+/// Precision multiplier preset for numeric property scrubbing (`0.1x`, `1x`, `10x`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScrubPrecision {
+    Fine,
+    #[default]
+    Normal,
+    Coarse,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PropertyId(pub u64);
@@ -120,6 +130,25 @@ impl InspectorState {
         delta_px: f64,
         fine: bool,
     ) -> Option<InspectorProposal> {
+        Self::scrub_number_scaled(
+            row,
+            origin_value,
+            delta_px,
+            if fine {
+                ScrubPrecision::Fine
+            } else {
+                ScrubPrecision::Normal
+            },
+        )
+    }
+
+    /// Scrub a numeric property with selectable precision (`Fine` 0.1x, `Normal` 1x, `Coarse` 10x).
+    pub fn scrub_number_scaled(
+        row: &InspectorRow,
+        origin_value: f64,
+        delta_px: f64,
+        precision: ScrubPrecision,
+    ) -> Option<InspectorProposal> {
         if row.read_only || !delta_px.is_finite() || !origin_value.is_finite() {
             return None;
         }
@@ -128,7 +157,11 @@ impl InspectorState {
             {
                 return None;
             }
-            let mult = if fine { 0.1 } else { 1.0 };
+            let mult = match precision {
+                ScrubPrecision::Fine => 0.1,
+                ScrubPrecision::Normal => 1.0,
+                ScrubPrecision::Coarse => 10.0,
+            };
             let raw = origin_value + delta_px * step * mult;
             let snapped = (raw / (step * mult).max(1e-9)).round() * (step * mult).max(1e-9);
             Some(InspectorProposal::SetNumber(
@@ -279,5 +312,38 @@ mod tests {
         st.handle_key(&groups, Key::ArrowDown);
         assert_eq!(st.focused, Some(PropertyId(2)));
         assert_eq!(st.handle_key(&groups, Key::Space), None);
+    }
+
+    #[test]
+    fn scrub_precision_and_expressions() {
+        let row = InspectorRow::new(
+            PropertyId(10),
+            "Width",
+            PropertyValue::Number {
+                value: 16.0,
+                min: 0.0,
+                max: 400.0,
+                step: 1.0,
+                unit: "px",
+            },
+        );
+        assert_eq!(
+            InspectorState::scrub_number_scaled(&row, 16.0, 2.0, ScrubPrecision::Fine),
+            Some(InspectorProposal::SetNumber(PropertyId(10), 16.2))
+        );
+        // Coarse snaps to multiples of `step * 10` (`36.0 -> 40.0`, `20.0 + 20.0 = 40.0`).
+        assert_eq!(
+            InspectorState::scrub_number_scaled(&row, 16.0, 2.0, ScrubPrecision::Coarse),
+            Some(InspectorProposal::SetNumber(PropertyId(10), 40.0))
+        );
+        assert_eq!(
+            InspectorState::scrub_number_scaled(&row, 20.0, 2.0, ScrubPrecision::Coarse),
+            Some(InspectorProposal::SetNumber(PropertyId(10), 40.0))
+        );
+        assert_eq!(
+            parse_scrub_expression("1.5rem", 16.0, Some("px")),
+            Some(24.0)
+        );
+        assert_eq!(parse_scrub_expression("+8", 16.0, Some("px")), Some(24.0));
     }
 }

@@ -50,13 +50,8 @@ impl TextEngine {
             style.surface.border.unwrap_or(colors.border)
         };
         let surface_fill = style.surface.fill.unwrap_or(colors.surface);
-        scene.rounded_rect(node.bounds, visible, radius, border_ink);
-        scene.rounded_rect(
-            node.bounds.inset(1),
-            visible,
-            radius.saturating_sub(1),
-            surface_fill,
-        );
+        let inner_r = radius.saturating_sub(1);
+        scene.rounded_rect(node.bounds.inset(1), visible, inner_r, surface_fill);
         if grid.accents.is_some() {
             ui.paint_accents(scene, index);
         }
@@ -140,18 +135,20 @@ impl TextEngine {
                     g.body_cells.top().saturating_add(rel as i32)
                 };
                 let row_rect = Rect::new(q_clip.left(), y, q_clip.right() - q_clip.left(), row_h);
-                if frozen_tint {
-                    let f_bg = if is_light {
-                        surface_fill.mix(colors.accent, 10)
-                    } else {
-                        surface_fill.mix(colors.accent, 18)
-                    };
-                    scene.rect(row_rect, q_clip, f_bg);
-                } else if r % 2 == 1 {
-                    scene.rect(row_rect, q_clip, zebra_fill);
-                }
-                if hover_cell.is_some_and(|h| h.row == r) {
-                    scene.rect(row_rect, q_clip, hover_fill);
+                if let Some(row_clip) = row_rect.intersect(q_clip) {
+                    if frozen_tint {
+                        let f_bg = if is_light {
+                            surface_fill.mix(colors.accent, 10)
+                        } else {
+                            surface_fill.mix(colors.accent, 18)
+                        };
+                        scene.rounded_rect(g.inner, row_clip, inner_r, f_bg);
+                    } else if r % 2 == 1 {
+                        scene.rounded_rect(g.inner, row_clip, inner_r, zebra_fill);
+                    }
+                    if hover_cell.is_some_and(|h| h.row == r) {
+                        scene.rounded_rect(g.inner, row_clip, inner_r, hover_fill);
+                    }
                 }
                 // Horizontal hairline
                 scene.rect(
@@ -429,7 +426,7 @@ impl TextEngine {
                 (0..g.frozen_rows, g.frozen_row_headers),
             ] {
                 if let Some(rc) = region.intersect(visible) {
-                    scene.rect(region, rc, row_hdr_fill);
+                    scene.rounded_rect(g.inner, rc, inner_r, row_hdr_fill);
                     for r in rows {
                         let row_top = grid.row_heights.top_of(r, grid.row_height);
                         let row_h = i32::from(grid.row_heights.height_of(r, grid.row_height));
@@ -485,7 +482,7 @@ impl TextEngine {
                 let Some(hc) = region.intersect(visible) else {
                     return Ok(());
                 };
-                scene.rect(region, hc, header_fill);
+                scene.rounded_rect(g.inner, hc, inner_r, header_fill);
                 let hover_h = st.and_then(|s| s.hover_header);
                 for c in cols {
                     let col_left = grid.col_offsets[c];
@@ -501,7 +498,7 @@ impl TextEngine {
                         continue;
                     };
                     if hover_h == Some(c) {
-                        scene.rect(hrect, cclip, hover_fill);
+                        scene.rounded_rect(g.inner, cclip, inner_r, hover_fill);
                     }
                     let meta = &grid.columns[c];
                     scratch.clear();
@@ -558,7 +555,7 @@ impl TextEngine {
                 paint_headers(self, 0..g.frozen_cols, g.frozen_col_headers)?;
             }
             if let Some(cc) = g.corner_header.intersect(visible) {
-                scene.rect(g.corner_header, cc, header_fill);
+                scene.rounded_rect(g.inner, cc, inner_r, header_fill);
                 let lh = muted_text.line_height();
                 let ty = g.corner_header.top().saturating_add(
                     ((g.corner_header.bottom() - g.corner_header.top()) - lh).max(0) / 2,
@@ -606,11 +603,15 @@ impl TextEngine {
             scene,
             &g,
             visible,
+            inner_r,
             colors.secondary,
             colors.muted,
             state.focused,
             colors.focus,
         );
+
+        // 6. Outer rounded frame drawn last so headers, cells, and dividers never clip corners.
+        scene.rounded_border(node.bounds, visible, radius, 1, border_ink);
 
         Ok(())
     }
@@ -644,10 +645,12 @@ fn paint_frozen_dividers(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_scrollbars(
     scene: &mut Scene,
     g: &GridGeometry,
     visible: Rect,
+    inner_r: u8,
     track: Color,
     thumb_idle: Color,
     focused: bool,
@@ -661,7 +664,7 @@ fn paint_scrollbars(
     if let Some(v) = g.v_scrollbar
         && let Some(vc) = v.intersect(visible)
     {
-        scene.rect(v, vc, track);
+        scene.rounded_rect(g.inner, vc, inner_r, track);
         let track_h = v.bottom().saturating_sub(v.top()).max(1) as u64;
         let view_h = g
             .body_cells
@@ -692,7 +695,7 @@ fn paint_scrollbars(
     if let Some(h) = g.h_scrollbar
         && let Some(hc) = h.intersect(visible)
     {
-        scene.rect(h, hc, track);
+        scene.rounded_rect(g.inner, hc, inner_r, track);
         let track_w = h.right().saturating_sub(h.left()).max(1) as u64;
         let view_w = g
             .body_cells

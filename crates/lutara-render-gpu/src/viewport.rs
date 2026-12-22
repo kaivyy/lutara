@@ -99,7 +99,7 @@ impl Renderer {
             layout: None,
             vertex: w::VertexState {
                 module: &module,
-                entry_point: Some("surface"),
+                entry_point: Some("surface_vs"),
                 compilation_options: Default::default(),
                 buffers: &[Some(w::VertexBufferLayout {
                     array_stride: 28,
@@ -109,7 +109,7 @@ impl Renderer {
             },
             fragment: Some(w::FragmentState {
                 module: &module,
-                entry_point: Some("shade"),
+                entry_point: Some("surface_fs"),
                 compilation_options: Default::default(),
                 targets: &[Some(w::ColorTargetState {
                     format: COLOR,
@@ -129,6 +129,7 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        drop(module);
 
         let wire_mod = device.create_shader_module(w::ShaderModuleDescriptor {
             label: Some("Lutara wireframe"),
@@ -180,6 +181,7 @@ impl Renderer {
         };
         let wire_pipeline = make_overlay_pipe("Lutara wireframe", true);
         let select_pipeline = make_overlay_pipe("Lutara triangle pick", false);
+        drop(wire_mod);
 
         let params = device.create_buffer(&w::BufferDescriptor {
             label: Some("Viewport transform"),
@@ -199,7 +201,14 @@ impl Renderer {
             usage: w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind = super::bind(device, &pipeline, &params);
+        let bind = device.create_bind_group(&w::BindGroupDescriptor {
+            label: Some("Viewport transform bind"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[w::BindGroupEntry {
+                binding: 0,
+                resource: params.as_entire_binding(),
+            }],
+        });
         let make_tint_bind = |pipe: &w::RenderPipeline, buf: &w::Buffer| {
             device.create_bind_group(&w::BindGroupDescriptor {
                 label: Some("Viewport overlay bind"),
@@ -226,11 +235,11 @@ impl Renderer {
                 include_str!("vertex.wgsl"),
                 r#"
             @group(0) @binding(1) var surface_texture: texture_2d<f32>;
-            @fragment fn composite(v: Vertex) -> @location(0) vec4f {
+            @fragment fn viewport_composite(v: Vertex) -> @location(0) vec4f {
                 return textureLoad(surface_texture,vec2i(v.mask_position),0);
             }"#
             ),
-            "composite",
+            "viewport_composite",
         );
         Self {
             pipeline,
@@ -341,6 +350,7 @@ impl Renderer {
         &mut self,
         d: &w::Device,
         q: &w::Queue,
+        spatial: &w::Buffer,
         encoder: &mut w::CommandEncoder,
         v: &Viewport,
         size: [u32; 2],
@@ -398,10 +408,16 @@ impl Renderer {
             let bind = d.create_bind_group(&w::BindGroupDescriptor {
                 label: Some("Surface color"),
                 layout: &self.overlay.get_bind_group_layout(0),
-                entries: &[w::BindGroupEntry {
-                    binding: 1,
-                    resource: w::BindingResource::TextureView(&color),
-                }],
+                entries: &[
+                    w::BindGroupEntry {
+                        binding: 1,
+                        resource: w::BindingResource::TextureView(&color),
+                    },
+                    w::BindGroupEntry {
+                        binding: 2,
+                        resource: spatial.as_entire_binding(),
+                    },
+                ],
             });
             self.targets = Some(Targets {
                 size,
@@ -502,5 +518,45 @@ impl Renderer {
         pass.set_pipeline(&self.overlay);
         pass.set_bind_group(0, &self.targets.as_ref().unwrap().bind, &[]);
         pass.draw(0..6, index..index + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WIRE_WGSL;
+
+    #[test]
+    fn viewport_wgsl_entry_points_are_descriptive() {
+        let surface_wgsl = include_str!("surface.wgsl");
+        let overlay_wgsl = concat!(
+            include_str!("vertex.wgsl"),
+            "\n@group(0) @binding(1) var surface_texture: texture_2d<f32>;\n@fragment fn viewport_composite(v: Vertex) -> @location(0) vec4f { return textureLoad(surface_texture,vec2i(v.mask_position),0); }"
+        );
+        for (name, src, expected) in [
+            (
+                "surface.wgsl",
+                surface_wgsl,
+                &["surface_vs", "surface_fs"][..],
+            ),
+            (
+                "viewport.rs::WIRE_WGSL",
+                WIRE_WGSL,
+                &["wire_vs", "wire_fs", "select_vs", "select_fs"],
+            ),
+            (
+                "viewport.rs::overlay",
+                overlay_wgsl,
+                &["viewport_composite"],
+            ),
+        ] {
+            assert!(
+                !src.contains("fn main(") && !src.contains("fn main ("),
+                "{name} must not define an ambiguous `main` WGSL entry point"
+            );
+            for ep in expected {
+                let needle = format!("fn {ep}(");
+                assert!(src.contains(&needle), "{name} missing entry point `{ep}`");
+            }
+        }
     }
 }

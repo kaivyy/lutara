@@ -1,6 +1,5 @@
 //! Phase 4E-A native-resolution (1280x800) visual qualification and workload
 //! benchmarks across CPU, Intel UHD 630 Vulkan, and Lavapipe Vulkan.
-use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -861,10 +860,9 @@ fn cpu_phase4ea_visuals_and_sizes() {
         std::mem::size_of::<HexSelection>(),
         std::mem::size_of::<Ui>(),
     );
-    let dir = std::env::var_os("LUTARA_4EA_CPU_DIR").map(PathBuf::from);
-    if let Some(d) = &dir {
-        std::fs::create_dir_all(d).unwrap();
-    }
+    let dir =
+        crate::capture_isolation::isolated_capture_dir("LUTARA_4EA_CPU_DIR", "cpu", "phase4ea")
+            .unwrap();
     build_all_4ea_scenes(|name, scene, uses_fx| {
         let mut surface = CpuSurface::new(W, H).unwrap();
         let t0 = Instant::now();
@@ -890,6 +888,9 @@ fn cpu_phase4ea_visuals_and_sizes() {
             surface.blur_scratch_bytes()
         );
     });
+    if let Some(d) = &dir {
+        crate::capture_isolation::write_capture_manifest(d).unwrap();
+    }
 }
 
 #[test]
@@ -899,9 +900,10 @@ fn gpu_phase4ea_visuals() {
     use lutara_render_gpu::offscreen::{
         OffscreenRenderer, process_cpu_ticks, report_process_usage,
     };
+    let slug = crate::capture_isolation::gpu_adapter_slug();
     let dir =
-        PathBuf::from(std::env::var_os("LUTARA_CAPTURE_DIR").expect("set LUTARA_CAPTURE_DIR"));
-    std::fs::create_dir_all(&dir).unwrap();
+        crate::capture_isolation::require_capture_dir("LUTARA_CAPTURE_DIR", &slug, "phase4ea")
+            .unwrap();
     let ticks = process_cpu_ticks().unwrap();
     let mut renderer = OffscreenRenderer::qualification().unwrap();
     build_all_4ea_scenes(|name, scene, uses_fx| {
@@ -928,6 +930,7 @@ fn gpu_phase4ea_visuals() {
         }
         eprintln!("gpu_4ea scene={name} size={W}x{H} first_us={first_us} fx_bytes={fx_bytes}");
     });
+    crate::capture_isolation::write_capture_manifest(&dir).unwrap();
     drop(renderer);
     report_process_usage(ticks).unwrap();
 }

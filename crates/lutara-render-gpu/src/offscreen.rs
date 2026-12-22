@@ -7,12 +7,13 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use lutara_core::Scene;
+use lutara_core::{MemoryDomainSnapshot, RestTier, Scene};
 
 use super::{BACKEND_NAME, SceneRenderer, gpu_instance, select_adapter, w};
 
 const FORMAT: w::TextureFormat = w::TextureFormat::Rgba8Unorm;
 pub const QUAD_BYTES: usize = super::QUAD_BYTES;
+pub const COMPACT_GLYPH_BYTES: usize = super::COMPACT_GLYPH_BYTES;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BufferSnapshot {
@@ -106,6 +107,30 @@ impl OffscreenRenderer {
 
     pub fn update_colors(&mut self, scene: &Scene) -> usize {
         self.0.update_colors(scene)
+    }
+
+    pub fn update_spatial_offsets(&mut self, scene: &Scene) -> usize {
+        self.0.update_spatial_offsets(scene)
+    }
+
+    pub fn apply_rest_tier(&mut self, tier: RestTier) {
+        self.0.apply_rest_tier(tier);
+    }
+
+    pub fn memory_domains(&self) -> MemoryDomainSnapshot {
+        self.0.memory_domains()
+    }
+
+    pub fn last_upload_bytes(&self) -> usize {
+        self.0.last_upload_bytes
+    }
+
+    pub fn last_compact_glyph_count(&self) -> usize {
+        self.0.batch.compact_glyphs.len() / COMPACT_GLYPH_BYTES
+    }
+
+    pub fn last_unique_mask_count(&self) -> usize {
+        self.0.batch.unique_masks
     }
 
     pub fn fx_allocations(&self) -> Option<u64> {
@@ -338,14 +363,14 @@ impl OffscreenCapture {
         slice.map_async(w::MapMode::Read, move |result| {
             let _ = send.send(result);
         });
-        scene_renderer.device.poll(w::PollType::Wait {
-            submission_index: Some(submission),
-            timeout: Some(Duration::from_secs(10)),
-        })?;
-        recv.try_recv()??;
-        let ready = started.elapsed();
-        let mapped = Instant::now();
-        let write = (|| -> std::io::Result<Duration> {
+        let readback = (|| -> Result<_, Box<dyn std::error::Error>> {
+            scene_renderer.device.poll(w::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(Duration::from_secs(10)),
+            })?;
+            recv.try_recv()??;
+            let ready = started.elapsed();
+            let mapped = Instant::now();
             let bytes = slice.get_mapped_range().map_err(std::io::Error::other)?;
             let ppm_started = Instant::now();
             let mut writer = writer()?;
@@ -355,25 +380,38 @@ impl OffscreenCapture {
                     .chunks_exact(4)
                     .zip(self.rgb.chunks_exact_mut(3))
                 {
-                    if let Some(a) = self.alpha {
-                        assert_eq!(rgba[3], a);
+                    if let Some(alpha) = self.alpha
+                        && rgba[3] != alpha
+                    {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "unexpected alpha in GPU readback",
+                        )
+                        .into());
                     }
                     rgb.copy_from_slice(&rgba[..3]);
                 }
                 writer.write_all(&self.rgb)?;
             }
             writer.flush()?;
-            Ok(ppm_started.elapsed())
+            Ok((ready, mapped.elapsed(), ppm_started.elapsed()))
         })();
         self.buffer.unmap();
+        let (ready, mapped, ppm) = match readback {
+            Ok(timing) => timing,
+            Err(error) => {
+                eprintln!("capture_error unmapped=true");
+                return Err(error);
+            }
+        };
         eprintln!(
             "capture {} record_us={} finish_submit_us={} ready_us={} mapped_us={} ppm_us={} unmapped=true",
             label.display(),
             record_time.as_micros(),
             submit_time.as_micros(),
             ready.as_micros(),
-            mapped.elapsed().as_micros(),
-            write?.as_micros(),
+            mapped.as_micros(),
+            ppm.as_micros(),
         );
         Ok(())
     }

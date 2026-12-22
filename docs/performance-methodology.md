@@ -4,7 +4,7 @@
 > 1. **Published `0.1.0-dev.2` (`crates.io` / tag `v0.1.0-dev.2`):** Supports portable logic/`editor`/`cpu-headless`/`visualization` across Linux, Windows, and macOS, while native desktop profiles (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`) enforce `compile_error!` guards outside Linux.
 > 2. **Unreleased `platform/windows-native` integration candidate:** Adds Win32/DX12 (`range-alloc 0.1.5`), `softbuffer 0.4.8` Win32/GDI, `arboard` (`clipboard-win 5.5.0`/`error-code 3.4.0` under scoped `BSL-1.0`), and `accesskit_windows 0.35.3` (`329` external lock pins); passed Session `0` offscreen DX12 (`W1–W4`), while physical Console Session `1+` interactive desktop verification stays open.
 > 3. **Experimental `P5-P0` research (`M0`–`M6` / `m3_16k`):** Isolated memory-floor, stress, descriptor-boundary, FXC startup, paired FX, and optional `W0–W7` reference measurements — outside `0.1.0-dev.2` production defaults.
-> 4. **`dev` Integration Baseline (outside `0.1.0-dev.2`):** Combines **experimental** `platform/windows-native` + unified `#[doc(hidden)] #[non_exhaustive]` `DevicePolicyInfo`/`AllocatorReportSummary` (`m3_16k`) + hardened `P5-A` measurement schema/runner ([benchmark-schema.md](benchmark-schema.md), `tools/bench/*`) + `P5-E2` concrete platform/paint outlining + **18-criteria `P5-F`** crate reevaluation (7 crates retained while tracking the **`~12–15 s`** incremental UI-edit split trigger) + `C6` canonical packaging (`homepage = "https://lutara.kaivylabs.com"`, `BSL-1.0-LICENSE` bundled, `tools/verify-packages.py`) + continuous security checks ([security.md](security.md)) + enabled Session `0` `windows-native-compile-and-unit` CI; `C0–C7, C9–C11` pass across Linux (`52/52`, `194/194 <= 3` RGB) and Windows Session `0` (`22/22`, `89` DX12 PPMs, `0` leaks across 50 reopens), `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`run 49884123327`), and **`0.1.0-dev.5`** adds Phase 4F (`161` terms, `LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle`, `CircularSlider`, `Color`/`color!()`, `9` declarative chart families) with `0` extra crates, while Console Session `1+` interactive desktop (`C8`), historical fair Rune comparator `G6` (`BLOCKED / NOT RUN`), and `0.1.0-dev.5` live publication remain open/separate.
+> 4. **`dev` Integration Baseline (outside `0.1.0-dev.2`):** Combines **experimental** `platform/windows-native` + unified `#[doc(hidden)] #[non_exhaustive]` `DevicePolicyInfo`/`AllocatorReportSummary` (`m3_16k`) + hardened `P5-A` measurement schema/runner ([benchmark-schema.md](benchmark-schema.md), `tools/bench/*`) + `P5-E2` concrete platform/paint outlining + **18-criteria `P5-F`** crate reevaluation (7 crates retained while tracking the **`~12–15 s`** incremental UI-edit split trigger) + `C6` canonical packaging (`homepage = "https://lutara.kaivylabs.com"`, `BSL-1.0-LICENSE` bundled, `tools/verify-packages.py --verify-extract`) + `ADR-004` Strategy B hardening & final closures (`97dd92c`..`881985c` -> `099dd36` / `f714ca1`: `src/capture_isolation.rs` `45` manifests, DRM client-ID dedup, 4-metric `100k x 128` upload accounting, Frame-1 skip & 8-byte `Fnv` ABA hashing, `macos-15-intel` CI `51121676722` `7/7` `success` + Security `51121676579` `4/4` `success`) + continuous security checks ([security.md](security.md)) + enabled Session `0` `windows-native-compile-and-unit` CI; `C0–C7, C9–C11` pass across Linux (`52/52`, `194/194 <= 3` RGB) and Windows Session `0` (`22/22`, `89` DX12 PPMs, `0` leaks across 50 reopens), `0.1.0-dev.4` completed `7/7` crates.io OIDC publication (`run 49884123327`), and **`0.1.0-dev.5`** adds Phase 4F (`161` terms, `LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle`, `CircularSlider`, `Color`/`color!()`, `9` declarative chart families) with `0` extra crates, while Console Session `1+` interactive desktop (`C8`), historical fair Rune comparator `G6` (`BLOCKED / NOT RUN`), and `0.1.0-dev.6` owner visual acceptance/release authorization remain open. The seven-package `0.1.0-dev.5` preview remains the active published version (run `50085157986`).
 > 5. **Planned research (`P5-A`..`P5-I`, `P5-E1..P5-E3`, `P5-R`):** Measurement-gated Phase 5 engineering roadmap; targets remain research objectives rather than guaranteed runtime numbers.
 
 ## 1. Non-Equivalence of OS Memory and GPU Counters
@@ -125,7 +125,7 @@ Measurements on physical `Intel(R) Core(TM) i3-8100T` + `Intel(R) UHD Graphics 6
   - **Master `P5-P0` closure, DX12 reopen lifecycle, `P5-E2` outlining & post-`P5-E2` `P5-F` reevaluation (`C0–C11` verified):** Paired 7-round DX12 runs (`OffscreenRenderer::device_policy()` == `m3_16k` `4..8 MiB` / `16_384`, `allocator_report_summary()` reserved `20.00 MiB` at `S8_settled`) dropped `GPUProcessMemory.SharedUsage` from `78.82 MiB` back to **`0.00 MiB` (`0 B`)** at `after_drop` in all 7 rounds while proving bimodal `144 vs 223 MiB` PeakWS originates from async Intel DX12 UMD / FXC GC timing; `1/10/25/50` reopen sweeps confirmed `0` Lutara leaks (`priv_commit` plateau `71.04 -> 73.99 MiB`, `+0.06 MiB`/reopen, handles `224 -> 171`, `-57.07 MiB` settle decay within `500–2000 ms`). Adopting `P5-E2` (`E2-A` + `E2-C`; `E2-B` reverted cleanly) cut downstream `native_gallery` example compile `-82.6%` (`10.61 s -> 1.85–1.89 s`, overall `36.12 s -> 29.69–30.11 s`), cut `TextEngine::append_ui` `-12.5%` rel / `-29.1%` dbg (`55,119 -> 48,236 B`), and shrunk `cpu_window_counter` by `-52,712 B`, grounding the **18-criteria `P5-F`** decision to retain 7 crates today (preserving the `~12–15 s` incremental UI-edit split trigger).
   - **Windows CPU binary & historical `G6` correction:** `platform/windows-native` Windows `cpu_window_counter.exe` measured **`3.82 MiB` (`4,006,400 B`)** (`native_counter.exe` `8.25 MiB` / `8,652,288 B`) vs isolated Rune `hello-floor` (`b32a1b13...`) `31.05 MiB` (`32,559,616 B`). In Session `0`, `hello-floor` CPU-only (`RUNE_CPU_FIRST=only`) measured `6.10–6.45 MiB` `WorkingSetPrivate` vs Lutara `cpu_window_counter.exe` `1.86 MiB`, while Rune GPU modes fell back to CPU in Session `0` (`0x80070005`, `0.16 MiB` GPU Shared) — therefore historical fair competitor comparison **`G6`** is explicitly reconciled as **`BLOCKED / NOT RUN`** (`W0–W7` fair DX12 comparison belongs to future Console Session `1+` / `P5-H`). Interactive Console Session `1+` (`C8`) stays **`BLOCKED`** where Console Session `1` belongs to a different account SID (`sid_match == false`: `ssh_rid=1007` != `console_rid=1001`) until executed directly inside the owner's Console Session `1+`.
 
-## Phase 4F development (`0.1.0-dev.5` prepared)
+## Phase 4F development after public dev.5
 
 Compare the same profile and target for a clean and warm counter, schedule,
 report queue and editor workload. Separate process startup and file output
@@ -136,3 +136,153 @@ follows 4F, before Phase 4D.
 ## Phase 4F picker & chart workload notes (`0.1.0-dev.5`)
 
 Separate query filtering (up to 128 records) from viewport mounting. Measure calendar replacement, input and paint separately. Never reuse a target across archived source revisions.
+
+### UI edit experiment after ce0948f
+
+Keep the normal release profile for qualification. To iterate on the UI in
+an optimized build, reuse one local target directory and run
+
+```sh
+cargo build --locked --offline -j1 --release --features cpu-headless --example cpu_gallery --timings --config profile.release.package.lutara-ui.incremental=true
+```
+
+On one Linux host the same two layout edits (clamp a gap, then restore it)
+took 34.068 and 34.477 s using the standard release profile, 18.741 and
+18.323 s with this override. These are supervised wall times including storage
+sampling. Cargo attributed 11.84 and 11.70 s to the UI unit with incremental
+reuse. Cache population still costs time and disk. The two observations do
+not establish a portable threshold. Keep the first build, unchanged build,
+changed compilation, downstream compilation and linker measurements separate.
+
+A private experiment placed the UI foundation below charts, plot and workspace
+in a separate compilation unit. Editing that foundation rebuilt both units.
+The same edits took 34.725 and 33.782 s. This workload does not support a new
+published crate. Leaf-only edit costs and other platforms remain separate gates.
+
+For repeated edits to both a UI library and its example, the more effective
+local override in this trial was workspace-wide incremental compilation.
+
+```sh
+cargo build --release --locked --offline -j1 --features cpu-headless --example cpu_gallery --timings --config profile.release.incremental=true
+```
+
+The same layout changes on ce0948f took 12.633 and 12.714 s under supervision.
+Cargo's downstream example unit fell from 5.76/5.61 s to 0.24/0.25 s and
+lutara-ui took 11.10/11.26 s. This is an iteration command. Keep release CI
+and distribution builds on the standard profile. Reusing an incremental
+target requires writable local storage. A new cache has an initial cost.
+
+### Local edit loop and compiler provenance
+
+Use the workspace MSRV or a compatible newer toolchain. Record `rustc -Vv`
+**inside the build supervisor** and check Cargo's target metadata. An interactive
+shell can select a different toolchain. The shell printed 1.99.1 during the
+post-ce0948f report. Both retained target fingerprints and the supervised compiler
+identify 1.100.1. This corrects the compiler label on the earlier local timings.
+Do not lower the MSRV or use `--ignore-rust-version`.
+
+For a short, renderer-free development loop from a checkout with attributed notes,
+repeat this command after edits. Keep the target directory stable.
+
+```sh
+cargo build --release --locked --offline -j1 --example rich_text --config profile.release.incremental=true
+```
+
+Omit the override for distribution. Compare different profiles in separate
+targets. Include cache creation and disk cost, no-op checks, application edits,
+UI edits and final executable size. A change to history depth in a disposable
+benchmark checkout is an invalidation probe only. The framework limit stays 16.
+
+### Layout and capture measurements after 8cbfaf3
+
+Compare the same form at a fixed origin and translated by one logical pixel,
+with unchanged field contents, identical engine identity and equal wrapping width.
+Include a fresh solve after width, height, alignment or gap changes. Report flat
+forms separately from nested, wrapped, virtualized and intrinsic layouts.
+For the CPU fixture time scene construction, rendering, PPM conversion, writes
+and process lifetime separately. Writes to a null device exercise syscall cost,
+while tmpfs runs also copy bytes and create files. Neither measures disk latency.
+Use process-specific VmHWM samples when the launcher sets a common wait4 floor.
+
+In twelve paired optimized runs on one Linux host, CPU process time for 63
+frames including tmpfs output went from 206.065 to 191.256 ms (medians).
+The in-memory PPM conversion probe went from 59.698 to 37.774 ms. The render
+samples had high variance. These figures describe capture throughput, with
+no corresponding claim about desktop frame rate.
+
+A separate scratch experiment alternated 480 and 180 pixel blur widths on
+a 480 × 240 surface, then held the smaller width and removed the effect.
+Twofold shrinking retained 44,160 instead of 115,200 bytes while small but
+changed capacity 81 times instead of twice over 100 frames. Keep fourfold
+shrinking and release on removal. The tile experiment replayed all ordered
+rounded rectangles into a translated surface and checked the complete output.
+A full-size tile added a copy. Backdrop dependencies, damage propagation,
+animation and arbitrary clips still require validation before partial redraw
+can enter the renderer.
+
+For a separate renderer-free check on `332efee`, build the `rich_text`
+example with `--no-default-features` using a new target for each profile.
+Edit the label and restore it, then change history depth from 16 to 15
+**in the disposable copy only** and restore it. The observed values below
+are supervised wall seconds on one Linux i3-8100T host (Rust 1.100.1).
+The app row uses Cargo's own seconds because the supervisor's sampling
+interval dominates subsecond tasks.
+
+| Work | Standard release | Incremental override |
+| --- | ---: | ---: |
+| Empty target, one build | 24.708 | 27.127 |
+| Warm no-op | 1.334 | 1.337 |
+| Label edit / restore, Cargo only | 0.46 / 0.53 | 0.22 / 0.22 |
+| Document edit / restore | 21.343 / 22.361 | 4.195 / 4.273 |
+| Incremental directory after restore, allocated bytes | 4,096 | 70,602,752 |
+| Stripped example, bytes | 843,992 | 858,584 |
+
+The two examples measure different feature graphs and edit locations.
+Keep the earlier CPU capture workload as its own series. These observations
+support a local iteration option, with no change to the release profile.
+
+### Post-2026-12-22 Rune Re-Audit Methodology & Bounded Experiment Proposals
+
+The read-only audit of `anomalyco/rune@6d6ee55d6` reinforces three strict measurement rules for Phase 5 (`P5-A`..`P5-I`, `P5-R1`..`P5-R9`):
+
+1. **Five-domain memory separation (`MemoryDomain`):** Always report and never conflate (a) OS process Private Working Set / Linux PSS, (b) Rust heap live bytes vs allocator retention, (c) Lutara logical GPU/CPU cache bytes, (d) `wgpu`/`gpu-allocator` suballocated vs reserved backing blocks, and (e) WDDM/DRM driver & swapchain residency. Direct DX12 cannot eliminate WDDM driver/swapchain floors (~60 MB bare on discrete RTX at 480×320 in upstream claims); dropping below the driver floor requires `desktop-cpu` (zero D3D12 device) or opt-in `release_gpu_when_minimized(after)`.
+2. **Upstream claims vs. verified evidence:** Upstream Rune `examples/hello-floor/README.md` figures (`22.2–23.3 MB` Intel Iris Xe, `69.1–70.1 MB` RTX, `9.5–9.7 MB` `RUNE_CPU_FIRST=only`) are pre-direct-DX12 `wgpu`-era single-run author claims (Nov 25, 2026) with no post-direct-DX12 re-measurement in-tree; Rune's `research/35-wgpu-vulkan-dx12-cost.md` measured `< 0.1 ms` `wgpu` overhead on Vulkan/DX12 software drivers and no paired real-hardware Vulkan/DX12 benchmarks exist comparing shipped direct backends against `wgpu`. Treat upstream claims strictly as hypotheses, never as Lutara proof.
+3. **Bounded Phase 5 experiment queue (Strategy B, zero `unsafe`, zero new dependencies):**
+   - **`EXP-1` (`P5-C`/`P5-P0`):** Measure opt-in `release_gpu_when_minimized(after)` Private Working Set and `GPUProcessMemory.SharedUsage` recovery on physical Linux desktop and Windows Console Session `1+` (once authorized SSH access resumes) vs settled `m3_16k` idle.
+   - **`EXP-2` (`P5-C`/`P5-E1`):** Compare Lutara's current `4x` shrink + immediate drop on removal against a delayed two-stage FSM (`4x` immediate OR two consecutive `<= 50%` idle rest ticks) on alternating blur/atlas resize workloads to eliminate the 81-resize churn observed in `post-8cbfaf3`.
+   - **`EXP-3` (`P5-B`/`P5-D`):** Prototype compact 24 B glyph instancing + 4 KiB style uniform table and a 256×48 B GPU `SpatialNode` scroll table on `100k` `DataGrid` and `RichTextEditor` workloads, measuring upload bytes, GPU pass time, and pixel parity (`<= 3` RGB).
+   - **`EXP-4` (`P5-D`/`P5-R3`):** Prototype 2-frame priming + `BackdropPrefixSig` prefix-proven halo exemption and 3-tier `LayerPartialMode` hazard soundness (`DisjointOnly`/`SelfContained`/`Pointwise`) before admitting retained partial redraw to production, plus startup-vs-auxiliary `wgpu::PipelineCache` cold-start testing (skipping proprietary NVIDIA `GLCache`).
+   - **`EXP-5` (`P5-F`/`P5-E2`):** Measure `#[inline]` removal on cold drop/builder arms, `Cargo.toml` dev/test per-package optimization splits (`debug = "line-tables-only"`, Windows `rust-lld`), and compile-time `size_of` locks without changing the 7-crate release graph or release optimization profile.
+   - **`EXP-6` (`P5-H`, blocked on physical Windows Console Session `1+`):** When authorized physical desktop access resumes, run matched Console Session `1+` `W0`/`W1` comparisons between Lutara (`m3_16k` DX12 + `desktop-cpu`) and pinned Rune (`6d6ee55d6`) on identical adapter, window dimensions, pinned font, and five-domain counters.
+
+### Measured Strategy B Results (`dev` `b8e9784`..`ecacdc3`, Release Verification)
+
+| Experiment / Gate | Hardware / Backend | Measured Outcome (`tests/phase5_strategy_b.rs` & CLI/Xvfb) |
+| --- | --- | --- |
+| `EXP-1` Lifecycle & 20-cycle minimize/restore | Core FSM + Intel UHD 630 + Lavapipe | `cycles=20 final_generation=41`; Intel active `logical=237928 B`, `alloc=2859048 B`, `reserved=12582912 B`, `rss=36216832 B`, `pss=32369664 B`, `drm=36642816 B`; `20`-cycle Vulkan PASS on Intel (`alloc_flat=2859048 B`) & Lavapipe (`alloc_flat=2793216 B`) |
+| `EXP-2` Staged shrink (`480 <-> 180` px) | Core FSM + CPU + Intel UHD 630 + Lavapipe | FSM `80 -> 2` allocs (`settled_bytes=44160`); CPU `alt_allocs=1 settled_allocs=2` (`7200 -> 3000 B`); GPU `alt_allocs=1 settled_allocs=2` (`468000 -> 192120 B`) |
+| `EXP-3` Compact `28 B` glyphs + mask dedup + `32 B` spatial scroll | Intel UHD 630 + Lavapipe | `DataGrid`: `63588 -> 25428 B` (`-60.0%`, `410` glyphs / `71` unique masks, max RGB delta `2` Intel / `1` Lavapipe); `RichTextEditor`: `56844 -> 24576 B` (`-56.8%`, `409` glyphs / `165` masks, delta `1`); `SpatialTable` scroll: `128988 -> 32 B` (`99.98%` update drop, delta `1` Intel / `0` Lavapipe) |
+| `EXP-4` Sound CPU partial redraw (`1280x800`) | Linux CPU release (`--release`) | `full_median_us=6091` vs `partial_median_us=9` (`676.78x` speedup; conservative 2-frame priming & backdrop/halo fallback; `0` byte delta vs full render oracle) |
+| `EXP-5` Binaries & incremental edit timings | Linux `rustc 1.100.1` (`dev` vs `line-tables-only`) | Stripped release examples: `editor_toolkit` `744,200 B`, `cpu_counter` `4,224,632 B`, `cpu_gallery` `4,913,160 B`, `cpu_window_counter` `6,737,336 B`, `native_counter` `11,400,720 B`; `rich_text` incremental `0.23s` (`dev`) vs `0.18s` (`line-tables-only`), `cpu_gallery` `0.56s` (`dev`) vs `9.31s` (first `line-tables-only` link) |
+| `Xvfb` hover coalescing & parity | Linux X11 Xvfb + Intel (`3.69 s`) + Lavapipe (`12.69 s`) | `cpu_window_counter --trace`: `coalesced_cursor_moves=30`, `self_redraws=0`, `redraws=1`, `resources released window_state=true`; `11/11` existing GPU offscreen suites PASS (`--test-threads=1`) |
+| `EXP-6` & `kiviTuner` `6A/6B` | Windows `BLOCKED`; Linux `kiviTuner@660aba9` (`migration/lutara`) | `EXP-6`: **BLOCKED** (credential remediation pending). Initial `pilot-lutara` (`ecacdc3`): `6,673,184 B` stripped, `VmRSS=12,920 KiB`, `Pss=10,861 KiB`, `3/3` pilot & `18/18` `kivi-core` tests (`0` root `Cargo.lock` diff; Linux CPU/Xvfb read-only fixture only; Tauri runtime RAM not benchmarked) |
+
+### Hardened Strategy B & 3-Trial Paired Follow-Up (`dev` `97dd92c`..`881985c`, `kiviTuner@e361a5a`)
+
+| Workload / Suite | Conditions & Scope | Measured Outcome (`--release` / 3-Trial `-j2` / Xvfb) |
+| --- | --- | --- |
+| `EXP-1..4` stress & 17-hazard oracle | Parallel isolated `--release` (`tests/phase5_strategy_b.rs`, `c548a68`); no `--test-threads=1` | `exp1_gpu_stress` `25` cycles + multi-window isolated (`0` delta; Intel `rss=36,601,856 B` / `pss=32,745,472 B` / `alloc=2,854,952 B`; Lavapipe `rss=216,231,936 B` / `alloc=2,754,560 B`); `exp2_stress` `slow_changes=1`; `exp3_gpu_stress` `100k x 128` grid `-68.4%` (`delta=2` Intel / `1` Lavapipe), `80`-color (`delta <= 1`), `70`-spatial HiDPI `1.5x` (`delta=0`), dense scroll `32 B`; `exp4_17_hazard_classes=PASS` (`0 B` delta), `exp4_cpu_1280x800` `6,144 -> 9 us` (`682.67x`) |
+| Parallel visual parity (`4129a69` / `881985c`) | CPU `--lib` (`22/22`) + Intel UHD 630 & Lavapipe `--lib` (`11/11`) & `component_pixels` (`10/10`) without `--test-threads=1` | `45` isolated SHA-256 manifests / `584` files verified cleanly via `sha256sum -c` (`9` `cpu`, `18` `vulkan-intel-8086-3e91`, `18` `vulkan-lavapipe`, `0` cross-suite overwrites) |
+| `EXP-5` 3-trial paired build benchmarks (`-j2`) | `rustc 1.100.1` Linux isolated bench target (`dev` full vs `line-tables-only`; release `CARGO_INCREMENTAL=0` vs `1`) | Target size `-41.2%` (`1,894,020,152 -> 1,112,877,813 B`), `warm_cpu_gallery_link` `-74.7%` (`13.0451 -> 3.2985 s`), `edit_rich_text` med `0.8452 -> 0.5320 s`, `edit_cpu_gallery` med `0.8734 -> 0.6087 s`, release incremental `rich_text` edit `-51.5%` (`0.5894 -> 0.2857 s`), stripped release examples `1.02`–`6.48 MiB` |
+| Xvfb `SoftPresenter` incremental & lifecycle | `cpu_window_counter`, `custom_chrome`, `workspace_windows` (`--trace`, `Escape` exit `0`) | `cpu_window_counter`: Frame 1 `Full` (`366 us`, `57/57`) -> Frame 3/4 `Partial dirty_rects=1 replayed=5/58 render_us=25`/`24`, `coalesced_cursor_moves=4`, `idle_frames_delta=0`, `resources released window_state=true`; `custom_chrome` & `workspace_windows`: `self_redraws=0` |
+| `kiviTuner` hardened pilot (`e361a5a`) | `pilot-lutara` (`["desktop-cpu", "visualization"]`, `245` pkg lock, pinned `881985c`, 3-trial `--headless-bench` `1200x760`) | Unstripped `9,328,472 B` / stripped **`6,679,792 B` (`6.37 MiB`)**; 3-run median `VmRSS=12,812 KiB`, `VmHWM=12,812 KiB`, `Pss=10,691 KiB`; `11/11` zero-warning pilot & `54/54` domain unit tests PASS; Xvfb trace `2` frames (`3493`/`2061 us`), `resources released window_state=true`, `Escape` exit `0` |
+
+### Final Targeted Pre-`0.1.0-dev.6` Closures (`dev` `099dd36` / `f714ca1`, `kiviTuner@a4885e1`)
+
+| Finding / Workload | Methodology & Scope | Measured Outcome |
+| --- | --- | --- |
+| **4A · Intel DRM residency** | `drm-client-id:` deduplicated in `sample_os_memory_domains`; 5x isolated `--exact` + sequential Intel UHD 630 | Flat **`drm = 15,241,216 B` (`14.54 MiB`, `0 B` variance)**, `logical = 237,928 B`, `alloc = 2,859,048 B`, `reserved = 12,582,912 B`, `rss = 23,375,872..23,732,224 B`, `pss = 19,722,240..20,040,704 B`, `after15_logical = 237,928 B`. Earlier `34.94 -> 49.41 MiB` was parallel multi-test process-wide DRM aggregation (`drm = 33,509,376 B` parallel), not a framework leak |
+| **4B · `100k x 128` DataGrid uploads** | Separated 4 upload metrics on Intel UHD 630 & Lavapipe (`tests/phase5_strategy_b.rs`) | Initial: `151,084 -> 47,704 B` (**`-68.4%`**); glyph-only (incl. style uniform): `142,744 -> 39,364 B` (**`-72.4%`**); incremental scroll: dense `71,128 -> 32 B` (**`-99.96%`**) / canonical `128,988 -> 32 B` (**`-99.98%`**); total combined: `293,340 -> 66,388 B` (**`-77.4%`**). RGB delta `<= 2` Intel / `<= 1` Lavapipe |
+| **4C · Partial redraw & no-op** | Skipped unused Frame-1 fingerprinting (`Cold -> Priming`) + safe 8-byte `chunks_exact(8)` `Fnv::write_bytes` | `exp4_17_hazard_classes=PASS` (`0 B` delta), `exp4_cpu_1280x800` `6,358 -> 10 us` (`635.80x`); live Xvfb `cpu_window_counter` `mode=Partial dirty_rects=1 replayed=5/58 render_us=21`/`21`, `coalesced_cursor_moves=10`, `Escape` exit `0` |
+| **Paired `kiviTuner` (`ecacdc3` vs `099dd36`)** | LKG `660aba9` (`ecacdc3`) vs local `a4885e1` (`099dd36`, 3-trial `--headless-bench` `1200x760`, CPU) | LKG: `3/3` pilot, `VmRSS=12,952 KiB`, `Pss=10,671 KiB`, `inc_tab_us=1,820`, unprimed `inc_noop_us=1,042..5,536 us` (`Full`). Candidate `a4885e1`: `6,688,688 B` stripped, `11/11` pilot + `54/54` domain tests, `VmRSS=12,964 KiB`, `Pss=10,855 KiB`, `inc_tab_us=1,604 us`, primed `RedrawMode::Unchanged` **`77..211 us` (`12.9x–25.1x` vs `warm_us`)** |
+| **Visual parity & CI (`f714ca1`)** | Parallel CPU/Intel/Lavapipe capture suites + GitHub Actions `CI`/`Security` | `45` manifests / `584` files `sha256sum -c` PASS; `Lutara-dev6-final-visual-review.zip` (`8,352,274 B` / `7.97 MiB`, `29/29` verified); CI `51121676722` **`7/7` `success`** (incl. `macos-15-intel`); Security `51121676579` **`4/4` `success`** |

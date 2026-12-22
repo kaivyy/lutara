@@ -3,14 +3,21 @@
 pub mod canvas;
 
 mod accent;
+pub mod damage;
 mod glass;
+mod shadow;
 use std::io::{self, Write};
+
+pub use damage::{FallbackReason, PartialRedrawStats, RedrawMode};
 
 use lutara_core::internal::{
     Crop, Effect, Paint as Command, gradient_kind, gradient_sample, image_pixels, rect_from_edges,
-    scene_paint,
+    scene_paint, scene_paint_spatial_ids, scene_spatial_groups,
 };
-use lutara_core::{Color, Gradient, Ramp, Rect, Scene};
+use lutara_core::{
+    Color, Gradient, MemoryDomainSnapshot, Ramp, Rect, RestTier, Scene, ShrinkAction, SpatialGroup,
+    StagedShrink,
+};
 use tiny_skia::{Paint, Pixmap, PremultipliedColorU8, Transform};
 
 const CPU_FX_CAP_BYTES: usize = 4 * 1024 * 1024;
@@ -19,6 +26,9 @@ const CPU_FX_CAP_BYTES: usize = 4 * 1024 * 1024;
 pub struct CpuSurface {
     pixels: Pixmap,
     scratch: Box<[[u8; 4]]>,
+    scratch_shrink: StagedShrink,
+    scratch_allocations: u64,
+    damage: Option<damage::DamageState>,
 }
 
 impl CpuSurface {
@@ -36,11 +46,72 @@ impl CpuSurface {
         Ok(Self {
             pixels,
             scratch: Box::default(),
+            scratch_shrink: StagedShrink::default(),
+            scratch_allocations: 0,
+            damage: None,
         })
     }
 
     pub fn capabilities() -> lutara_core::SurfaceCapabilities {
         lutara_core::SurfaceCapabilities::cpu_software()
+    }
+
+    /// Number of scratch buffer allocation/reallocation/release transitions (`EXP-2`).
+    pub fn scratch_allocations(&self) -> u64 {
+        self.scratch_allocations
+    }
+
+    /// Five-domain memory accounting snapshot for this CPU surface (`P5-A`).
+    pub fn memory_domains(&self) -> MemoryDomainSnapshot {
+        let logical = self.pixels.data().len() as u64 + self.blur_scratch_bytes() as u64;
+        MemoryDomainSnapshot::logical_only(logical)
+    }
+
+    /// Apply a three-tier resource reclamation level (`EXP-1` / `EXP-2`).
+    pub fn apply_rest_tier(&mut self, tier: RestTier) {
+        match tier {
+            RestTier::Active => {}
+            RestTier::TrimUnused => {
+                if let Some(d) = &mut self.damage {
+                    d.trim_to_fit();
+                }
+            }
+            RestTier::GiveBackUnused => {
+                self.trim_effects();
+                if let Some(d) = &mut self.damage {
+                    d.trim_to_fit();
+                }
+            }
+            RestTier::GiveBackAll => {
+                self.trim_effects();
+                self.damage = None;
+            }
+        }
+    }
+
+    /// Clear retained partial-redraw command history (`EXP-4`).
+    pub fn reset_damage_history(&mut self) {
+        if let Some(d) = &mut self.damage {
+            d.reset();
+        }
+    }
+
+    pub(crate) fn ensure_scratch(&mut self, grid_count: usize) {
+        match self.scratch_shrink.evaluate(self.scratch.len(), grid_count) {
+            ShrinkAction::Keep => {}
+            ShrinkAction::Grow | ShrinkAction::Shrink => {
+                if grid_count == 0 {
+                    if !self.scratch.is_empty() {
+                        self.scratch = Box::default();
+                        self.scratch_allocations += 1;
+                    }
+                } else {
+                    self.scratch = Box::default();
+                    self.scratch = vec![[0; 4]; grid_count].into_boxed_slice();
+                    self.scratch_allocations += 1;
+                }
+            }
+        }
     }
 
     pub fn render(&mut self, scene: &Scene) {
@@ -55,49 +126,237 @@ impl CpuSurface {
         } else {
             1.0
         };
+        if let Some(d) = &mut self.damage {
+            d.reset();
+        }
+        let width = self.pixels.width();
+        let height = self.pixels.height();
+        let viewport = Rect::new(0, 0, width as i32, height as i32);
         self.pixels.fill(tiny_skia::Color::TRANSPARENT);
         let mut had_backdrop = false;
-        self.render_commands(scene_paint(scene), (0, 0), scale, &mut had_backdrop);
+        self.render_commands(
+            scene_paint(scene),
+            scene_spatial_groups(scene),
+            scene_paint_spatial_ids(scene),
+            (0, 0),
+            viewport,
+            scale,
+            &mut had_backdrop,
+            None,
+        );
         if !had_backdrop && !self.scratch.is_empty() {
             self.trim_effects();
         }
     }
 
+    /// Conservative, formally sound partial redraw (`EXP-4`).
+    ///
+    /// Falls back automatically to a full redraw during 2-frame priming, on viewport/scale or
+    /// spatial-group changes, when dirty area exceeds 45% of the viewport, or whenever any
+    /// dirty region overlaps a `Backdrop` (`BackdropBlur`, `LiquidGlass`, `FlutedGlass`) or
+    /// foreground-blur sampling halo. Always produces pixels byte-identical to
+    /// [`Self::render_scaled`].
+    pub fn render_incremental(&mut self, scene: &Scene, scale: f32) -> PartialRedrawStats {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale.clamp(0.5, 4.0)
+        } else {
+            1.0
+        };
+        let width = self.pixels.width();
+        let height = self.pixels.height();
+        let cmds = scene_paint(scene);
+        let spatial_groups = scene_spatial_groups(scene);
+        let spatial_ids = scene_paint_spatial_ids(scene);
+        let decision = self
+            .damage
+            .get_or_insert_with(damage::DamageState::default)
+            .plan(scene, width, height, scale);
+        match decision {
+            damage::DamageDecision::Unchanged {
+                total_pixels,
+                commands_total,
+            } => PartialRedrawStats {
+                mode: RedrawMode::Unchanged,
+                dirty_rects: 0,
+                dirty_pixels: 0,
+                total_pixels,
+                commands_replayed: 0,
+                commands_total,
+                fallback: None,
+            },
+            damage::DamageDecision::Full {
+                reason,
+                total_pixels,
+            } => {
+                let viewport = Rect::new(0, 0, width as i32, height as i32);
+                self.pixels.fill(tiny_skia::Color::TRANSPARENT);
+                let mut had_backdrop = false;
+                self.render_commands(
+                    cmds,
+                    spatial_groups,
+                    spatial_ids,
+                    (0, 0),
+                    viewport,
+                    scale,
+                    &mut had_backdrop,
+                    None,
+                );
+                if !had_backdrop && !self.scratch.is_empty() {
+                    self.trim_effects();
+                }
+                PartialRedrawStats {
+                    mode: RedrawMode::Full,
+                    dirty_rects: 1,
+                    dirty_pixels: total_pixels,
+                    total_pixels,
+                    commands_replayed: cmds.len(),
+                    commands_total: cmds.len(),
+                    fallback: Some(reason),
+                }
+            }
+            damage::DamageDecision::Partial {
+                rects,
+                dirty_pixels,
+                total_pixels,
+            } => {
+                let mut replayed = 0usize;
+                for &dirty_rect in &rects {
+                    clear_rect(&mut self.pixels, dirty_rect);
+                    let mut had_backdrop = false;
+                    let count = self.render_commands(
+                        cmds,
+                        spatial_groups,
+                        spatial_ids,
+                        (0, 0),
+                        dirty_rect,
+                        scale,
+                        &mut had_backdrop,
+                        Some(dirty_rect),
+                    );
+                    replayed += count;
+                }
+                PartialRedrawStats {
+                    mode: RedrawMode::Partial,
+                    dirty_rects: rects.len(),
+                    dirty_pixels,
+                    total_pixels,
+                    commands_replayed: replayed,
+                    commands_total: cmds.len(),
+                    fallback: None,
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn render_commands(
         &mut self,
         cmds: &[Command],
+        spatial_groups: &[SpatialGroup],
+        spatial_ids: &[u8],
         origin_shift: (i32, i32),
+        viewport: Rect,
         scale: f32,
         had_backdrop: &mut bool,
-    ) {
+        partial_clip: Option<Rect>,
+    ) -> usize {
         let unit = (scale - 1.0).abs() <= f32::EPSILON;
         let (sx_off, sy_off) = origin_shift;
-        let phys = |r: Rect| -> Rect {
-            if unit && sx_off == 0 && sy_off == 0 {
-                r
-            } else {
-                let [l, t, ri, b] = r.edges().map(|v| {
+        let width = self.pixels.width();
+        let height = self.pixels.height();
+        let mut replayed = 0usize;
+        let mut i = 0;
+        while i < cmds.len() {
+            let cmd_idx = i;
+            let cmd = &cmds[i];
+            i += 1;
+            let sid = spatial_ids.get(cmd_idx).copied().unwrap_or(0);
+            let group = spatial_groups.get(usize::from(sid)).copied();
+            let (gdx, gdy) = match group {
+                Some(g) if g.offset != [0, 0] => {
+                    if unit {
+                        (g.offset[0], g.offset[1])
+                    } else {
+                        (
+                            (g.offset[0] as f32 * scale).round() as i32,
+                            (g.offset[1] as f32 * scale).round() as i32,
+                        )
+                    }
+                }
+                _ => (0, 0),
+            };
+            let phys = |r: Rect| -> Rect {
+                if unit && sx_off == 0 && sy_off == 0 && gdx == 0 && gdy == 0 {
+                    r
+                } else {
+                    let [l, t, ri, b] = r.edges().map(|v| {
+                        if unit {
+                            v
+                        } else {
+                            (v as f32 * scale).round() as i32
+                        }
+                    });
+                    rect_from_edges(
+                        l.saturating_add(gdx).saturating_sub(sx_off),
+                        t.saturating_add(gdy).saturating_sub(sy_off),
+                        ri.saturating_add(gdx).saturating_sub(sx_off),
+                        b.saturating_add(gdy).saturating_sub(sy_off),
+                    )
+                }
+            };
+            let cmd_viewport = if let Some(gc) = group.and_then(|g| g.clip) {
+                let [l, t, ri, b] = gc.edges().map(|v| {
                     if unit {
                         v
                     } else {
                         (v as f32 * scale).round() as i32
                     }
                 });
-                rect_from_edges(
+                let gcr = rect_from_edges(
                     l.saturating_sub(sx_off),
                     t.saturating_sub(sy_off),
                     ri.saturating_sub(sx_off),
                     b.saturating_sub(sy_off),
-                )
+                );
+                let Some(iv) = viewport.intersect(gcr) else {
+                    continue;
+                };
+                iv
+            } else {
+                viewport
+            };
+            if let Some(pclip) = partial_clip
+                && let Some(d) = &self.damage
+                && let Some(cb) = d.command_bounds(cmd_idx)
+                && cb.intersect(pclip).is_none()
+            {
+                if matches!(
+                    cmd,
+                    Command::Effect {
+                        effect: Effect::LayerBegin(_),
+                        ..
+                    }
+                ) {
+                    // Skip matching layer body when entire layer lies outside dirty rect.
+                    let mut end = cmds.len();
+                    for (j, next) in cmds[i..].iter().enumerate() {
+                        if matches!(
+                            next,
+                            Command::Effect {
+                                effect: Effect::LayerEnd,
+                                ..
+                            }
+                        ) {
+                            end = i + j;
+                            break;
+                        }
+                    }
+                    i = (end + 1).min(cmds.len());
+                }
+                continue;
             }
-        };
-        let width = self.pixels.width();
-        let height = self.pixels.height();
-        let viewport = Rect::new(0, 0, width as i32, height as i32);
-        let mut i = 0;
-        while i < cmds.len() {
-            let cmd = &cmds[i];
-            i += 1;
+            replayed += 1;
+            let viewport = cmd_viewport;
             match cmd {
                 Command::Effect {
                     bounds,
@@ -145,18 +404,19 @@ impl CpuSurface {
                             {
                                 *had_backdrop = true;
                                 let mut nested_backdrop = false;
+                                let layer_vp = Rect::new(0, 0, cw as i32, ch as i32);
                                 layer.render_commands(
                                     &cmds[start..end],
+                                    spatial_groups,
+                                    &spatial_ids
+                                        [start.min(spatial_ids.len())..end.min(spatial_ids.len())],
                                     (crop.origin[0] as i32, crop.origin[1] as i32),
+                                    layer_vp,
                                     scale,
                                     &mut nested_backdrop,
+                                    None,
                                 );
-                                if self.scratch.len() < grid_count
-                                    || self.scratch.len() > grid_count.saturating_mul(4)
-                                {
-                                    self.trim_effects();
-                                    self.scratch = vec![[0; 4]; grid_count].into_boxed_slice();
-                                }
+                                self.ensure_scratch(grid_count);
                                 let local_crop = Crop {
                                     origin: [0, 0],
                                     size: crop.size,
@@ -225,6 +485,18 @@ impl CpuSurface {
                         *had_backdrop = true;
                         let r_px = (f32::from(*radius) * scale).round().min(255.0) as u8;
                         self.glass(bounds, area, r_px, *blur, *optics, scale);
+                        continue;
+                    }
+                    if let Effect::Shadow(softness) = effect {
+                        shadow::paint(
+                            &mut self.pixels,
+                            bounds,
+                            area,
+                            *radius,
+                            *softness,
+                            *color,
+                            scale,
+                        );
                         continue;
                     }
                     if let Effect::ExternalSurface(surf) = effect
@@ -370,6 +642,7 @@ impl CpuSurface {
                             let (ink, coverage) = match effect {
                                 Effect::Accent(_)
                                 | Effect::Backdrop(..)
+                                | Effect::Shadow(_)
                                 | Effect::LayerBegin(_)
                                 | Effect::LayerEnd => unreachable!(),
                                 Effect::CustomShader(mat) => {
@@ -431,25 +704,6 @@ impl CpuSurface {
                                         continue;
                                     }
                                     (*color, cov)
-                                }
-                                Effect::Shadow(blur) => {
-                                    let b_px = (f32::from(*blur) * scale).max(0.5);
-                                    if distance <= -b_px {
-                                        let dst = &mut pixels[row + x as usize];
-                                        *dst = over(*dst, *color, 255);
-                                        continue;
-                                    }
-                                    let t = (0.5 - 0.5 * distance / b_px).clamp(0.0, 1.0);
-                                    if t <= 0.0 {
-                                        continue;
-                                    }
-                                    // Narrow contact and broader ambient lobes share the same SDF.
-                                    let contact = (3. * t - 1.).clamp(0., 1.);
-                                    (
-                                        *color,
-                                        0.55 * t * t * (3. - 2. * t)
-                                            + 0.45 * contact * contact * (3. - 2. * contact),
-                                    )
                                 }
                                 Effect::Gradient(g) => {
                                     let cov = (0.5 - distance).clamp(0.0, 1.0);
@@ -617,10 +871,10 @@ impl CpuSurface {
                     if (*mask_scale - scale).abs() <= 1e-4 {
                         let [sbl, sbt, sbr, sbb] = bounds.edges();
                         let shifted = rect_from_edges(
-                            sbl.saturating_sub(sx_off),
-                            sbt.saturating_sub(sy_off),
-                            sbr.saturating_sub(sx_off),
-                            sbb.saturating_sub(sy_off),
+                            sbl.saturating_add(gdx).saturating_sub(sx_off),
+                            sbt.saturating_add(gdy).saturating_sub(sy_off),
+                            sbr.saturating_add(gdx).saturating_sub(sx_off),
+                            sbb.saturating_add(gdy).saturating_sub(sy_off),
                         );
                         if let Some(visible) = shifted
                             .intersect(phys_clip)
@@ -651,10 +905,10 @@ impl CpuSurface {
                             continue;
                         }
                         let dst_bounds = rect_from_edges(
-                            (sbl as f32 * ratio).round() as i32 - sx_off,
-                            (sbt as f32 * ratio).round() as i32 - sy_off,
-                            (sbr as f32 * ratio).round() as i32 - sx_off,
-                            (sbb as f32 * ratio).round() as i32 - sy_off,
+                            (sbl as f32 * ratio).round() as i32 + gdx - sx_off,
+                            (sbt as f32 * ratio).round() as i32 + gdy - sy_off,
+                            (sbr as f32 * ratio).round() as i32 + gdx - sx_off,
+                            (sbb as f32 * ratio).round() as i32 + gdy - sy_off,
                         );
                         if let Some(visible) = dst_bounds
                             .intersect(phys_clip)
@@ -689,6 +943,7 @@ impl CpuSurface {
                 }
             }
         }
+        replayed
     }
 
     pub fn rgba(&self) -> &[u8] {
@@ -714,15 +969,33 @@ impl CpuSurface {
             self.pixels.width(),
             self.pixels.height()
         )?;
-        let mut row = Vec::with_capacity(self.pixels.width() as usize * 3);
+        let mut row = vec![0; self.pixels.width() as usize * 3];
         for pixels in self.rgba().chunks_exact(self.pixels.width() as usize * 4) {
-            row.clear();
-            for pixel in pixels.chunks_exact(4) {
-                row.extend_from_slice(&pixel[..3]);
+            for (rgb, rgba) in row.chunks_exact_mut(3).zip(pixels.chunks_exact(4)) {
+                rgb.copy_from_slice(&rgba[..3]);
             }
             output.write_all(&row)?;
         }
         Ok(())
+    }
+}
+
+fn clear_rect(pixels: &mut Pixmap, rect: Rect) {
+    let width = pixels.width() as usize;
+    let height = pixels.height() as usize;
+    let [l, t, r, b] = rect.edges();
+    let x0 = l.max(0) as usize;
+    let y0 = t.max(0) as usize;
+    let x1 = (r.max(0) as usize).min(width);
+    let y1 = (b.max(0) as usize).min(height);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let zero = PremultipliedColorU8::TRANSPARENT;
+    let slice = pixels.pixels_mut();
+    for y in y0..y1 {
+        let row = y * width;
+        slice[row + x0..row + x1].fill(zero);
     }
 }
 

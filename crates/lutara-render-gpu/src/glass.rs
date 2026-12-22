@@ -2,7 +2,7 @@
 //! The second pass reads the original again for exact translucent edge coverage.
 use super::{MAX_UPLOAD, w};
 use lutara_core::internal::{BackdropOptics, Crop, backdrop_parts, rect_from_edges};
-use lutara_core::{BackdropBlur, Color, Rect};
+use lutara_core::{BackdropBlur, Color, Rect, ShrinkAction, StagedShrink};
 
 const CAP: u64 = 16 * 1024 * 1024;
 const STRIP_PIXELS: u32 = 2 * 1024 * 1024;
@@ -328,6 +328,7 @@ pub(super) struct Compositor {
     glass: w::RenderPipeline,
     fg_blur: w::RenderPipeline,
     pool: Option<Pool>,
+    shrink: StagedShrink,
     pub(super) allocations: u64,
 }
 impl Compositor {
@@ -342,7 +343,7 @@ impl Compositor {
                 layout: None,
                 vertex: w::VertexState {
                     module: &module,
-                    entry_point: Some("vs"),
+                    entry_point: Some("glass_vs"),
                     compilation_options: Default::default(),
                     buffers: &[],
                 },
@@ -363,20 +364,37 @@ impl Compositor {
                 cache: None,
             })
         };
+        let down = pipeline("glass_down", None);
+        let glass = pipeline("glass_main", None);
+        let fg_blur = pipeline(
+            "glass_fg_blur",
+            Some(w::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        );
+        drop(module);
         Self {
             format,
-            down: pipeline("down", None),
-            glass: pipeline("glass", None),
-            fg_blur: pipeline("fg_blur", Some(w::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+            down,
+            glass,
+            fg_blur,
             pool: None,
+            shrink: StagedShrink::default(),
             allocations: 0,
         }
     }
     fn prepare(&mut self, device: &w::Device, masks: &w::Buffer, need: Sizes) {
-        if self.pool.as_ref().is_some_and(|p| {
-            p.masks == *masks && p.sizes.fits(need) && p.sizes.bytes() <= need.bytes() * 4
-        }) {
-            return;
+        if let Some(p) = self.pool.as_ref()
+            && p.masks == *masks
+            && p.sizes.fits(need)
+        {
+            match self
+                .shrink
+                .evaluate(p.sizes.bytes() as usize, need.bytes() as usize)
+            {
+                ShrinkAction::Keep => return,
+                ShrinkAction::Grow | ShrinkAction::Shrink => {}
+            }
+        } else {
+            self.shrink.reset();
         }
         // Release both texture references and bindings before allocating replacements.
         self.pool = None;
@@ -435,6 +453,7 @@ impl Compositor {
     }
     pub fn trim(&mut self) {
         self.pool = None;
+        self.shrink.reset();
     }
     pub fn bytes(&self) -> u64 {
         self.pool.as_ref().map_or(0, |p| p.sizes.bytes())
@@ -463,7 +482,7 @@ impl Compositor {
         for job in &plan.jobs {
             match job.kind {
                 JobKind::Backdrop { index, strip } => {
-                    if start == 0 || start < index {
+                    if start == 0 || start <= index {
                         base(encoder, start..index, None);
                         passes += 1;
                     }
@@ -535,7 +554,7 @@ impl Compositor {
                     start: l_start,
                     end: l_end,
                 } => {
-                    if start == 0 || start < l_start {
+                    if start == 0 || start <= l_start {
                         base(encoder, start..l_start, None);
                         passes += 1;
                     }
@@ -579,7 +598,7 @@ impl Compositor {
                 }
             }
         }
-        if start < count {
+        if start <= count {
             base(encoder, start..count, None);
             passes += 1;
         }

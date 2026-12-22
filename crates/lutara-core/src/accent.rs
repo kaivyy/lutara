@@ -248,6 +248,74 @@ impl Light {
         a.0.intensity = 0.72;
         a
     }
+    /// Diagonal specular sheen clipped cleanly to rounded bounds. Static by default (0 idle redraws).
+    pub fn sheen() -> Self {
+        let mut a = Accent::new(Kind::Sheen);
+        a.colors[0] = Color::WHITE;
+        a.themed = false;
+        a.points[0] = [0.35, 0.5];
+        a.width = 0.16;
+        a.amplitude = 0.38;
+        a.intensity = 0.45;
+        Self(a)
+    }
+    /// Pointer-responsive rounded border spotlight that also illuminates adjacent grid tiles.
+    pub fn border_spot() -> Self {
+        let mut a = Accent::new(Kind::BorderSpot);
+        a.points[0] = [0.5, 0.5];
+        a.radius = 140.;
+        a.width = 1.5;
+        a.inner = 0.18;
+        a.intensity = 0.85;
+        a.follow = true;
+        Self(a)
+    }
+    /// Static rounded border spotlight pinned at fractional bounds coordinates.
+    pub fn border_spot_at(x: f32, y: f32) -> Self {
+        let mut a = Self::border_spot();
+        a.0.follow = false;
+        a.0.points[0] = [x, y].map(|v| bounded(v, -4., 5.));
+        a
+    }
+    /// Specular sheen half-width as a fraction of card width (`0.04..=0.6`).
+    pub fn band_width(mut self, fraction: f32) -> Self {
+        self.0.width = bounded(fraction, 0.04, 0.6);
+        self
+    }
+    /// Diagonal slope of the sheen streak (`-1.5..=1.5`).
+    pub fn slant(mut self, skew: f32) -> Self {
+        if skew.is_finite() {
+            self.0.amplitude = skew.clamp(-1.5, 1.5);
+        }
+        self
+    }
+    /// Horizontal placement for a static `Light::sheen()` (`0.0..=1.0`).
+    pub fn position(mut self, t: f32) -> Self {
+        self.0.points[0][0] = bounded(t, 0., 1.);
+        self
+    }
+    /// One-shot eased sweep across the surface (`100..=5000` ms), settling to zero idle redraws.
+    pub fn sweep(mut self, ms: u16) -> Self {
+        self.0.duration = ms.clamp(100, 5000);
+        self.0.speed = 0.;
+        self
+    }
+    /// Opt-in continuous sheen cadence (`0.0..=4.0` cycles/sec). Frozen under reduced motion.
+    pub fn animate(mut self, cycles_per_sec: f32) -> Self {
+        self.0.speed = bounded(cycles_per_sec, 0., 4.);
+        self.0.duration = 0;
+        self
+    }
+    /// Border highlight thickness in logical pixels for `Light::border_spot` (`0.75..=6.0`).
+    pub fn thickness(mut self, pixels: f32) -> Self {
+        self.0.width = bounded(pixels, 0.75, 6.);
+        self
+    }
+    /// Soft interior wash factor inside `Light::border_spot` (`0.0..=1.0`).
+    pub fn inner_wash(mut self, amount: f32) -> Self {
+        self.0.inner = bounded(amount, 0., 1.);
+        self
+    }
     pub fn color(mut self, color: Color) -> Self {
         self.0.colors[0] = color;
         self.0.themed = false;
@@ -605,6 +673,8 @@ pub enum Kind {
     LiquidMetal = 9,
     Iridescent = 10,
     Plastic = 11,
+    Sheen = 12,
+    BorderSpot = 13,
 }
 
 impl Accent {
@@ -700,11 +770,24 @@ impl Field {
             (elapsed as f32 / a.duration as f32).min(1.)
         };
         let envelope = if a.duration == 0 {
-            1.
+            if (self.kind == Kind::Sheen && a.speed > 0. && reduced)
+                || (self.kind == Kind::BorderSpot && a.follow && (pointer.is_none() || reduced))
+            {
+                0.
+            } else {
+                1.
+            }
         } else {
             match self.kind {
                 Kind::Border | Kind::Arc => (1. - u) * (1. - u),
                 Kind::Ripple => 1. - u,
+                Kind::Sheen => {
+                    if reduced || u >= 1. {
+                        0.
+                    } else {
+                        (u * std::f32::consts::PI).sin()
+                    }
+                }
                 _ => 4. * u * (1. - u),
             }
         };
@@ -730,6 +813,18 @@ impl Field {
             * bounded(gain, 0., 2.);
         self.progress = match self.kind {
             Kind::Ripple => u,
+            Kind::Sheen if a.duration > 0 => {
+                if u <= 0. {
+                    0.
+                } else if u >= 1. {
+                    1.
+                } else {
+                    let denom = 1.0 - (-10.0_f32).exp2();
+                    ((1.0 - (-10.0 * u).exp2()) / denom).clamp(0., 1.)
+                }
+            }
+            Kind::Sheen if a.speed > 0. => flow.rem_euclid(1.),
+            Kind::Sheen => a.points[0][0],
             Kind::Aura => flow.rem_euclid(1.),
             Kind::LiquidMetal | Kind::Iridescent => flow,
             _ => u,
@@ -920,14 +1015,17 @@ impl Scene {
 }
 
 pub fn follows(a: &Accent) -> bool {
-    a.follow
+    a.follow && a.kind != Kind::BorderSpot
+}
+pub fn follows_nearby(a: &Accent) -> Option<f32> {
+    (a.follow && a.kind == Kind::BorderSpot).then_some(a.radius)
 }
 pub fn running(a: &Accent, elapsed: u64) -> bool {
     let animated_grain = a.kind == Kind::Mesh && a.amplitude > 0.0 && a.flicker > 0.0;
     let animated_drift = a.kind == Kind::Mesh && a.fork_length > 0.0 && a.speed > 0.0;
     let continuous = match a.kind {
         Kind::Mesh => animated_grain || animated_drift,
-        Kind::Plastic | Kind::Soft | Kind::Neon => false,
+        Kind::Plastic | Kind::Soft | Kind::Neon | Kind::BorderSpot => false,
         Kind::Aura => a.speed != 0.,
         _ => a.speed > 0.,
     };
@@ -1067,7 +1165,7 @@ pub fn emit(
     });
     field.update(a, 0, None, 1.);
     scene.accents += 1;
-    scene.paint.push(Paint::Effect {
+    scene.push_paint(Paint::Effect {
         bounds: b,
         visible,
         radius,
@@ -1180,5 +1278,48 @@ mod tests {
         );
         assert_eq!(Glow::soft().radius(f32::INFINITY).0.radius, 1.);
         assert_eq!(Light::rim(f32::NAN, 1.).0.points[0], [-0.6, -0.8]);
+    }
+
+    #[test]
+    fn sheen_and_border_spot_defaults_bounds_and_lifecycle() {
+        let s = Light::sheen();
+        assert_eq!(s.0.kind, Kind::Sheen);
+        assert!(!running(&s.0, 0));
+        assert!(!follows(&s.0));
+
+        let swept = s.sweep(50).band_width(9.0).slant(9.0).position(9.0);
+        assert_eq!(swept.0.duration, 100);
+        assert!((swept.0.width - 0.6).abs() < 1e-6);
+        assert!((swept.0.amplitude - 1.5).abs() < 1e-6);
+        assert!((swept.0.points[0][0] - 1.0).abs() < 1e-6);
+        assert!(running(&swept.0, 0));
+        assert!(!running(&swept.0, 100));
+
+        let mut sf = field_for(swept);
+        sf.update(&swept.0, 100, None, 1.0);
+        assert_eq!(sf.strength, 0.0);
+        sf.update(&swept.0, u64::MAX, None, 1.0);
+        assert_eq!(sf.strength, 0.0);
+
+        let bs = Light::border_spot().thickness(99.0).inner_wash(9.0);
+        assert_eq!(bs.0.kind, Kind::BorderSpot);
+        assert!(!running(&bs.0, 0));
+        assert!(follows_nearby(&bs.0).is_some());
+        assert!(!follows(&bs.0));
+        assert!((bs.0.width - 6.0).abs() < 1e-6);
+        assert!((bs.0.inner - 1.0).abs() < 1e-6);
+
+        let mut bsf = field_for(bs);
+        bsf.update(&bs.0, 0, None, 1.0);
+        assert_eq!(bsf.strength, 0.0);
+        bsf.update(&bs.0, 0, Some([0.4, 0.6]), 1.0);
+        assert!(bsf.strength > 0.0);
+        bsf.update(&bs.0, u64::MAX, Some([0.4, 0.6]), 1.0);
+        assert_eq!(bsf.strength, 0.0);
+
+        let pinned = Light::border_spot_at(0.25, 0.75);
+        assert!(follows_nearby(&pinned.0).is_none());
+        let pf = field_for(pinned);
+        assert!(pf.strength > 0.0);
     }
 }

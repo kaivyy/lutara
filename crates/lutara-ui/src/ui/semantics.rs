@@ -9,6 +9,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub struct Target {
     id: ElementId,
     revision: u64,
+    read_only: bool,
+}
+
+impl Target {
+    /// Whether the mounted text field or hex view was read-only when inspected.
+    pub fn is_read_only(self) -> bool {
+        self.read_only
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -475,6 +483,7 @@ impl Ui {
                         && self.drawings.iter().any(|d| {
                             d.owner()
                                 == Target {
+                                    read_only: false,
                                     id,
                                     revision: self.revision,
                                 }
@@ -686,6 +695,13 @@ impl Ui {
                     parent,
                     actions,
                     target: Target {
+                        read_only: match &node.leaf.appearance {
+                            components::Appearance::HexView(hex) => !hex.editable,
+                            components::Appearance::TextInput(field) => {
+                                field.decor.as_ref().is_some_and(|d| d.read_only)
+                            }
+                            _ => false,
+                        },
                         id,
                         revision: self.revision,
                     },
@@ -706,7 +722,10 @@ impl Ui {
                         components::Appearance::Entry(selected) => id.option.map(|_| selected),
                         components::Appearance::Item { selected } => selected,
                         components::Appearance::Custom(ref c) => c.selected,
-                        _ => None,
+                        _ => node
+                            .leaf
+                            .button_extras()
+                            .and_then(|extras| extras.calendar_day.map(|(_, selected)| selected)),
                     },
                     option: id.option,
                     current: spec
@@ -727,7 +746,11 @@ impl Ui {
                     }),
                     id: node.leaf.id,
                     role: node.leaf.id.role,
-                    label: &node.leaf.text,
+                    label: node
+                        .leaf
+                        .button_extras()
+                        .and_then(|extras| extras.accessible_name.as_deref())
+                        .unwrap_or(&node.leaf.text),
                     bounds: if is_group {
                         group.visible_bounds?
                     } else {

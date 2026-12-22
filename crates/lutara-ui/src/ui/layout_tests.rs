@@ -365,3 +365,39 @@ fn capped_column_and_inset_fixed_cells_respect_alignment() {
     let cells: Vec<_> = ui.semantics().map(|n| n.bounds.edges()).collect();
     assert_eq!(cells, [[220, 0, 320, 24], [225, 29, 315, 53]]);
 }
+
+#[test]
+fn flat_replacement_reuses_only_compatible_geometry() {
+    let build = |width, gap, flipped| {
+        let (a, b) = if flipped { ("b", "a") } else { ("a", "b") };
+        Column::new("panel", Rect::new(4, 5, width, 50))
+            .spacing(2, gap)
+            .button(Button::themed(a, "First"))
+            .button(Button::themed(b, "Second"))
+    };
+    let mut ui = Ui::default();
+    for (w, g, flip, reused) in [
+        (100, 2, false, false),
+        (100, 2, true, true),
+        (95, 2, true, false),
+        (95, 8, false, false),
+    ] {
+        ui.set_view(build(w, g, flip));
+        let mut fresh = Ui::default();
+        fresh.set_view(build(w, g, flip));
+        assert_eq!(ui.layout.solve_counts.mounted == 0, reused);
+        for (n, m) in ui.layout.nodes.iter().zip(&fresh.layout.nodes) {
+            assert_eq!(
+                (n.bounds, n.visible, n.leaf.id),
+                (m.bounds, m.visible, m.leaf.id)
+            );
+        }
+    }
+    ui.set_view(
+        Column::new("panel", Rect::new(4, 5, 95, 50))
+            .spacing(2, 8)
+            .text_area(TextArea::new("a", "Text", "", 3))
+            .button(Button::themed("b", "Second")),
+    );
+    assert_ne!(ui.layout.solve_counts.mounted, 0);
+}

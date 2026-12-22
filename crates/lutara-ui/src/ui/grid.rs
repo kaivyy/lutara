@@ -1909,7 +1909,9 @@ impl Ui {
         let g = grid.geometry(bounds, sx, sy);
         let (nsx, nsy) = grid.reveal_scroll(&g, clamped);
         let st = self.grids.get_mut(id);
-        let changed_sel = st.focus != Some(clamped) || st.ranges.is_empty() || extend;
+        // Collapsing a range changes the selection even when its endpoint stays focused.
+        let changed_sel =
+            st.focus != Some(clamped) || st.ranges != [CellRange::single(clamped)] || extend;
         if extend {
             st.extend_to(clamped);
         } else {
