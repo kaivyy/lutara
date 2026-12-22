@@ -11,7 +11,11 @@ impl CpuSurface {
         self.scratch.len() * 4
     }
     pub fn trim_effects(&mut self) {
-        self.scratch = Box::default();
+        if !self.scratch.is_empty() {
+            self.scratch = Box::default();
+            self.scratch_allocations += 1;
+        }
+        self.scratch_shrink.reset();
     }
 
     pub(super) fn glass(
@@ -40,10 +44,7 @@ impl CpuSurface {
         let crop = Crop::new(area, [w, h], step, 0).expect("CPU surface fits reduced grid");
         if step != 0 {
             let count = (crop.grid[0] * crop.grid[1]) as usize;
-            if self.scratch.len() < count || self.scratch.len() > count.saturating_mul(4) {
-                self.trim_effects();
-                self.scratch = vec![[0; 4]; count].into_boxed_slice();
-            }
+            self.ensure_scratch(count);
             reduce(self.pixels.data(), w, crop, &mut self.scratch);
         }
         let [bl, bt, br, bb] = b.edges();

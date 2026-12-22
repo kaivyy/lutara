@@ -10,6 +10,7 @@ mod fx;
 mod icon;
 mod image;
 pub mod interop;
+mod lifecycle;
 mod scene;
 mod scrub;
 pub mod shader;
@@ -29,7 +30,14 @@ pub use interop::{
     ColorSpace, ExternalSurface, InteropStatus, MAX_EXTERNAL_SURFACES, SurfaceCapabilities,
     SurfaceFormat,
 };
-pub use scene::{Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, Rect, Scene};
+pub use lifecycle::{
+    ActivityKind, LifecycleAction, LifecyclePolicy, MemoryDomainSnapshot, ResourceLifecycle,
+    RestTier, ShrinkAction, StagedShrink,
+};
+pub use scene::{
+    Color, EffectDiagnostic, EffectLimit, EffectOutcome, Gradient, MAX_SPATIAL_GROUPS, Rect, Scene,
+    SpatialGroup,
+};
 pub use scrub::parse_scrub_expression;
 pub use shader::{
     CustomMaterial, MAX_CUSTOM_SHADERS_PER_SCENE, MAX_SHADER_SOURCE_BYTES,
@@ -108,6 +116,14 @@ pub mod internal {
 
     pub fn scene_motion(scene: &crate::Scene) -> &[(usize, usize, Option<u8>)] {
         &scene.motion
+    }
+
+    pub fn scene_spatial_groups(scene: &crate::Scene) -> &[crate::SpatialGroup] {
+        scene.spatial_groups()
+    }
+
+    pub fn scene_paint_spatial_ids(scene: &crate::Scene) -> &[u8] {
+        scene.paint_spatial_ids()
     }
 
     pub fn scene_paint_capacity_bytes(scene: &crate::Scene) -> usize {

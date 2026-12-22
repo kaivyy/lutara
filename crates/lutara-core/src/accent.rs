@@ -1165,7 +1165,7 @@ pub fn emit(
     });
     field.update(a, 0, None, 1.);
     scene.accents += 1;
-    scene.paint.push(Paint::Effect {
+    scene.push_paint(Paint::Effect {
         bounds: b,
         visible,
         radius,
