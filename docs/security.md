@@ -54,3 +54,15 @@ prerelease requirements, package contents and metadata. The live preflight
 checks every package version on crates.io before upload and stops on a collision
 or an inconclusive response. Dry-run packaging keeps its separate scope. A
 workspace upload proceeds in dependency order and may fail partway.
+
+Pre-dev.6 packaging and security hardening (`881985c`) adds offline unpacked
+consumer verification across all `7` workspace crates via
+`tools/verify-packages.py --verify-extract` (`642,945 B` total archives, `0`
+manifest warnings), excludes non-published test/capture helpers
+(`src/capture_isolation.rs` and crate integration `tests/**`) from `.crate`
+tarballs, extends `find_sensitive_match` checks with CGNAT IPv4 regex and PEM
+header guards (unit-tested in `tools/test_workspace.py`), and validates clean
+`git archive HEAD` trees under `gitleaks`, `cargo-deny`, and `cargo-audit`
+(RustSec advisory DB checked `2026-12-22`: `0` CVEs, `4` triaged unmaintained
+transitive notices `ttf-parser 0.25.1`, `zbus_names 4.3.5`, `zvariant 5.15.1`,
+`zvariant_derive 5.15.1`).
