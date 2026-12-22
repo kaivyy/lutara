@@ -55,14 +55,19 @@ checks every package version on crates.io before upload and stops on a collision
 or an inconclusive response. Dry-run packaging keeps its separate scope. A
 workspace upload proceeds in dependency order and may fail partway.
 
-Pre-dev.6 packaging and security hardening (`881985c`) adds offline unpacked
+Pre-dev.6 packaging and security hardening (`881985c` -> `099dd36` / `f714ca1`) adds offline unpacked
 consumer verification across all `7` workspace crates via
-`tools/verify-packages.py --verify-extract` (`642,945 B` total archives, `0`
-manifest warnings), excludes non-published test/capture helpers
-(`src/capture_isolation.rs` and crate integration `tests/**`) from `.crate`
-tarballs, extends `find_sensitive_match` checks with CGNAT IPv4 regex and PEM
-header guards (unit-tested in `tools/test_workspace.py`), and validates clean
-`git archive HEAD` trees under `gitleaks`, `cargo-deny`, and `cargo-audit`
-(RustSec advisory DB checked `2026-12-22`: `0` CVEs, `4` triaged unmaintained
-transitive notices `ttf-parser 0.25.1`, `zbus_names 4.3.5`, `zvariant 5.15.1`,
-`zvariant_derive 5.15.1`).
+`tools/verify-packages.py --verify-extract` (`642,945 B` at `881985c`;
+scratch `0.1.0-dev.6` preflight `644,206 B`, `0` manifest warnings), excludes
+non-published test/capture helpers (`src/capture_isolation.rs` and crate
+integration `tests/**`) from `.crate` tarballs, extends `find_sensitive_match`
+checks with CGNAT IPv4 regex and PEM header guards (unit-tested in
+`tools/test_workspace.py`), and validates clean `git archive HEAD` trees under
+`gitleaks`, `cargo-deny`, and `cargo-audit` (RustSec advisory DB
+`e333f6553aec20a43f15246f83b2054bc0b64ca2`, checked `2026-12-22`: `0` CVEs,
+`4` triaged unmaintained transitive notices `ttf-parser 0.25.1`,
+`zbus_names 4.3.5`, `zvariant 5.15.1`, `zvariant_derive 5.15.1`).
+Residual privacy audit (Finding 4E) confirmed `0` leaks in source archives,
+`.crate` packages, `gitleaks dir` (`6.21 MB`), and `gitleaks git` (`71`
+commits); historical GitHub web merge commit metadata and unreachable
+server-side commit cache entries remain documented for owner decision.
