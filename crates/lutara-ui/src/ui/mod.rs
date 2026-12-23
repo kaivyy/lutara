@@ -358,6 +358,7 @@ pub struct Ui {
     revision: u64,
     open: Vec<overlay::Open>,
     command: Option<MenuChange>,
+    shortcut: Option<Key>,
     pub(crate) calendar_navigation: Option<(ElementId, crate::Date)>,
     dropped_file: Option<(ElementId, std::path::PathBuf)>,
     resize: scroll::Resize,
@@ -381,6 +382,12 @@ pub struct Ui {
 }
 
 impl Ui {
+    /// Drain a document-level shortcut (`Key::Undo` / `Key::Redo`) proposed
+    /// during the last [`Self::dispatch`] when no text/cell editor owned focus.
+    pub fn take_shortcut(&mut self) -> Option<Key> {
+        self.shortcut.take()
+    }
+
     pub(super) fn estimate_measure(text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
         // Deterministic cell estimate for inspection without a font owner.
         let cell = i32::from(style.size) / 2 + 1;
@@ -511,6 +518,7 @@ impl Ui {
         let old_focus = self.focus;
         let old_origin = old_focus.and_then(|id| self.collection_origin(&self.layout, id));
         self.command = None;
+        self.shortcut = None;
         self.calendar_navigation = None;
         self.dropped_file = None;
         self.collection.navigation = None;

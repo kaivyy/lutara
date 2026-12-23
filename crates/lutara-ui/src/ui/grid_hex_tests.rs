@@ -700,3 +700,215 @@ fn hex_view_1gib_paint_reads_single_bounded_slice() {
     let read_len = src.last_read_len.load(Ordering::Relaxed);
     assert!(read_len > 0 && read_len <= HEX_MAX_READ_BYTES);
 }
+
+#[test]
+fn data_grid_dispatch_returns_id_on_edit_commit() {
+    let src = ProceduralGrid::new(6, 4);
+    let mut ui = Ui::default();
+    let id = ElementId::data_grid("root", "grid");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 640, 320)).data_grid(
+            DataGrid::new("grid", "Dispatch", src)
+                .height(280)
+                .row_height(24),
+        ),
+    );
+    let target = ui.semantics().find(|n| n.id == id).unwrap().target;
+    assert_eq!(
+        ui.perform(target, Action::SelectCell { row: 1, col: 1 }),
+        Some(id)
+    );
+    let _ = ui.take_grid_events(id);
+    assert_eq!(ui.perform(target, Action::StartEdit), Some(id));
+    ui.dispatch(Input::Text("NEW"));
+    assert_eq!(
+        ui.dispatch(Input::Key(Key::Enter, KeyState::Down)),
+        Some(id)
+    );
+    let ev = ui.take_grid_events(id);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        GridEvent::EditCommitted {
+            coord,
+            value,
+            ..
+        } if *coord == CellCoord::new(1, 1) && value == "NEW"
+    )));
+}
+
+#[test]
+fn hex_view_dispatch_returns_id_on_byte_edit() {
+    let bytes = Arc::new(BytesHexSource::new(vec![0x10u8, 0x20, 0x30, 0x40]));
+    let mut ui = Ui::default();
+    let id = ElementId::hex_view("root", "hex");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 720, 260)).hex_view(
+            HexView::new("hex", "Dispatch", bytes)
+                .height(220)
+                .editable(true),
+        ),
+    );
+    let target = ui.semantics().find(|n| n.id == id).unwrap().target;
+    ui.perform(target, Action::Focus);
+    let _ = ui.take_hex_events(id);
+    assert_eq!(ui.dispatch(Input::Text("A")), None);
+    assert_eq!(ui.dispatch(Input::Text("B")), Some(id));
+    let ev = ui.take_hex_events(id);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        HexEvent::ByteEdited {
+            offset: 0,
+            old: 0x10,
+            new: 0xAB
+        }
+    )));
+}
+
+#[test]
+fn data_grid_double_click_starts_inline_edit() {
+    let src = ProceduralGrid::new(6, 4);
+    let mut ui = Ui::default();
+    let id = ElementId::data_grid("root", "grid");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 640, 320)).data_grid(
+            DataGrid::new("grid", "DblClick", src)
+                .height(280)
+                .row_height(24),
+        ),
+    );
+    // Editable col 1 (col 0 width=72, col 1 starts at x=72), row 1 (header height ~28, y=68 inside row 1)
+    let x = 110;
+    let y = 68;
+    assert_eq!(ui.dispatch(Input::PointerDown { x, y }), Some(id));
+    ui.dispatch(Input::PointerUp { x, y });
+    assert!(
+        ui.ime_cursor_area().is_none(),
+        "single click must not enter edit mode"
+    );
+
+    assert_eq!(ui.dispatch(Input::PointerDown { x, y }), Some(id));
+    ui.dispatch(Input::PointerUp { x, y });
+    assert!(
+        ui.ime_cursor_area().is_some(),
+        "double click on editable cell must enter inline edit mode"
+    );
+}
+
+#[test]
+fn data_grid_and_hex_view_exact_once_dispatch_and_readonly_disabled_guards() {
+    let src = ProceduralGrid::new(6, 4);
+    let mut ui = Ui::default();
+    let id = ElementId::data_grid("root", "grid");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 640, 320)).data_grid(
+            DataGrid::new("grid", "ExactOnce", src)
+                .height(280)
+                .row_height(24),
+        ),
+    );
+    // Single click queues SelectionChanged and returns Some(id) once.
+    assert_eq!(ui.dispatch(Input::PointerDown { x: 110, y: 68 }), Some(id));
+    // Intentionally DO NOT drain yet: PointerUp and KeyState::Up emit zero new events.
+    assert_eq!(ui.dispatch(Input::PointerUp { x: 110, y: 68 }), None);
+    assert_eq!(ui.dispatch(Input::Key(Key::Enter, KeyState::Up)), None);
+    assert!(!ui.take_grid_events(id).is_empty());
+
+    // Triple click while editing must not overwrite the user's in-progress draft.
+    assert_eq!(ui.dispatch(Input::PointerDown { x: 110, y: 68 }), Some(id));
+    ui.dispatch(Input::PointerUp { x: 110, y: 68 });
+    assert_eq!(ui.dispatch(Input::PointerDown { x: 110, y: 68 }), Some(id));
+    ui.dispatch(Input::PointerUp { x: 110, y: 68 });
+    assert!(ui.ime_cursor_area().is_some());
+    ui.dispatch(Input::Text("DRAFT"));
+    let _ = ui.take_grid_events(id);
+    // Rapid extra clicks during active edit keep editor open without replacing draft.
+    let _ = ui.dispatch(Input::PointerDown { x: 110, y: 68 });
+    ui.dispatch(Input::PointerUp { x: 110, y: 68 });
+    let _ = ui.dispatch(Input::PointerDown { x: 110, y: 68 });
+    ui.dispatch(Input::PointerUp { x: 110, y: 68 });
+    assert!(ui.ime_cursor_area().is_some());
+    ui.dispatch(Input::Key(Key::Escape, KeyState::Down));
+    assert!(ui.ime_cursor_area().is_none());
+
+    // Double-click on non-editable column 0 (x=30, y=68) must not enter edit mode.
+    let _ = ui.dispatch(Input::PointerDown { x: 30, y: 68 });
+    ui.dispatch(Input::PointerUp { x: 30, y: 68 });
+    let _ = ui.dispatch(Input::PointerDown { x: 30, y: 68 });
+    ui.dispatch(Input::PointerUp { x: 30, y: 68 });
+    assert!(ui.ime_cursor_area().is_none());
+
+    // Read-only HexView rejects edits and emits zero events.
+    let bytes = Arc::new(BytesHexSource::new(vec![0xAAu8, 0xBB, 0xCC, 0xDD]));
+    let hex_id = ElementId::hex_view("root", "ro_hex");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 720, 260)).hex_view(
+            HexView::new("ro_hex", "RO", bytes)
+                .height(220)
+                .editable(false),
+        ),
+    );
+    let target = ui.semantics().find(|n| n.id == hex_id).unwrap().target;
+    ui.perform(target, Action::Focus);
+    let _ = ui.take_hex_events(hex_id);
+    assert_eq!(ui.dispatch(Input::Text("1")), None);
+    assert_eq!(ui.dispatch(Input::Text("2")), None);
+    assert!(ui.take_hex_events(hex_id).is_empty());
+}
+
+#[test]
+fn undo_redo_shortcuts_respect_editor_focus_and_isolate_windows() {
+    let src = ProceduralGrid::new(4, 4);
+    let mut ui_a = Ui::default();
+    let mut ui_b = Ui::default();
+    let grid_id = ElementId::data_grid("root", "grid");
+    let build = || {
+        Column::new("root", Rect::new(0, 0, 640, 320))
+            .data_grid(
+                DataGrid::new("grid", "Shortcuts", src.clone())
+                    .height(220)
+                    .row_height(24),
+            )
+            .text_input(TextInput::new("note", "Note", "hello"))
+    };
+    ui_a.set_view(build());
+    ui_b.set_view(build());
+
+    // DataGrid navigation focus (not editing): Undo/Redo fires on Down, ignored on Up.
+    let grid_t = ui_a.semantics().find(|n| n.id == grid_id).unwrap().target;
+    ui_a.perform(grid_t, Action::Focus);
+    assert_eq!(
+        ui_a.dispatch(Input::Key(Key::Undo, KeyState::Down)),
+        Some(grid_id)
+    );
+    assert_eq!(ui_a.take_shortcut(), Some(Key::Undo));
+    assert_eq!(ui_a.take_shortcut(), None);
+    assert_eq!(ui_a.dispatch(Input::Key(Key::Undo, KeyState::Up)), None);
+    assert_eq!(ui_a.take_shortcut(), None);
+    assert_eq!(
+        ui_a.dispatch(Input::Key(Key::Redo, KeyState::Repeat)),
+        Some(grid_id)
+    );
+    assert_eq!(ui_a.take_shortcut(), Some(Key::Redo));
+
+    // Second Ui instance stays completely isolated.
+    assert_eq!(ui_b.take_shortcut(), None);
+
+    // Inline DataGrid cell edit owns Undo locally (must not leak to take_shortcut).
+    let _ = ui_a.perform(grid_t, Action::SelectCell { row: 1, col: 1 });
+    let _ = ui_a.perform(grid_t, Action::StartEdit);
+    assert_eq!(ui_a.dispatch(Input::Key(Key::Undo, KeyState::Down)), None);
+    assert_eq!(ui_a.take_shortcut(), None);
+    ui_a.dispatch(Input::Key(Key::Escape, KeyState::Down));
+
+    // Focused TextInput also owns Undo/Redo locally.
+    let note_t = ui_a
+        .semantics()
+        .find(|n| n.id.key() == "note")
+        .unwrap()
+        .target;
+    ui_a.perform(note_t, Action::Focus);
+    assert_eq!(ui_a.dispatch(Input::Key(Key::Undo, KeyState::Down)), None);
+    assert_eq!(ui_a.take_shortcut(), None);
+    assert_eq!(ui_a.dispatch(Input::Key(Key::Redo, KeyState::Down)), None);
+    assert_eq!(ui_a.take_shortcut(), None);
+}

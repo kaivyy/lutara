@@ -519,6 +519,18 @@ fn primary_shortcut(modifiers: ModifiersState) -> bool {
     }
 }
 
+fn map_primary_shortcut(ch: &str, editing: bool, shift: bool, is_macos: bool) -> Option<Key> {
+    match ch.to_ascii_lowercase().as_str() {
+        "a" if editing => Some(Key::SelectAll),
+        "c" if editing => Some(Key::Copy),
+        "x" if editing => Some(Key::Cut),
+        "z" if shift => Some(Key::Redo),
+        "z" => Some(Key::Undo),
+        "y" if !is_macos => Some(Key::Redo),
+        _ => None,
+    }
+}
+
 #[cfg(feature = "accessibility")]
 fn window_logical_bounds(window: &Window) -> (Rect, Rect) {
     let scale = sanitized_scale_factor(window.scale_factor());
@@ -1251,43 +1263,32 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                         }
                         return;
                     }
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("a") =>
-                    {
-                        Key::SelectAll
-                    }
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("c") =>
-                    {
-                        Key::Copy
-                    }
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("x") =>
-                    {
-                        Key::Cut
-                    }
-                    #[cfg(feature = "native-clipboard")]
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("v") =>
-                    {
-                        if state != KeyState::Up {
-                            match live.clipboard.get_text() {
-                                Ok(text) => self.dispatch(Input::Paste(&text)),
-                                Err(err) if self.trace => {
-                                    eprintln!("clipboard read skipped: {err}");
+                    NativeKey::Character(c) if primary_shortcut(live.modifiers) => {
+                        #[cfg(feature = "native-clipboard")]
+                        if editing && c.eq_ignore_ascii_case("v") {
+                            if state != KeyState::Up {
+                                match live.clipboard.get_text() {
+                                    Ok(text) => self.dispatch(Input::Paste(&text)),
+                                    Err(err) if self.trace => {
+                                        eprintln!("clipboard read skipped: {err}")
+                                    }
+                                    Err(_) => {}
                                 }
-                                Err(_) => {}
                             }
+                            return;
                         }
-                        return;
+                        let Some(k) = map_primary_shortcut(
+                            c,
+                            editing,
+                            live.modifiers.shift_key(),
+                            cfg!(target_os = "macos"),
+                        ) else {
+                            return;
+                        };
+                        if matches!(k, Key::Undo | Key::Redo) && state == KeyState::Up {
+                            return;
+                        }
+                        k
                     }
                     NativeKey::Named(NamedKey::PageUp) => Key::PageUp,
                     NativeKey::Named(NamedKey::PageDown) => Key::PageDown,
@@ -1443,52 +1444,8 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scale_factor_and_primary_shortcut_modifiers_are_guarded() {
-        assert_eq!(sanitized_scale_factor(1.5), 1.5);
-        assert_eq!(sanitized_scale_factor(0.0), 1.0);
-        assert_eq!(sanitized_scale_factor(-2.0), 1.0);
-        assert_eq!(sanitized_scale_factor(f64::NAN), 1.0);
-        assert_eq!(sanitized_scale_factor(f64::INFINITY), 1.0);
-
-        assert!(primary_shortcut(ModifiersState::CONTROL));
-        assert!(primary_shortcut(
-            ModifiersState::CONTROL | ModifiersState::SHIFT
-        ));
-        assert!(!primary_shortcut(ModifiersState::empty()));
-        assert!(!primary_shortcut(
-            ModifiersState::CONTROL | ModifiersState::ALT
-        ));
-        assert!(!primary_shortcut(
-            ModifiersState::CONTROL | ModifiersState::SUPER
-        ));
-        assert!(!primary_shortcut(ModifiersState::SUPER));
-    }
-
-    #[test]
-    fn titlebar_double_click_respects_time_and_distance_thresholds() {
-        let t0 = Instant::now();
-        assert!(!is_titlebar_double_click(None, t0, (100, 12)));
-        assert!(is_titlebar_double_click(
-            Some((t0, (100, 12))),
-            t0 + Duration::from_millis(250),
-            (106, 18),
-        ));
-        assert!(!is_titlebar_double_click(
-            Some((t0, (100, 12))),
-            t0 + Duration::from_millis(450),
-            (100, 12),
-        ));
-        assert!(!is_titlebar_double_click(
-            Some((t0, (100, 12))),
-            t0 + Duration::from_millis(120),
-            (107, 12),
-        ));
-    }
-}
+#[path = "platform_tests.rs"]
+mod tests;
 
 #[cfg(any(feature = "desktop-cpu", feature = "desktop-gpu"))]
 #[path = "multi_window.rs"]

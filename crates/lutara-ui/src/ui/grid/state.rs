@@ -77,6 +77,7 @@ pub(in crate::ui) struct GridState {
     pub hover_header: Option<usize>,
     pub(in crate::ui) drag: GridDrag,
     pub edit: Option<GridEditSession>,
+    pub last_click: Option<(std::time::Instant, CellCoord)>,
     pub events: Vec<GridEvent>,
 }
 
@@ -238,7 +239,8 @@ impl GridTracker {
 }
 
 impl Ui {
-    /// Drain typed proposals emitted by a [`DataGrid`] during the last dispatch/action.
+    /// Drain typed proposals emitted by a [`DataGrid`] since the last drain.
+    /// Each queued event is removed on drain so callers never process duplicates.
     pub fn take_grid_events(&mut self, id: ElementId) -> Vec<GridEvent> {
         self.grids
             .states
@@ -299,6 +301,7 @@ impl Ui {
         if next != old {
             st.scroll_x = next.0;
             st.scroll_y = next.1;
+            st.last_click = None;
             st.events.push(GridEvent::ScrollChanged {
                 x: next.0,
                 y: next.1,
@@ -329,6 +332,7 @@ impl Ui {
             GridHit::ColumnResizeHandle(col) => {
                 let start_w = grid.columns[col].width;
                 let st = self.grids.get_mut(id);
+                st.last_click = None;
                 st.drag = GridDrag::ResizingCol {
                     col,
                     start_x: x,
@@ -340,27 +344,42 @@ impl Ui {
             GridHit::ColumnHeader(col) => {
                 let sortable = grid.columns[col].sortable;
                 let next_dir = grid.columns[col].sort.next();
+                let st = self.grids.get_mut(id);
+                st.last_click = None;
                 if sortable {
-                    self.grids
-                        .get_mut(id)
-                        .events
-                        .push(GridEvent::SortRequested {
-                            col,
-                            direction: next_dir,
-                        });
+                    st.events.push(GridEvent::SortRequested {
+                        col,
+                        direction: next_dir,
+                    });
                     self.invalidate();
                 }
                 true
             }
             GridHit::Cell(coord) => {
                 let (nsx, nsy) = grid.reveal_scroll(&g, coord);
+                let now = std::time::Instant::now();
+                let already_editing = self.grids.is_editing(id);
+                let is_double_click = !extend && !already_editing && {
+                    let prev = self.grids.get(id).and_then(|s| s.last_click);
+                    prev.is_some_and(|(t, c)| {
+                        c == coord
+                            && now.saturating_duration_since(t)
+                                <= std::time::Duration::from_millis(400)
+                    })
+                };
                 // Cancel any active edit on another cell before moving focus.
                 self.grid_cancel_edit_if_other(id, Some(coord));
                 let st = self.grids.get_mut(id);
                 st.drag = GridDrag::Selecting;
                 if extend {
+                    st.last_click = None;
                     st.extend_to(coord);
                 } else {
+                    st.last_click = if is_double_click || already_editing {
+                        None
+                    } else {
+                        Some((now, coord))
+                    };
                     st.set_single(coord);
                 }
                 st.emit_selection();
@@ -368,6 +387,9 @@ impl Ui {
                     st.scroll_x = nsx;
                     st.scroll_y = nsy;
                     st.events.push(GridEvent::ScrollChanged { x: nsx, y: nsy });
+                }
+                if is_double_click {
+                    let _ = self.grid_start_edit(id);
                 }
                 self.invalidate();
                 true
@@ -378,6 +400,7 @@ impl Ui {
                     let frac = (y.clamp(bar.top(), bar.bottom()) - bar.top()) as u64;
                     let target = ((frac as u128 * g.max_scroll_y as u128) / h as u128) as u64;
                     let st = self.grids.get_mut(id);
+                    st.last_click = None;
                     st.drag = GridDrag::VScroll;
                     if target != st.scroll_y {
                         st.scroll_y = target;
@@ -396,6 +419,7 @@ impl Ui {
                     let frac = (x.clamp(bar.left(), bar.right()) - bar.left()) as u64;
                     let target = ((frac as u128 * g.max_scroll_x as u128) / w as u128) as u64;
                     let st = self.grids.get_mut(id);
+                    st.last_click = None;
                     st.drag = GridDrag::HScroll;
                     if target != st.scroll_x {
                         st.scroll_x = target;
@@ -408,7 +432,10 @@ impl Ui {
                 }
                 true
             }
-            GridHit::CornerHeader | GridHit::None => true,
+            GridHit::CornerHeader | GridHit::None => {
+                self.grids.get_mut(id).last_click = None;
+                true
+            }
         }
     }
 
