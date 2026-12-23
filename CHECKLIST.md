@@ -27,6 +27,15 @@
 - [~] Phase 6B-0B — Independent workbench, matrix, Hex and binary-waveform
   refinement. Scoped Linux CPU compatibility passes. Owner visual review
   and matched Tauri desktop qualification remain open.
+- [~] Phase 6B-0C — Independent full UI forensic audit, live geometry extraction,
+  complete read-only native UI coverage (`14` modals, `3D`/`Waveform`/`MemoryMap`,
+  `Inspector`/`Scanner`, `Carbon Dark`/`Lab Light` WCAG AA, `32` PNG review suite),
+  and isolated generic ergonomics branch `feat/phase6b0c-ui-ergonomics` (`ae32c27`,
+  `HexStyle::font_family`, `GridStyle::font_family`, `Overlay::hide_chevron`,
+  `Overlay::min_width`, `110/110` `lutara-ui` tests; not merged or published).
+  Scoped Linux CPU compatibility passes (`15/15` pilot, `54/54` domain, `0` Xvfb
+  idle redraws at `1.0x`/`1.25x`, `7,286,344 B` stripped, `15,328 KiB` `VmRSS`).
+  Owner visual acceptance remains open before Phase 6B-1.
 - [ ] Phase 6B-1 — Synthetic/file-backed editing, shadow RAM, history, diff, atomic revert.
 - [ ] Phase 6B-2 — Larger XDF/BIN indexing, search and virtualization.
 - [ ] Phase 6B-3 — Advanced workspace, docking and split panes.
