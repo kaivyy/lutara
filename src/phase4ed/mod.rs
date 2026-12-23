@@ -42,7 +42,9 @@ pub(super) const GOLD: Color = Color::rgb(228, 179, 99);
 
 pub(super) fn font() -> TextEngine {
     TextEngine::new(
-        include_bytes!("../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"),
+        include_bytes!(
+            "../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+        ),
         "IBM Plex Sans",
     )
     .unwrap()
