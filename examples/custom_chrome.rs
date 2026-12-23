@@ -27,6 +27,8 @@ fn main() -> io::Result<()> {
         .unwrap()
         .insert_svg_path("max", 24.0, "M5 5h14v14H5z")
         .unwrap()
+        .insert_svg_path("restore", 24.0, "M5 9h10v10H5z M9 9V5h10v10h-4")
+        .unwrap()
         .insert_svg_path("close", 24.0, "M6 6l12 12M18 6L6 18")
         .unwrap();
 
@@ -36,7 +38,7 @@ fn main() -> io::Result<()> {
 
     let build = {
         let icons = icons.clone();
-        move |rect: Rect, value: i32| {
+        move |rect: Rect, value: i32, ws: WindowState| {
             let [l, t, r, b] = rect.edges();
             let w = r.saturating_sub(l);
             let h = b.saturating_sub(t);
@@ -52,6 +54,7 @@ fn main() -> io::Result<()> {
                 .hover_fill(Color::rgb(200, 46, 52))
                 .pressed_fill(Color::rgb(172, 34, 40))
                 .hover_foreground(Color::rgb(255, 255, 255));
+            let max_icon = if ws.maximized { "restore" } else { "max" };
 
             Column::new("root", Rect::new(0, 0, w, h))
                 .theme(theme)
@@ -75,7 +78,7 @@ fn main() -> io::Result<()> {
                                 .width(Width::Fixed(34))
                                 .button(
                                     Button::themed("maximize", "")
-                                        .icon_from_provider(&icons, "max")
+                                        .icon_from_provider(&icons, max_icon)
                                         .style(chrome_btn),
                                 )
                                 .width(Width::Fixed(34))
@@ -95,7 +98,10 @@ fn main() -> io::Result<()> {
                         .spacing(16, 12)
                         .label(Label::themed(
                             "desc",
-                            format!("Frameless custom chrome active — counter = {value}"),
+                            format!(
+                                "Frameless custom chrome active - counter = {value} (focused={}, maximized={})",
+                                ws.focused, ws.maximized
+                            ),
                         ))
                         .button(Button::themed("inc", "Increment Counter"))
                         .width(Width::Fixed(180)),
@@ -104,7 +110,7 @@ fn main() -> io::Result<()> {
     };
 
     let mut ui = Ui::default();
-    ui.set_view(build(*bounds.borrow(), 0));
+    ui.set_view(build(*bounds.borrow(), 0, ui.window_state()));
     let mut text = TextEngine::new(FONT, "IBM Plex Sans")?;
 
     let chrome = WindowChrome::new(44)
@@ -133,12 +139,12 @@ fn main() -> io::Result<()> {
             } else if id == ElementId::button("body", "inc") {
                 let mut v = count_act.borrow_mut();
                 *v += 1;
-                ui.set_view(build_act(*bounds_act.borrow(), *v));
+                ui.set_view(build_act(*bounds_act.borrow(), *v, ui.window_state()));
             }
         },
         move |rect, ui| {
             *bounds_res.borrow_mut() = rect;
-            ui.set_view(build(rect, *count_res.borrow()));
+            ui.set_view(build(rect, *count_res.borrow(), ui.window_state()));
         },
         move |ui| {
             let mut scene = Scene::default();

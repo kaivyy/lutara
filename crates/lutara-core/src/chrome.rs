@@ -45,6 +45,24 @@ pub enum ControlsSide {
     Right,
 }
 
+/// Live native window presentation and focus state reported by the desktop host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowState {
+    pub focused: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            focused: true,
+            maximized: false,
+            fullscreen: false,
+        }
+    }
+}
+
 /// Application-requested native window lifecycle or chrome action.
 ///
 /// Custom titlebars, traffic-light controls, or application shortcuts enqueue
@@ -301,5 +319,14 @@ mod tests {
             WindowChrome::cursor_for_edge(ResizeEdge::NorthEast),
             CursorIcon::NeswResize
         );
+    }
+
+    #[test]
+    fn window_state_default_and_compact_size() {
+        let state = WindowState::default();
+        assert!(state.focused);
+        assert!(!state.maximized);
+        assert!(!state.fullscreen);
+        assert!(std::mem::size_of::<WindowState>() <= 4);
     }
 }

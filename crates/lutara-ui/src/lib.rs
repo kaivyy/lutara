@@ -44,7 +44,7 @@ pub use lutara_core::{
     ScrollbarStyle, ShaderSpec, ShaderUniforms, SliderStyle, Spacing, SpinnerVariant,
     SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
     Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
-    color, palette,
+    WindowState, color, palette,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
@@ -110,6 +110,10 @@ pub mod __platform {
 
     pub fn take_window_action(ui: &mut crate::Ui) -> Option<crate::WindowAction> {
         ui.take_window_action()
+    }
+
+    pub fn set_window_state(ui: &mut crate::Ui, state: crate::WindowState) -> bool {
+        ui.set_window_state(state)
     }
 
     #[cfg(feature = "text")]

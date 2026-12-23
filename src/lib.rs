@@ -61,7 +61,7 @@ pub use lutara_core::{
     ShaderUniforms, ShrinkAction, SliderStyle, Spacing, SpatialGroup, SpinnerVariant, StagedShrink,
     SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
     Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
-    color, palette,
+    WindowState, color, palette,
 };
 #[cfg(any(
     feature = "visualization",
@@ -134,8 +134,8 @@ pub mod prelude {
         RunStyle, Scene, ScrollArea, ScrollbarStyle, Separator, Skeleton, Slider, SliderStyle,
         Spacing, Spinner, SpinnerVariant, SplitPane, Spring, Stack, SurfaceStyle, Switch,
         TextAlign, TextArea, TextInput, TextRun, TextStyle, Theme, Typography, Ui, VectorIcon,
-        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, color,
-        palette,
+        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, WindowState,
+        color, palette,
     };
     pub use crate::{
         ActionBar, ActivityTimeline, AgentPlan, AlertDialog, AreaChart, AspectRatioContainer,

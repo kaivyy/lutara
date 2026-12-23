@@ -377,6 +377,7 @@ pub struct Ui {
     drawings: Vec<drawing::Drawing>,
     drawing_action: Option<(Target, Subject, bool)>,
     window_action: Option<crate::WindowAction>,
+    window_state: crate::WindowState,
 }
 
 impl Ui {
@@ -700,6 +701,21 @@ impl Ui {
     /// Drain the pending native window chrome action requested by the application.
     pub fn take_window_action(&mut self) -> Option<crate::WindowAction> {
         self.window_action.take()
+    }
+
+    /// Return the latest native window focus, maximize, and fullscreen state.
+    pub fn window_state(&self) -> crate::WindowState {
+        self.window_state
+    }
+
+    /// Update the host-reported native window state, marking redraw only when it changes.
+    pub(crate) fn set_window_state(&mut self, state: crate::WindowState) -> bool {
+        if self.window_state == state {
+            return false;
+        }
+        self.window_state = state;
+        self.pending = true;
+        true
     }
 
     pub(crate) fn is_pointer_dragging(&self) -> bool {

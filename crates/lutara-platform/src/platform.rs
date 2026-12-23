@@ -1,7 +1,7 @@
 //! Desktop event translation and shared window lifecycle for GPU and CPU presenters (Linux & Windows).
 use std::io;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
@@ -12,7 +12,7 @@ use winit::window::{CursorIcon as WinitCursor, Fullscreen, ResizeDirection, Wind
 
 use lutara_core::{
     ActivityKind, ChromeCapabilities, CursorIcon, LifecyclePolicy, Rect, ResizeEdge,
-    ResourceLifecycle, RestTier, Scene, WindowAction, WindowDecorations,
+    ResourceLifecycle, RestTier, Scene, WindowAction, WindowDecorations, WindowState,
 };
 use lutara_ui::__platform;
 use lutara_ui::{ElementId, Input, Key, KeyState, Ui};
@@ -58,6 +58,26 @@ fn drawable_size(width: u32, height: u32) -> bool {
     width > 0 && height > 0
 }
 
+fn query_window_state(window: &Window, focused: bool) -> WindowState {
+    WindowState {
+        focused,
+        maximized: window.is_maximized(),
+        fullscreen: window.fullscreen().is_some(),
+    }
+}
+
+fn is_titlebar_double_click(
+    prev: Option<(Instant, (i32, i32))>,
+    now: Instant,
+    pos: (i32, i32),
+) -> bool {
+    prev.is_some_and(|(t, (px, py))| {
+        now.saturating_duration_since(t) <= Duration::from_millis(400)
+            && (pos.0 - px).abs() <= 6
+            && (pos.1 - py).abs() <= 6
+    })
+}
+
 enum Wake {
     Error(String),
     #[cfg(feature = "accessibility")]
@@ -84,6 +104,15 @@ enum ActivePresenter {
 }
 
 impl PresenterKind {
+    fn is_gpu(self) -> bool {
+        match self {
+            #[cfg(feature = "desktop-gpu")]
+            Self::Gpu | Self::SharedGpu => true,
+            #[cfg(feature = "desktop-cpu")]
+            Self::Cpu => false,
+        }
+    }
+
     fn create(
         self,
         window: Arc<Window>,
@@ -396,6 +425,8 @@ fn run_desktop_concrete(
         size,
         decorations,
         lifecycle_policy,
+        single_window: true,
+        close_requested: false,
         ui,
         activate: ActivateCb::Borrowed(activate),
         paint: PaintCb::Borrowed(paint),
@@ -425,6 +456,8 @@ struct Desktop<'a> {
     size: [u32; 2],
     decorations: WindowDecorations,
     lifecycle_policy: LifecyclePolicy,
+    single_window: bool,
+    close_requested: bool,
     ui: Ui,
     activate: ActivateCb<'a>,
     paint: PaintCb<'a>,
@@ -456,6 +489,8 @@ struct Live {
     modifiers: ModifiersState,
     redraw_queued: bool,
     viewport_changed: bool,
+    window_state_changed: bool,
+    last_titlebar_click: Option<(Instant, (i32, i32))>,
     occluded: bool,
     ime_allowed: bool,
     ime_area: Option<Rect>,
@@ -601,6 +636,20 @@ impl Desktop<'_> {
         }
     }
 
+    pub(super) fn take_close_requested(&mut self) -> bool {
+        std::mem::take(&mut self.close_requested)
+    }
+
+    fn sync_window_state(&mut self, focused_override: Option<bool>) {
+        if let Some(live) = &mut self.live {
+            let focused = focused_override.unwrap_or_else(|| live.window.has_focus());
+            if __platform::set_window_state(&mut self.ui, query_window_state(&live.window, focused))
+            {
+                live.window_state_changed = true;
+            }
+        }
+    }
+
     fn apply_window_action(&mut self, event_loop: &ActiveEventLoop) -> bool {
         let Some(action) = __platform::take_window_action(&mut self.ui) else {
             return false;
@@ -610,23 +659,33 @@ impl Desktop<'_> {
         }
         let Some(live) = &self.live else {
             if matches!(action, WindowAction::Close) {
-                event_loop.exit();
+                if self.single_window {
+                    event_loop.exit();
+                } else {
+                    self.close_requested = true;
+                }
                 return true;
             }
             return false;
         };
         match action {
             WindowAction::Close => {
-                event_loop.exit();
+                if self.single_window {
+                    event_loop.exit();
+                } else {
+                    self.close_requested = true;
+                }
                 return true;
             }
             WindowAction::Minimize => live.window.set_minimized(true),
             WindowAction::ToggleMaximize => {
                 live.window.set_maximized(!live.window.is_maximized());
+                self.sync_window_state(None);
             }
             WindowAction::Restore => {
                 live.window.set_fullscreen(None);
                 live.window.set_maximized(false);
+                self.sync_window_state(None);
             }
             WindowAction::ToggleFullscreen => {
                 if live.window.fullscreen().is_some() {
@@ -635,6 +694,7 @@ impl Desktop<'_> {
                     live.window
                         .set_fullscreen(Some(Fullscreen::Borderless(None)));
                 }
+                self.sync_window_state(None);
             }
             WindowAction::DragWindow => {
                 let _ = live.window.drag_window();
@@ -760,13 +820,13 @@ impl Desktop<'_> {
                 );
             }
         }
-        if live.viewport_changed {
+        if live.viewport_changed || live.window_state_changed {
             let size = live
                 .window
                 .inner_size()
                 .to_logical::<u32>(live.scale_factor());
             let bounds = Rect::new(0, 0, size.width as i32, size.height as i32);
-            if self.bounds != Some(bounds) {
+            if self.bounds != Some(bounds) || live.window_state_changed {
                 self.bounds = Some(bounds);
                 (self.resize)(bounds, &mut self.ui);
                 self.sync_ime();
@@ -774,6 +834,7 @@ impl Desktop<'_> {
             }
             if let Some(live) = &mut self.live {
                 live.viewport_changed = false;
+                live.window_state_changed = false;
             }
         }
         let live = self.live.as_mut().expect("live window");
@@ -823,10 +884,23 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             // accesskit_windows::SubclassingAdapter panics if attached to an already-visible HWND.
             attrs = attrs.with_visible(false);
         }
-        let window = match event_loop.create_window(attrs) {
+        let wants_gpu_alpha = self.presenter.is_gpu()
+            && matches!(&self.decorations, WindowDecorations::Custom(c) if c.corner_radius > 0);
+        let window_res = if wants_gpu_alpha {
+            event_loop
+                .create_window(attrs.clone().with_transparent(true))
+                .or_else(|_| event_loop.create_window(attrs))
+        } else {
+            event_loop.create_window(attrs)
+        };
+        let window = match window_res {
             Ok(window) => Arc::new(window),
             Err(error) => return self.stop(event_loop, format!("create native window: {error}")),
         };
+        let _ = __platform::set_window_state(
+            &mut self.ui,
+            query_window_state(&window, window.has_focus()),
+        );
         let ime_allowed = __platform::ime_allowed(&self.ui);
         let ime_area = self.ui.ime_cursor_area();
         window.set_ime_allowed(ime_allowed);
@@ -886,6 +960,8 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             modifiers: ModifiersState::empty(),
             redraw_queued: false,
             viewport_changed: true,
+            window_state_changed: false,
+            last_titlebar_click: None,
             occluded: false,
             ime_allowed,
             ime_area,
@@ -949,22 +1025,28 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     live.lifecycle.record_activity(ActivityKind::UserInput, now);
                 }
                 live.viewport_changed = true;
+                self.sync_window_state(None);
                 #[cfg(feature = "accessibility")]
-                {
+                if let Some(live) = &mut self.live {
                     let (outer, inner) = window_logical_bounds(&live.window);
                     live.a11y.set_bounds(outer, inner);
                 }
-                if live.cursor.is_some() && matches!(event, WindowEvent::ScaleFactorChanged { .. })
+                if let Some(live) = &mut self.live
+                    && live.cursor.is_some()
+                    && matches!(event, WindowEvent::ScaleFactorChanged { .. })
                 {
                     let (x, y) = live.cursor_position();
                     live.last_dispatched_cursor = Some((x, y));
                     self.dispatch(Input::PointerMove { x, y });
                 }
             }
-            #[cfg(feature = "accessibility")]
             WindowEvent::Moved(_) => {
-                let (outer, inner) = window_logical_bounds(&live.window);
-                live.a11y.set_bounds(outer, inner);
+                live.last_titlebar_click = None;
+                #[cfg(feature = "accessibility")]
+                {
+                    let (outer, inner) = window_logical_bounds(&live.window);
+                    live.a11y.set_bounds(outer, inner);
+                }
             }
             WindowEvent::Occluded(occluded) => {
                 live.occluded = occluded;
@@ -1085,23 +1167,38 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 self.flush_pending_hover();
                 let Some(live) = &mut self.live else { return };
                 live.pointer_pressed = state == ElementState::Pressed;
-                live.lifecycle
-                    .record_activity(ActivityKind::UserInput, Instant::now());
+                let now = Instant::now();
+                live.lifecycle.record_activity(ActivityKind::UserInput, now);
                 if state == ElementState::Pressed
                     && let WindowDecorations::Custom(chrome) = &self.decorations
                 {
                     let (x, y) = live.cursor_position();
                     let win_size = live.logical_window_size();
                     if let Some(edge) = chrome.hit_resize_edge(win_size, x, y) {
+                        live.last_titlebar_click = None;
                         let _ = live.window.drag_resize_window(map_resize_edge(edge));
                         return;
                     }
                     if !__platform::hit_test(&self.ui, x, y)
                         && chrome.is_drag_region(win_size, x, y)
                     {
-                        let _ = live.window.drag_window();
+                        if is_titlebar_double_click(live.last_titlebar_click, now, (x, y)) {
+                            live.last_titlebar_click = None;
+                            if live.window.fullscreen().is_some() {
+                                live.window.set_fullscreen(None);
+                            } else {
+                                live.window.set_maximized(!live.window.is_maximized());
+                            }
+                            self.sync_window_state(None);
+                        } else {
+                            live.last_titlebar_click = Some((now, (x, y)));
+                            let _ = live.window.drag_window();
+                        }
                         return;
                     }
+                }
+                if state == ElementState::Pressed {
+                    live.last_titlebar_click = None;
                 }
                 let input = live.pointer(state);
                 self.dispatch(input);
@@ -1117,9 +1214,11 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     live.cursor = None;
                     live.last_dispatched_cursor = None;
                     live.pointer_pressed = false;
+                    live.last_titlebar_click = None;
                     live.modifiers = ModifiersState::empty();
                     self.dispatch(Input::Cancel);
                 }
+                self.sync_window_state(Some(focused));
             }
             WindowEvent::ModifiersChanged(modifiers) => live.modifiers = modifiers.state(),
             WindowEvent::KeyboardInput {
@@ -1367,6 +1466,27 @@ mod tests {
             ModifiersState::CONTROL | ModifiersState::SUPER
         ));
         assert!(!primary_shortcut(ModifiersState::SUPER));
+    }
+
+    #[test]
+    fn titlebar_double_click_respects_time_and_distance_thresholds() {
+        let t0 = Instant::now();
+        assert!(!is_titlebar_double_click(None, t0, (100, 12)));
+        assert!(is_titlebar_double_click(
+            Some((t0, (100, 12))),
+            t0 + Duration::from_millis(250),
+            (106, 18),
+        ));
+        assert!(!is_titlebar_double_click(
+            Some((t0, (100, 12))),
+            t0 + Duration::from_millis(450),
+            (100, 12),
+        ));
+        assert!(!is_titlebar_double_click(
+            Some((t0, (100, 12))),
+            t0 + Duration::from_millis(120),
+            (107, 12),
+        ));
     }
 }
 

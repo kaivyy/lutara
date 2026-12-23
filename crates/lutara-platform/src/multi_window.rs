@@ -19,6 +19,7 @@ pub struct CpuWindow<'a> {
     pub id: u64,
     pub title: &'a str,
     pub size: [u32; 2],
+    pub decorations: WindowDecorations,
     pub ui: Ui,
     pub open: bool,
     pub resize: &'a mut dyn FnMut(Rect, &mut Ui),
@@ -35,6 +36,7 @@ pub struct GpuWindow<'a> {
     pub id: u64,
     pub title: &'a str,
     pub size: [u32; 2],
+    pub decorations: WindowDecorations,
     pub ui: Ui,
     pub open: bool,
     pub resize: &'a mut dyn FnMut(Rect, &mut Ui),
@@ -191,6 +193,10 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 self.apply(el, req);
             } else {
                 d.window_event(el, id, event);
+                if d.take_close_requested() {
+                    let req = WindowRequest::Close(*key);
+                    self.apply(el, req);
+                }
             }
         }
         if let Some(r) = self.pending.take() {
@@ -205,8 +211,18 @@ impl ApplicationHandler<Wake> for Windows<'_> {
             }
             #[cfg(feature = "accessibility")]
             Wake::Accessibility => {
-                for (_, _, d) in &mut self.children {
+                let mut closed = Vec::new();
+                for (key, open, d) in &mut self.children {
+                    if !*open {
+                        continue;
+                    }
                     d.user_event(el, Wake::Accessibility);
+                    if d.take_close_requested() {
+                        closed.push(*key);
+                    }
+                }
+                for key in closed {
+                    self.apply(el, WindowRequest::Close(key));
                 }
             }
         }
@@ -243,6 +259,7 @@ struct WindowEntry<'a> {
     id: u64,
     title: &'a str,
     size: [u32; 2],
+    decorations: WindowDecorations,
     ui: Ui,
     open: bool,
     resize: &'a mut dyn FnMut(Rect, &mut Ui),
@@ -284,8 +301,10 @@ fn run_windows_concrete<'a>(
             bounds: None,
             title: w.title,
             size: w.size,
-            decorations: WindowDecorations::Native,
+            decorations: w.decorations,
             lifecycle_policy: LifecyclePolicy::default(),
+            single_window: false,
+            close_requested: false,
             ui: w.ui,
             activate: ActivateCb::Boxed(Box::new(move |id: ElementId, ui: &mut Ui| {
                 pending.set((w.activate)(id, ui))
@@ -321,6 +340,7 @@ pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<(
             id: w.id,
             title: w.title,
             size: w.size,
+            decorations: w.decorations,
             ui: w.ui,
             open: w.open,
             resize: w.resize,
@@ -343,6 +363,7 @@ pub fn run_gpu_windows(windows: Vec<GpuWindow<'_>>, trace: bool) -> io::Result<(
             id: w.id,
             title: w.title,
             size: w.size,
+            decorations: w.decorations,
             ui: w.ui,
             open: w.open,
             resize: w.resize,

@@ -11,6 +11,7 @@ fn window<'a>(id: u64, title: &'a str, resize: &'a mut dyn FnMut(Rect, &mut Ui))
         id,
         title,
         size: [640, 480],
+        decorations: WindowDecorations::Native,
         open: id == 1,
         ui: Ui::default(),
         resize,
