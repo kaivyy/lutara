@@ -36,9 +36,10 @@
   and isolated generic ergonomics branch `feat/phase6b0c-ui-ergonomics` (`ae32c27`,
   `HexStyle::font_family`, `GridStyle::font_family`, `Overlay::hide_chevron`,
   `Overlay::min_width`, `110/110` `lutara-ui` tests; not merged or published).
-  Scoped Linux CPU compatibility passes (`16/16` pilot, `54/54` domain, `0` Xvfb
-  idle redraws at `1.0x`/`1.25x`, `7,531,472 B` stripped, `15,664 KiB` `VmRSS`,
-  `13,566 KiB` `Pss`; `pilot-lutara/` docs organized under `docs/` & `docs/reports/`,
+  Scoped Linux CPU compatibility passes (`17/17` pilot incl. bundled OFL-1.1
+  `Google Sans` + `JetBrains Mono` weight test, `54/54` domain, `0` Xvfb
+  idle redraws at `1.0x`/`1.25x`, `7,883,728 B` stripped, `15,004 KiB` `VmRSS`,
+  `12,864 KiB` `Pss`; `pilot-lutara/` docs organized under `docs/` & `docs/reports/`,
   `37` `.rs` files all `< 1,000` LOC, menubar scrim fixed, Map Explorer matches
   `MapTreeSidebar.tsx`, borderless Tauri polish applied). Companion `/root/lutara`
   `dev` commit `cc90346` split all `12` `.rs` files `> 1,500` LOC below `1,500` LOC
