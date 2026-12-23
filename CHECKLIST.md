@@ -37,8 +37,12 @@
   `HexStyle::font_family`, `GridStyle::font_family`, `Overlay::hide_chevron`,
   `Overlay::min_width`, `110/110` `lutara-ui` tests; not merged or published).
   Scoped Linux CPU compatibility passes (`16/16` pilot, `54/54` domain, `0` Xvfb
-  idle redraws at `1.0x`/`1.25x`, `7,517,368 B` stripped, `15,344 KiB` `VmRSS`,
-  `13,285 KiB` `Pss`). Owner visual acceptance remains open before Phase 6B-1.
+  idle redraws at `1.0x`/`1.25x`, `7,531,472 B` stripped, `15,664 KiB` `VmRSS`,
+  `13,566 KiB` `Pss`; `pilot-lutara/` docs organized under `docs/` & `docs/reports/`,
+  `37` `.rs` files all `< 1,000` LOC, menubar scrim fixed, Map Explorer matches
+  `MapTreeSidebar.tsx`, borderless Tauri polish applied). Companion `/root/lutara`
+  `dev` commit `cc90346` split all `12` `.rs` files `> 1,500` LOC below `1,500` LOC
+  (`0` files `> 1,500` LOC remaining). Owner visual acceptance remains open before Phase 6B-1.
 - [ ] Phase 6B-1 — Synthetic/file-backed editing, shadow RAM, history, diff, atomic revert.
 - [ ] Phase 6B-2 — Larger XDF/BIN indexing, search and virtualization.
 - [ ] Phase 6B-3 — Advanced workspace, docking and split panes.
