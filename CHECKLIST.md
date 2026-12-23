@@ -28,20 +28,22 @@
   refinement. Scoped Linux CPU compatibility passes. Owner visual review
   and matched Tauri desktop qualification remain open.
 - [~] Phase 6B-0C — Independent full UI forensic audit, live geometry extraction,
-  complete read-only native UI coverage (`15` modals rebuilt to 1:1 React `v0.1.16`
-  layout including 3-column `SupercarCluster` telemetry, `12`-tab `Toolkit`, `6`-tab
-  `Workbench`, `Shortcuts`, `BinDiff`, locked `Flash` + `Diagnostics`, `Catalogue`,
-  `3D`/`Waveform`/`MemoryMap`, `Inspector`/`Scanner`, `Carbon Dark`/`Lab Light`
-  WCAG AA, `40` PNG review suite + React-vs-Lutara parity contact sheet),
+  complete read-only native UI coverage (`17` modals covering **12/12** Tauri
+  `ToolWindowKind` windows including 3-column `SupercarCluster` telemetry, `12`-tab
+  `Toolkit`, `6`-tab `Workbench`, read-only `Autotune`, offline `Updater`, refined
+  `HowToUse` EN/ID + Glossary, `Shortcuts`, `BinDiff`, locked `Flash` + `Diagnostics`,
+  `Catalogue`, `3D`/`Waveform`/`MemoryMap`, `Inspector`/`Scanner`, `Carbon Dark`/`Lab Light`
+  WCAG AA, `42` PNG review suite + 5-row React-vs-Lutara parity contact sheet),
   and isolated generic ergonomics branch `feat/phase6b0c-ui-ergonomics` (`ae32c27`,
   `HexStyle::font_family`, `GridStyle::font_family`, `Overlay::hide_chevron`,
   `Overlay::min_width`, `110/110` `lutara-ui` tests; not merged or published).
   Scoped Linux CPU compatibility passes (`17/17` pilot incl. bundled OFL-1.1
   `Google Sans` + `JetBrains Mono` weight test, `54/54` domain, `0` Xvfb
-  idle redraws at `1.0x`/`1.25x`, `7,883,728 B` stripped, `15,004 KiB` `VmRSS`,
-  `12,864 KiB` `Pss`; `pilot-lutara/` docs organized under `docs/` & `docs/reports/`,
-  `37` `.rs` files all `< 1,000` LOC, menubar scrim fixed, Map Explorer matches
-  `MapTreeSidebar.tsx`, borderless Tauri polish applied). Companion `/root/lutara`
+  idle redraws at `1.0x`/`1.25x`, `7,960,352 B` stripped, `15,028 KiB` `VmRSS`,
+  `12,963 KiB` `Pss`; `pilot-lutara/` docs organized under `docs/` & `docs/reports/`,
+  `39` `.rs` files all `< 1,000` LOC, `28` icons, unified `k.surface` top chrome
+  with Tauri border/tab parity, menubar scrim fixed, Map Explorer matches
+  `MapTreeSidebar.tsx`). Companion `/root/lutara`
   `dev` commit `cc90346` split all `12` `.rs` files `> 1,500` LOC below `1,500` LOC
   (`0` files `> 1,500` LOC remaining). Owner visual acceptance remains open before Phase 6B-1.
 - [ ] Phase 6B-1 — Synthetic/file-backed editing, shadow RAM, history, diff, atomic revert.
