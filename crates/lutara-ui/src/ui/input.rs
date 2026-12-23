@@ -18,6 +18,8 @@ pub enum Key {
     SelectAll,
     Copy,
     Cut,
+    Undo,
+    Redo,
     Escape,
     PageUp,
     PageDown,
@@ -334,24 +336,40 @@ impl Ui {
             {
                 let id = self.focus.unwrap();
                 let _ = self.grid_text(id, text);
-                return None;
+                return self
+                    .grids
+                    .get(id)
+                    .is_some_and(|s| !s.events.is_empty())
+                    .then_some(id);
             }
             Input::Text(text) | Input::Paste(text)
                 if self.focus.is_some_and(|id| id.role == Role::HexView) =>
             {
                 let id = self.focus.unwrap();
                 let _ = self.hex_text(id, text);
-                return None;
+                return self
+                    .hexes
+                    .get(id)
+                    .is_some_and(|s| !s.events.is_empty())
+                    .then_some(id);
             }
             Input::Shift(key) if self.focus.is_some_and(|id| id.role == Role::DataGrid) => {
                 let id = self.focus.unwrap();
                 let _ = self.grid_key(id, key, true);
-                return None;
+                return self
+                    .grids
+                    .get(id)
+                    .is_some_and(|s| !s.events.is_empty())
+                    .then_some(id);
             }
             Input::Shift(key) if self.focus.is_some_and(|id| id.role == Role::HexView) => {
                 let id = self.focus.unwrap();
                 let _ = self.hex_key(id, key, true);
-                return None;
+                return self
+                    .hexes
+                    .get(id)
+                    .is_some_and(|s| !s.events.is_empty())
+                    .then_some(id);
             }
             Input::Key(key, state)
                 if self.focus.is_some_and(|id| id.role == Role::DataGrid)
@@ -359,7 +377,11 @@ impl Ui {
             {
                 let id = self.focus.unwrap();
                 let _ = self.grid_key_state(id, key, state);
-                return None;
+                return self
+                    .grids
+                    .get(id)
+                    .is_some_and(|s| !s.events.is_empty())
+                    .then_some(id);
             }
             Input::Key(key, state)
                 if self.focus.is_some_and(|id| id.role == Role::HexView)
@@ -367,7 +389,11 @@ impl Ui {
             {
                 let id = self.focus.unwrap();
                 let _ = self.hex_key_state(id, key, state);
-                return None;
+                return self
+                    .hexes
+                    .get(id)
+                    .is_some_and(|s| !s.events.is_empty())
+                    .then_some(id);
             }
             Input::Text(text) | Input::Paste(text) if editing => {
                 self.preedit("");
@@ -444,9 +470,19 @@ impl Ui {
                 }
                 if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
                     let _ = self.grid_pointer_down(id, x, y, false);
+                    return self
+                        .grids
+                        .get(id)
+                        .is_some_and(|s| !s.events.is_empty())
+                        .then_some(id);
                 }
                 if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
                     let _ = self.hex_pointer_down(id, x, y, false);
+                    return self
+                        .hexes
+                        .get(id)
+                        .is_some_and(|s| !s.events.is_empty())
+                        .then_some(id);
                 }
             }
             Input::PointerUp { x, y } => {
@@ -464,12 +500,20 @@ impl Ui {
                 if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
                     self.grid_pointer_up(id);
                     self.pointer = None;
-                    return None;
+                    return self
+                        .grids
+                        .get(id)
+                        .is_some_and(|s| !s.events.is_empty())
+                        .then_some(id);
                 }
                 if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
                     self.hex_pointer_up(id);
                     self.pointer = None;
-                    return None;
+                    return self
+                        .hexes
+                        .get(id)
+                        .is_some_and(|s| !s.events.is_empty())
+                        .then_some(id);
                 }
                 return self.pointer.take().filter(|id| {
                     !id.editing()

@@ -700,3 +700,96 @@ fn hex_view_1gib_paint_reads_single_bounded_slice() {
     let read_len = src.last_read_len.load(Ordering::Relaxed);
     assert!(read_len > 0 && read_len <= HEX_MAX_READ_BYTES);
 }
+
+#[test]
+fn data_grid_dispatch_returns_id_on_edit_commit() {
+    let src = ProceduralGrid::new(6, 4);
+    let mut ui = Ui::default();
+    let id = ElementId::data_grid("root", "grid");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 640, 320)).data_grid(
+            DataGrid::new("grid", "Dispatch", src)
+                .height(280)
+                .row_height(24),
+        ),
+    );
+    let target = ui.semantics().find(|n| n.id == id).unwrap().target;
+    assert_eq!(
+        ui.perform(target, Action::SelectCell { row: 1, col: 1 }),
+        Some(id)
+    );
+    let _ = ui.take_grid_events(id);
+    assert_eq!(ui.perform(target, Action::StartEdit), Some(id));
+    ui.dispatch(Input::Text("NEW"));
+    assert_eq!(
+        ui.dispatch(Input::Key(Key::Enter, KeyState::Down)),
+        Some(id)
+    );
+    let ev = ui.take_grid_events(id);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        GridEvent::EditCommitted {
+            coord,
+            value,
+            ..
+        } if *coord == CellCoord::new(1, 1) && value == "NEW"
+    )));
+}
+
+#[test]
+fn hex_view_dispatch_returns_id_on_byte_edit() {
+    let bytes = Arc::new(BytesHexSource::new(vec![0x10u8, 0x20, 0x30, 0x40]));
+    let mut ui = Ui::default();
+    let id = ElementId::hex_view("root", "hex");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 720, 260)).hex_view(
+            HexView::new("hex", "Dispatch", bytes)
+                .height(220)
+                .editable(true),
+        ),
+    );
+    let target = ui.semantics().find(|n| n.id == id).unwrap().target;
+    ui.perform(target, Action::Focus);
+    let _ = ui.take_hex_events(id);
+    assert_eq!(ui.dispatch(Input::Text("A")), None);
+    assert_eq!(ui.dispatch(Input::Text("B")), Some(id));
+    let ev = ui.take_hex_events(id);
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        HexEvent::ByteEdited {
+            offset: 0,
+            old: 0x10,
+            new: 0xAB
+        }
+    )));
+}
+
+#[test]
+fn data_grid_double_click_starts_inline_edit() {
+    let src = ProceduralGrid::new(6, 4);
+    let mut ui = Ui::default();
+    let id = ElementId::data_grid("root", "grid");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 640, 320)).data_grid(
+            DataGrid::new("grid", "DblClick", src)
+                .height(280)
+                .row_height(24),
+        ),
+    );
+    // Editable col 1 (col 0 width=72, col 1 starts at x=72), row 1 (header height ~28, y=68 inside row 1)
+    let x = 110;
+    let y = 68;
+    assert_eq!(ui.dispatch(Input::PointerDown { x, y }), Some(id));
+    ui.dispatch(Input::PointerUp { x, y });
+    assert!(
+        ui.ime_cursor_area().is_none(),
+        "single click must not enter edit mode"
+    );
+
+    assert_eq!(ui.dispatch(Input::PointerDown { x, y }), Some(id));
+    ui.dispatch(Input::PointerUp { x, y });
+    assert!(
+        ui.ime_cursor_area().is_some(),
+        "double click on editable cell must enter inline edit mode"
+    );
+}

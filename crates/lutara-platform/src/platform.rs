@@ -1251,43 +1251,29 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                         }
                         return;
                     }
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("a") =>
-                    {
-                        Key::SelectAll
-                    }
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("c") =>
-                    {
-                        Key::Copy
-                    }
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("x") =>
-                    {
-                        Key::Cut
-                    }
-                    #[cfg(feature = "native-clipboard")]
-                    NativeKey::Character(c)
-                        if editing
-                            && primary_shortcut(live.modifiers)
-                            && c.eq_ignore_ascii_case("v") =>
-                    {
-                        if state != KeyState::Up {
-                            match live.clipboard.get_text() {
-                                Ok(text) => self.dispatch(Input::Paste(&text)),
-                                Err(err) if self.trace => {
-                                    eprintln!("clipboard read skipped: {err}");
+                    NativeKey::Character(c) if primary_shortcut(live.modifiers) => {
+                        match c.to_ascii_lowercase().as_str() {
+                            "a" if editing => Key::SelectAll,
+                            "c" if editing => Key::Copy,
+                            "x" if editing => Key::Cut,
+                            "z" if live.modifiers.shift_key() => Key::Redo,
+                            "z" => Key::Undo,
+                            "y" => Key::Redo,
+                            #[cfg(feature = "native-clipboard")]
+                            "v" if editing => {
+                                if state != KeyState::Up {
+                                    match live.clipboard.get_text() {
+                                        Ok(text) => self.dispatch(Input::Paste(&text)),
+                                        Err(err) if self.trace => {
+                                            eprintln!("clipboard read skipped: {err}");
+                                        }
+                                        Err(_) => {}
+                                    }
                                 }
-                                Err(_) => {}
+                                return;
                             }
+                            _ => return,
                         }
-                        return;
                     }
                     NativeKey::Named(NamedKey::PageUp) => Key::PageUp,
                     NativeKey::Named(NamedKey::PageDown) => Key::PageDown,

@@ -77,6 +77,7 @@ pub(in crate::ui) struct GridState {
     pub hover_header: Option<usize>,
     pub(in crate::ui) drag: GridDrag,
     pub edit: Option<GridEditSession>,
+    pub last_click: Option<(std::time::Instant, CellCoord)>,
     pub events: Vec<GridEvent>,
 }
 
@@ -354,13 +355,28 @@ impl Ui {
             }
             GridHit::Cell(coord) => {
                 let (nsx, nsy) = grid.reveal_scroll(&g, coord);
+                let now = std::time::Instant::now();
+                let is_double_click = !extend && {
+                    let prev = self.grids.get(id).and_then(|s| s.last_click);
+                    prev.is_some_and(|(t, c)| {
+                        c == coord
+                            && now.saturating_duration_since(t)
+                                <= std::time::Duration::from_millis(400)
+                    })
+                };
                 // Cancel any active edit on another cell before moving focus.
                 self.grid_cancel_edit_if_other(id, Some(coord));
                 let st = self.grids.get_mut(id);
                 st.drag = GridDrag::Selecting;
                 if extend {
+                    st.last_click = None;
                     st.extend_to(coord);
                 } else {
+                    st.last_click = if is_double_click {
+                        None
+                    } else {
+                        Some((now, coord))
+                    };
                     st.set_single(coord);
                 }
                 st.emit_selection();
@@ -368,6 +384,9 @@ impl Ui {
                     st.scroll_x = nsx;
                     st.scroll_y = nsy;
                     st.events.push(GridEvent::ScrollChanged { x: nsx, y: nsy });
+                }
+                if is_double_click {
+                    let _ = self.grid_start_edit(id);
                 }
                 self.invalidate();
                 true
