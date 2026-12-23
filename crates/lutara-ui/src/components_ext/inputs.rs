@@ -194,7 +194,7 @@ impl Kbd {
     }
 }
 
-/// Semantic tone for [`Callout`] and [`Banner`].
+/// Semantic tone for [`Callout`] and [`super::Banner`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CalloutTone {
     Info,
