@@ -104,7 +104,6 @@ fn main() -> std::io::Result<()> {
             id: 1,
             title: "Patch",
             size: [800, 480],
-            decorations: WindowDecorations::Native,
             ui: Ui::default(),
             open: true,
             resize: &mut |b, ui| {

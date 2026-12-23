@@ -912,3 +912,59 @@ fn undo_redo_shortcuts_respect_editor_focus_and_isolate_windows() {
     assert_eq!(ui_a.dispatch(Input::Key(Key::Redo, KeyState::Down)), None);
     assert_eq!(ui_a.take_shortcut(), None);
 }
+
+#[test]
+fn disabled_grid_textarea_undo_and_hex_paste_shift_exact_once() {
+    let src = ProceduralGrid::new(4, 4);
+    let mut ui = Ui::default();
+    let grid_id = ElementId::data_grid("root", "dis_grid");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 640, 360))
+            .data_grid(
+                DataGrid::new("dis_grid", "Disabled", src)
+                    .height(180)
+                    .row_height(24)
+                    .disabled(true),
+            )
+            .text_area(TextArea::new("notes", "Notes", "line1\nline2", 3)),
+    );
+    // Disabled grid ignores double-click editing and Undo/Redo shortcuts.
+    let _ = ui.dispatch(Input::PointerDown { x: 110, y: 68 });
+    ui.dispatch(Input::PointerUp { x: 110, y: 68 });
+    let _ = ui.dispatch(Input::PointerDown { x: 110, y: 68 });
+    ui.dispatch(Input::PointerUp { x: 110, y: 68 });
+    assert!(ui.ime_cursor_area().is_none());
+    assert!(ui.take_grid_events(grid_id).is_empty());
+
+    // Focused TextArea owns Undo/Redo locally without leaking to take_shortcut.
+    let notes_t = ui
+        .semantics()
+        .find(|n| n.id.key() == "notes")
+        .unwrap()
+        .target;
+    ui.perform(notes_t, Action::Focus);
+    assert_eq!(ui.dispatch(Input::Key(Key::Undo, KeyState::Down)), None);
+    assert_eq!(ui.take_shortcut(), None);
+    assert_eq!(ui.dispatch(Input::Key(Key::Redo, KeyState::Down)), None);
+    assert_eq!(ui.take_shortcut(), None);
+
+    // Editable HexView dispatches Shift + Paste exact-once even with stale queue entries.
+    let bytes = Arc::new(BytesHexSource::new(vec![0x10u8, 0x20, 0x30, 0x40]));
+    let hex_id = ElementId::hex_view("root", "ed_hex");
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 720, 260)).hex_view(
+            HexView::new("ed_hex", "EditableHex", bytes)
+                .height(220)
+                .editable(true),
+        ),
+    );
+    let hex_t = ui.semantics().find(|n| n.id == hex_id).unwrap().target;
+    ui.perform(hex_t, Action::Focus);
+    let _ = ui.take_hex_events(hex_id);
+    let _ = ui.dispatch(Input::Shift(Key::ArrowRight));
+    assert_eq!(ui.dispatch(Input::Paste("FF EE")), Some(hex_id));
+    // Leave queue populated: unrelated KeyState::Up must NOT re-emit hex_id.
+    assert_eq!(ui.dispatch(Input::Key(Key::Enter, KeyState::Up)), None);
+    let evs = ui.take_hex_events(hex_id);
+    assert!(!evs.is_empty(), "paste must emit hex edit event");
+}

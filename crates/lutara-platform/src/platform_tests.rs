@@ -72,3 +72,28 @@ fn primary_shortcut_maps_undo_redo_per_platform() {
         Some(Key::SelectAll)
     );
 }
+
+#[cfg(feature = "desktop-cpu")]
+#[test]
+fn cpu_window_dev6_struct_literal_and_with_decorations_api_compile() {
+    let mut resize = |_b: Rect, _ui: &mut Ui| {};
+    let win = super::multi_window::CpuWindow {
+        id: 1,
+        title: "Compat",
+        size: [320, 200],
+        ui: Ui::default(),
+        open: false,
+        resize: &mut resize,
+        activate: Box::new(|_, _| None),
+        pointer: None,
+        paint: Box::new(|_| Ok(Scene::default())),
+    };
+    let _f1: fn(Vec<super::multi_window::CpuWindow<'_>>, bool) -> io::Result<()> =
+        super::multi_window::run_cpu_windows;
+    let _f2: fn(
+        Vec<(super::multi_window::CpuWindow<'_>, WindowDecorations)>,
+        bool,
+    ) -> io::Result<()> = super::multi_window::run_cpu_windows_with_decorations;
+    assert_eq!(win.id, 1);
+    assert!(!win.open);
+}

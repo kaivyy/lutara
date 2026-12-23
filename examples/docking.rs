@@ -177,7 +177,6 @@ fn main() -> std::io::Result<()> {
             id: 1,
             title: "Channels",
             size: [900, 460],
-            decorations: WindowDecorations::Native,
             open: true,
             ui: Ui::default(),
             resize: &mut |b, ui| {
