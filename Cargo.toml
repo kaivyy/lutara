@@ -64,6 +64,8 @@ exclude = [
     "src/capture_isolation.rs",
     "src/gpu/**",
     "src/phase4*.rs",
+    "src/phase4d0/**",
+    "src/phase4ed/**",
     "AGENTS.md",
     "CHECKLIST.md",
     "CONTRIBUTING.md",
