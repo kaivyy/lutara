@@ -5,6 +5,11 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
+- **Stage A Phase 6B-1 Framework Feedback Closure (unpublished `0.1.0-dev.7` candidate, `a2fd734`):**
+  - Exact-once `DataGrid` and `HexView` event dispatch in `lutara-ui` (`Ui::dispatch` checks `events.len() > before` on `Text`/`Paste`/`Shift`/`Key`/`PointerDown`/`PointerUp` so un-drained stale events never re-fire on `KeyState::Up`, `PointerUp`, or ignored keys; documented exact-once contract on `dispatch`, `take_grid_events`, and `take_hex_events`).
+  - Focus-aware `Key::Undo` and `Key::Redo` + `Ui::take_shortcut()` (`KeyState::Up` ignored; consumed locally when a `TextInput`/`TextArea` or inline `DataGrid` cell editor owns focus; platform mapping helper `map_primary_shortcut` in `lutara-platform` maps `Ctrl+Z`/`Ctrl+Shift+Z`/`Ctrl+Y` on Linux/Windows and `Cmd+Z`/`Cmd+Shift+Z` on macOS).
+  - Double-click inline cell editing in `GridState` (`400 ms`, guarded by `!is_editing(id)` so triple-click preserves in-progress drafts; clears `last_click` on wheel/header/resize/scrollbar/corner hits; read-only and disabled cells stay protected).
+  - Tests verified: `lutara-core` `20/20` + `1/1`, `lutara-ui` `132/132`, `lutara-platform` `11/11` (`1` ignored live clipboard), `lutara-editor` `10/10`, `lutara-render-cpu` `11/11` + `1/1`; `platform.rs` tests extracted to `platform_tests.rs` (`1,452` LOC). Downstream `kiviTuner` `pilot-lutara` (`93945d8`) passed `32/32` tests + live Xvfb trace against `a2fd734` (with temporary `decorations: WindowDecorations::default()` for Window Chrome Batch 1 compatibility).
 - Future physical desktop qualification (`EXP-6` Windows Console Session `1+`, Linux DRI3/Wayland/Orca/IME, macOS Metal/`dispatch 0.2.0`), Phase 6B incremental `kiviTuner` migration slices, and deferred Phase 4D Gallery & Lab.
 
 ## [0.1.0-dev.6] - 2026-12-23 (ADR-004 Strategy B, Hardened Partial Redraw & 179-Term Catalog Preview)
