@@ -332,8 +332,7 @@ decisions and evidence in kiviTuner.
    Scoped Linux CPU compatibility passes for the read-only downstream
    workbench using published dev.6. Owner visual acceptance and matched
    desktop qualification remain open ahead of 6B-1.
-2. **6B-1 — Calibration editing.** Shadow RAM, undo/redo, dirty state, diff
-   highlighting and atomic revert on synthetic or isolated file-backed data.
+2. **6B-1 — Calibration editing.** Complete on scoped Linux CPU (`kiviTuner` `migration/lutara` `3f1cf3c..6fcd246`, strictly pinned to published `crates.io` `=0.1.0-dev.6`, zero `[patch.crates-io]`): authoritative `DocumentSession` (4 KiB CoW `MemoryMap` shadow RAM + bounded `UndoHistory(256, 16 MiB)`), Matrix/Scalar/16-bit Flag/Hex offline editing, cross-view sync (incl. Waveform, 3D Surface, Inspector, BIN Diff Session vs Donor), atomic revert + `UnsavedChanges` guard, active runtime `reject_hardware_write()` boundary (`32/32` pilot, `54/54` domain, `8,387,440 B` stripped, `15,076 KiB` RSS, `678 us` single edit, `0 KiB` 256-undo RSS delta, 14-scene `kiviTuner-Phase6B1-Editing-Review.zip` verified). Generic `0.1.0-dev.6` gaps (`Ui::dispatch` returning `None` on `DataGrid`/`HexView` events, missing `Key::{Undo, Redo}` & `Ctrl+Z`/`Ctrl+Y`, double-click grid edit) staged cleanly on local unpushed branch `fix/phase6b1-grid-hex-dispatch` (`ccdb793`).
 3. **6B-2 — Large XDF/BIN workflows.** Indexing, search and virtualization.
 4. **6B-3 — Advanced workspace.** Docking, split panes and professional workflows.
 5. **6B-4 — Matched migration qualification.** Equivalent Tauri and Lutara
