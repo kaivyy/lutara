@@ -24,6 +24,9 @@
 - [~] Phase 6B-0 — Independent read-only native UI parity and design-system checkpoint.
   Published dev.6 compatibility passes on scoped Linux CPU. Owner visual acceptance
   and matched Tauri desktop qualification remain open.
+- [~] Phase 6B-0B — Independent workbench, matrix, Hex and binary-waveform
+  refinement. Scoped Linux CPU compatibility passes. Owner visual review
+  and matched Tauri desktop qualification remain open.
 - [ ] Phase 6B-1 — Synthetic/file-backed editing, shadow RAM, history, diff, atomic revert.
 - [ ] Phase 6B-2 — Larger XDF/BIN indexing, search and virtualization.
 - [ ] Phase 6B-3 — Advanced workspace, docking and split panes.
