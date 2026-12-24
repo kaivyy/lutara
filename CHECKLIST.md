@@ -49,7 +49,7 @@
   `12,981 KiB` `Pss`; `pilot-lutara/` docs organized under `docs/` & `docs/reports/`,
   `43` `.rs` files all `< 1,000` LOC, `40` icons, unified `k.surface` top chrome
   with Tauri border/tab parity, interactive `src/surface3d/` via `run_cpu_windows`,
-  menubar scrim fixed, Map Explorer matches `MapTreeSidebar.tsx`). Companion `/root/lutara`
+  menubar scrim fixed, Map Explorer matches `MapTreeSidebar.tsx`). Companion `kaivyy/lutara`
   `dev` commit `cc90346` split all `12` `.rs` files `> 1,500` LOC below `1,500` LOC
   (`0` files `> 1,500` LOC remaining). Owner visual acceptance remains open before Phase 6B-1.
 - [x] Phase 6B-1 — Synthetic offline calibration editing, authoritative `DocumentSession` (4 KiB CoW `MemoryMap` shadow RAM + `UndoHistory(256, 16 MiB)`), Matrix/Scalar/Flag/Hex editing, cross-view sync (incl. Waveform, 3D, Inspector, BIN Diff Session vs Donor), atomic revert, `UnsavedChanges` & active runtime `reject_hardware_write()` boundary (`kiviTuner` `migration/lutara` `3f1cf3c..d14fbb0`, pinned to published `crates.io` `=0.1.0-dev.6`, zero `[patch.crates-io]`, `32/32` pilot, `54/54` domain, `8,387,440 B` stripped, `15,076 KiB` RSS, `678 us` edit, `0 KiB` 256-undo RSS delta, 14-scene `kiviTuner-Phase6B1-Editing-Review.zip` `SHA-256 4432471598feffb90458305f44dcd3cc87ab04b51363bd37e9a0b15c6201dd4d`). Generic `0.1.0-dev.6` dispatch fixes (`Ui::dispatch` returning `Some(id)` on `DataGrid`/`HexView` events, `Key::{Undo, Redo}` + `Ctrl+Z`/`Ctrl+Shift+Z`/`Ctrl+Y`, double-click grid edit) staged cleanly on local unpushed branch `fix/phase6b1-grid-hex-dispatch` (`ccdb793`; `130/130` `lutara-ui`, `20/20`+`1/1` `lutara-core`, `10/10` `lutara-platform`).
