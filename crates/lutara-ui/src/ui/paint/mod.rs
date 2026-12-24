@@ -656,6 +656,13 @@ impl TextEngine {
                     if accents.is_some() {
                         ui.paint_accents(scene, index);
                     }
+                    if !user_disabled
+                        && ui.hovered_file.is_some()
+                        && index >= ui.blocking_overlay().map_or(0, |o| o.first)
+                        && extras.as_deref().is_some_and(|ex| ex.accepts_file_drop)
+                    {
+                        scene.rounded_border(node.bounds, clip, paint.radius, 2, colors.accent);
+                    }
                     if is_loading {
                         let ex_ref = extras.as_deref();
                         let [fl, ft, fr, fb] = content_box.edges();

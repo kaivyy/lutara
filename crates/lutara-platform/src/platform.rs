@@ -1,81 +1,32 @@
 //! Desktop event translation and shared window lifecycle for GPU and CPU presenters (Linux & Windows).
 use std::io;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
-use winit::window::{CursorIcon as WinitCursor, Fullscreen, ResizeDirection, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId};
 
 use lutara_core::{
-    ActivityKind, ChromeCapabilities, CursorIcon, LifecyclePolicy, Rect, ResizeEdge,
-    ResourceLifecycle, RestTier, Scene, WindowAction, WindowDecorations, WindowState,
+    ActivityKind, ChromeCapabilities, CursorIcon, LifecyclePolicy, Rect, ResourceLifecycle,
+    RestTier, Scene, WindowAction, WindowDecorations,
 };
 use lutara_ui::__platform;
 use lutara_ui::{ElementId, Input, Key, KeyState, Ui};
 
+#[path = "input_bridge.rs"]
+mod input_bridge;
+use input_bridge::{
+    drawable_size, is_titlebar_double_click, map_cursor, map_primary_shortcut, map_resize_edge,
+    primary_shortcut, query_window_state, sanitized_scale_factor,
+};
+
 /// Query honest native window chrome capabilities for the active desktop target.
 pub fn platform_chrome_capabilities() -> ChromeCapabilities {
     ChromeCapabilities::for_target_os()
-}
-
-fn map_cursor(icon: CursorIcon) -> WinitCursor {
-    match icon {
-        CursorIcon::Default => WinitCursor::Default,
-        CursorIcon::Pointer => WinitCursor::Pointer,
-        CursorIcon::Text => WinitCursor::Text,
-        CursorIcon::Grab => WinitCursor::Grab,
-        CursorIcon::Grabbing => WinitCursor::Grabbing,
-        CursorIcon::EwResize => WinitCursor::EwResize,
-        CursorIcon::NsResize => WinitCursor::NsResize,
-        CursorIcon::NeswResize => WinitCursor::NeswResize,
-        CursorIcon::NwseResize => WinitCursor::NwseResize,
-        CursorIcon::Move => WinitCursor::Move,
-        CursorIcon::Crosshair => WinitCursor::Crosshair,
-        CursorIcon::NotAllowed => WinitCursor::NotAllowed,
-        CursorIcon::Wait => WinitCursor::Wait,
-        CursorIcon::Progress => WinitCursor::Progress,
-    }
-}
-
-fn map_resize_edge(edge: ResizeEdge) -> ResizeDirection {
-    match edge {
-        ResizeEdge::North => ResizeDirection::North,
-        ResizeEdge::South => ResizeDirection::South,
-        ResizeEdge::East => ResizeDirection::East,
-        ResizeEdge::West => ResizeDirection::West,
-        ResizeEdge::NorthWest => ResizeDirection::NorthWest,
-        ResizeEdge::NorthEast => ResizeDirection::NorthEast,
-        ResizeEdge::SouthWest => ResizeDirection::SouthWest,
-        ResizeEdge::SouthEast => ResizeDirection::SouthEast,
-    }
-}
-
-fn drawable_size(width: u32, height: u32) -> bool {
-    width > 0 && height > 0
-}
-
-fn query_window_state(window: &Window, focused: bool) -> WindowState {
-    WindowState {
-        focused,
-        maximized: window.is_maximized(),
-        fullscreen: window.fullscreen().is_some(),
-    }
-}
-
-fn is_titlebar_double_click(
-    prev: Option<(Instant, (i32, i32))>,
-    now: Instant,
-    pos: (i32, i32),
-) -> bool {
-    prev.is_some_and(|(t, (px, py))| {
-        now.saturating_duration_since(t) <= Duration::from_millis(400)
-            && (pos.0 - px).abs() <= 6
-            && (pos.1 - py).abs() <= 6
-    })
 }
 
 enum Wake {
@@ -500,37 +451,6 @@ struct Live {
     a11y: crate::accessibility::PlatformAccessibility,
 }
 
-fn sanitized_scale_factor(scale: f64) -> f64 {
-    if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        1.0
-    }
-}
-
-fn primary_shortcut(modifiers: ModifiersState) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        modifiers.super_key() && !modifiers.control_key() && !modifiers.alt_key()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        modifiers.control_key() && !modifiers.super_key() && !modifiers.alt_key()
-    }
-}
-
-fn map_primary_shortcut(ch: &str, editing: bool, shift: bool, is_macos: bool) -> Option<Key> {
-    match ch.to_ascii_lowercase().as_str() {
-        "a" if editing => Some(Key::SelectAll),
-        "c" if editing => Some(Key::Copy),
-        "x" if editing => Some(Key::Cut),
-        "z" if shift => Some(Key::Redo),
-        "z" => Some(Key::Undo),
-        "y" if !is_macos => Some(Key::Redo),
-        _ => None,
-    }
-}
-
 #[cfg(feature = "accessibility")]
 fn window_logical_bounds(window: &Window) -> (Rect, Rect) {
     let scale = sanitized_scale_factor(window.scale_factor());
@@ -730,6 +650,15 @@ impl Desktop<'_> {
                 | Input::PointerLeave
                 | Input::Wheel { .. }
                 | Input::WheelX { .. }
+                | Input::Touch { .. }
+                | Input::Pinch { .. }
+                | Input::Rotate { .. }
+                | Input::Pan { .. }
+                | Input::DoubleTap { .. }
+                | Input::MouseButton { .. }
+                | Input::Pen { .. }
+                | Input::FileHover(_)
+                | Input::FileHoverCancel
                 | Input::Cancel
         ) && let Some(handler) = self.pointer.as_mut()
         {
@@ -1093,6 +1022,95 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                         live.cursor = Some(position);
                     }
                 }
+            }
+            WindowEvent::HoveredFile(path) if live.drawable() => {
+                self.flush_pending_hover();
+                if let Some(live) = &mut self.live {
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                }
+                self.dispatch(Input::file_hover(&path));
+            }
+            WindowEvent::HoveredFileCancelled => {
+                live.lifecycle
+                    .record_activity(ActivityKind::UserInput, Instant::now());
+                self.dispatch(Input::FileHoverCancel);
+            }
+            WindowEvent::Touch(touch) if live.drawable() => {
+                self.flush_pending_hover();
+                let scale = {
+                    let Some(live) = &mut self.live else { return };
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                    live.scale_factor()
+                };
+                if let Some(input) = input_bridge::map_touch_to_input(&touch, scale) {
+                    self.dispatch(input);
+                }
+            }
+            WindowEvent::PinchGesture { delta, phase, .. } if live.drawable() => {
+                self.flush_pending_hover();
+                let (x, y) = {
+                    let Some(live) = &mut self.live else { return };
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                    live.cursor_position()
+                };
+                self.dispatch(input_bridge::map_pinch(x, y, delta, phase));
+            }
+            WindowEvent::RotationGesture { delta, phase, .. } if live.drawable() => {
+                self.flush_pending_hover();
+                let (x, y) = {
+                    let Some(live) = &mut self.live else { return };
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                    live.cursor_position()
+                };
+                self.dispatch(input_bridge::map_rotation(x, y, delta, phase));
+            }
+            WindowEvent::PanGesture { delta, phase, .. } if live.drawable() => {
+                self.flush_pending_hover();
+                let (x, y, scale) = {
+                    let Some(live) = &mut self.live else { return };
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                    let (x, y) = live.cursor_position();
+                    (x, y, live.scale_factor())
+                };
+                self.dispatch(input_bridge::map_pan(x, y, delta, scale, phase));
+            }
+            WindowEvent::DoubleTapGesture { .. } if live.drawable() => {
+                self.flush_pending_hover();
+                let (x, y) = {
+                    let Some(live) = &mut self.live else { return };
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                    live.cursor_position()
+                };
+                self.dispatch(Input::double_tap(x, y));
+            }
+            WindowEvent::MouseInput {
+                state,
+                button:
+                    button @ (MouseButton::Middle
+                    | MouseButton::Back
+                    | MouseButton::Forward
+                    | MouseButton::Other(_)),
+                ..
+            } => {
+                self.flush_pending_hover();
+                let (x, y) = {
+                    let Some(live) = &mut self.live else { return };
+                    live.lifecycle
+                        .record_activity(ActivityKind::UserInput, Instant::now());
+                    live.cursor_position()
+                };
+                self.dispatch(Input::mouse_button(
+                    input_bridge::map_mouse_button(button),
+                    state == ElementState::Pressed,
+                    x,
+                    y,
+                ));
             }
             WindowEvent::DroppedFile(path) if live.drawable() => {
                 self.flush_pending_hover();

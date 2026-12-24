@@ -1,0 +1,197 @@
+//! Pure translation helpers mapping `winit` desktop events into platform-neutral Lutara inputs.
+use std::time::{Duration, Instant};
+
+use winit::dpi::PhysicalPosition;
+use winit::event::{Force, MouseButton as WinitMouseButton, Touch, TouchPhase as WinitTouchPhase};
+use winit::keyboard::ModifiersState;
+use winit::window::{CursorIcon as WinitCursor, ResizeDirection, Window};
+
+use lutara_core::{CursorIcon, ResizeEdge, WindowState};
+use lutara_ui::{Input, Key, MouseButton, PenPhase, TouchPhase};
+
+pub(super) fn map_cursor(icon: CursorIcon) -> WinitCursor {
+    match icon {
+        CursorIcon::Default => WinitCursor::Default,
+        CursorIcon::Pointer => WinitCursor::Pointer,
+        CursorIcon::Text => WinitCursor::Text,
+        CursorIcon::Grab => WinitCursor::Grab,
+        CursorIcon::Grabbing => WinitCursor::Grabbing,
+        CursorIcon::EwResize => WinitCursor::EwResize,
+        CursorIcon::NsResize => WinitCursor::NsResize,
+        CursorIcon::NeswResize => WinitCursor::NeswResize,
+        CursorIcon::NwseResize => WinitCursor::NwseResize,
+        CursorIcon::Move => WinitCursor::Move,
+        CursorIcon::Crosshair => WinitCursor::Crosshair,
+        CursorIcon::NotAllowed => WinitCursor::NotAllowed,
+        CursorIcon::Wait => WinitCursor::Wait,
+        CursorIcon::Progress => WinitCursor::Progress,
+    }
+}
+
+pub(super) fn map_resize_edge(edge: ResizeEdge) -> ResizeDirection {
+    match edge {
+        ResizeEdge::North => ResizeDirection::North,
+        ResizeEdge::South => ResizeDirection::South,
+        ResizeEdge::East => ResizeDirection::East,
+        ResizeEdge::West => ResizeDirection::West,
+        ResizeEdge::NorthWest => ResizeDirection::NorthWest,
+        ResizeEdge::NorthEast => ResizeDirection::NorthEast,
+        ResizeEdge::SouthWest => ResizeDirection::SouthWest,
+        ResizeEdge::SouthEast => ResizeDirection::SouthEast,
+    }
+}
+
+pub(super) fn drawable_size(width: u32, height: u32) -> bool {
+    width > 0 && height > 0
+}
+
+pub(super) fn query_window_state(window: &Window, focused: bool) -> WindowState {
+    WindowState {
+        focused,
+        maximized: window.is_maximized(),
+        fullscreen: window.fullscreen().is_some(),
+    }
+}
+
+pub(super) fn sanitized_scale_factor(scale: f64) -> f64 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+pub(super) fn primary_shortcut(modifiers: ModifiersState) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        modifiers.super_key() && !modifiers.control_key() && !modifiers.alt_key()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        modifiers.control_key() && !modifiers.super_key() && !modifiers.alt_key()
+    }
+}
+
+pub(super) fn map_primary_shortcut(
+    ch: &str,
+    editing: bool,
+    shift: bool,
+    is_macos: bool,
+) -> Option<Key> {
+    match ch.to_ascii_lowercase().as_str() {
+        "a" if editing => Some(Key::SelectAll),
+        "c" if editing => Some(Key::Copy),
+        "x" if editing => Some(Key::Cut),
+        "z" if shift => Some(Key::Redo),
+        "z" => Some(Key::Undo),
+        "y" if !is_macos => Some(Key::Redo),
+        _ => None,
+    }
+}
+
+pub(super) fn is_titlebar_double_click(
+    prev: Option<(Instant, (i32, i32))>,
+    now: Instant,
+    pos: (i32, i32),
+) -> bool {
+    prev.is_some_and(|(t, (px, py))| {
+        now.saturating_duration_since(t) <= Duration::from_millis(400)
+            && (pos.0 - px).abs() <= 6
+            && (pos.1 - py).abs() <= 6
+    })
+}
+
+pub(super) fn map_touch_phase(phase: WinitTouchPhase) -> TouchPhase {
+    match phase {
+        WinitTouchPhase::Started => TouchPhase::Start,
+        WinitTouchPhase::Moved => TouchPhase::Move,
+        WinitTouchPhase::Ended => TouchPhase::End,
+        WinitTouchPhase::Cancelled => TouchPhase::Cancel,
+    }
+}
+
+pub(super) fn map_pen_phase(phase: WinitTouchPhase) -> PenPhase {
+    match phase {
+        WinitTouchPhase::Started => PenPhase::Down,
+        WinitTouchPhase::Moved => PenPhase::Move,
+        WinitTouchPhase::Ended => PenPhase::Up,
+        WinitTouchPhase::Cancelled => PenPhase::Cancel,
+    }
+}
+
+pub(super) fn map_mouse_button(button: WinitMouseButton) -> MouseButton {
+    match button {
+        WinitMouseButton::Left => MouseButton::Left,
+        WinitMouseButton::Right => MouseButton::Right,
+        WinitMouseButton::Middle => MouseButton::Middle,
+        WinitMouseButton::Back => MouseButton::Back,
+        WinitMouseButton::Forward => MouseButton::Forward,
+        WinitMouseButton::Other(code) => MouseButton::Other(code),
+    }
+}
+
+pub(super) fn map_touch_to_input(touch: &Touch, scale: f64) -> Option<Input<'static>> {
+    if !touch.location.x.is_finite() || !touch.location.y.is_finite() {
+        return None;
+    }
+    let scale = sanitized_scale_factor(scale);
+    let logical = touch.location.to_logical::<f64>(scale);
+    let x = logical.x.round() as i32;
+    let y = logical.y.round() as i32;
+    if let Some(Force::Calibrated {
+        force,
+        max_possible_force,
+        altitude_angle,
+    }) = touch.force
+    {
+        let pressure = if force.is_finite() && max_possible_force.is_finite() {
+            (force / max_possible_force.max(1e-6)).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        let tilt_y = altitude_angle.filter(|a| a.is_finite()).map_or(0.0, |rad| {
+            (std::f64::consts::FRAC_PI_2 - rad)
+                .to_degrees()
+                .clamp(-90.0, 90.0) as f32
+        });
+        return Some(Input::pen(
+            x,
+            y,
+            pressure,
+            0.0,
+            tilt_y,
+            map_pen_phase(touch.phase),
+        ));
+    }
+    Some(Input::touch(touch.id, x, y, map_touch_phase(touch.phase)))
+}
+
+pub(super) fn map_pinch(x: i32, y: i32, delta: f64, phase: WinitTouchPhase) -> Input<'static> {
+    let clean = if delta.is_finite() { delta as f32 } else { 0.0 };
+    Input::pinch(x, y, clean, map_touch_phase(phase))
+}
+
+pub(super) fn map_rotation(x: i32, y: i32, delta: f32, phase: WinitTouchPhase) -> Input<'static> {
+    Input::rotate(x, y, delta, map_touch_phase(phase))
+}
+
+pub(super) fn map_pan(
+    x: i32,
+    y: i32,
+    delta: PhysicalPosition<f32>,
+    scale: f64,
+    phase: WinitTouchPhase,
+) -> Input<'static> {
+    let scale = sanitized_scale_factor(scale) as f32;
+    let dx = if delta.x.is_finite() {
+        (delta.x / scale).round() as i32
+    } else {
+        0
+    };
+    let dy = if delta.y.is_finite() {
+        (delta.y / scale).round() as i32
+    } else {
+        0
+    };
+    Input::pan(x, y, dx, dy, map_touch_phase(phase))
+}

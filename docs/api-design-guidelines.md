@@ -206,3 +206,41 @@ strictly independent of concrete GPU, shader-compiler, or windowing FFI types
 release or three-tier idle trimming) must live on host/renderer lifecycle
 boundaries without expanding ordinary widget signatures or breaking
 `use lutara::prelude::*;` ergonomics.
+
+## Touch, gestures, mouse buttons, stylus, and file hover (unreleased)
+
+All new input types live in `lutara::prelude::*` with simple, self-explanatory
+names and zero breaking changes to `0.1.0-dev.6` consumers:
+
+- **Touchscreen:** `TouchPhase` (`Start`, `Move`, `End`, `Cancel`), `TouchPoint` (`id`, `x`, `y`), `Input::touch(id, x, y, phase)`, `ui.touch_count()`, `ui.touches()`. Single-finger drags past `6 px` slop automatically scroll `ScrollArea`, `List`, `Table`, `DataGrid`, `HexView`, `TextArea`, and scrollable open menus while canceling button taps on release. Sliders, splitters, custom canvases, and scrollbar thumbs keep direct drag ownership. Up to `10` simultaneous fingers are tracked inline with zero heap allocation.
+- **Trackpad and multi-touch gestures:** `TouchGesture` (`Pinch`, `Rotate`, `Pan`, `DoubleTap`), `Input::pinch`, `Input::rotate`, `Input::pan`, `Input::double_tap`, and `ui.take_gesture()`. Two-finger touchscreen input cancels single-finger taps and emits `Pinch`/`Rotate`/`Pan`. `Input::pan` also scrolls scrollable containers directly.
+- **Extra mouse buttons:** `MouseButton` (`Left`, `Right`, `Middle`, `Back`, `Forward`, `Other(u16)`), `MouseButtonEvent`, `Input::mouse_button(button, pressed, x, y)`, and `ui.take_mouse_button()`. Non-left/right buttons never trigger accidental button activations.
+- **Stylus / pen:** `PenPoint` (`x`, `y`, normalized `pressure`, `tilt_x`, `tilt_y`, `phase`), `Input::pen(...)`, and `ui.take_pen()`. `lutara-platform` maps calibrated `winit` touch force into `Input::Pen` automatically.
+- **File drag hover:** `Input::file_hover(path)`, `Input::FileHoverCancel`, `ui.hovered_file()`, and `ui.is_file_hovered()`. Drop-enabled `FileUpload::native_drop(true)` buttons automatically render an accent border while a file hovers over the window. Debug formatting redacts the hovered path.
+
+```rust
+use lutara::prelude::*;
+
+fn handle_extra_input(ui: &mut Ui) {
+    if let Some(gesture) = ui.take_gesture() {
+        match gesture {
+            TouchGesture::Pinch { delta, .. } => { /* zoom by delta */ let _ = delta; }
+            TouchGesture::Rotate { degrees, .. } => { /* rotate by degrees */ let _ = degrees; }
+            TouchGesture::Pan { dx, dy, .. } => { /* pan by (dx, dy) */ let _ = (dx, dy); }
+            TouchGesture::DoubleTap { x, y } => { /* smart zoom at (x, y) */ let _ = (x, y); }
+        }
+    }
+    if let Some(btn) = ui.take_mouse_button() {
+        let _ = (btn.button, btn.pressed);
+    }
+    if let Some(pen) = ui.take_pen() {
+        let _ = (pen.pressure, pen.tilt_x, pen.tilt_y);
+    }
+    if ui.is_file_hovered() {
+        // FileUpload::native_drop(true) shows an accent border automatically.
+    }
+}
+```
+
+Physical touchscreen, trackpad gesture, stylus hardware, and OS file-drop
+qualification remain open physical platform gates.

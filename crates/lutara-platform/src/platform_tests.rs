@@ -1,4 +1,93 @@
 use super::*;
+use std::time::Duration;
+
+#[test]
+fn input_bridge_maps_touch_stylus_gestures_and_mouse_buttons() {
+    use winit::dpi::PhysicalPosition;
+    use winit::event::{DeviceId, Force, MouseButton as WinitBtn, Touch, TouchPhase as WinitPhase};
+
+    let dev = DeviceId::dummy();
+    let finger = Touch {
+        device_id: dev,
+        phase: WinitPhase::Started,
+        location: PhysicalPosition::new(150.0, 300.0),
+        force: None,
+        id: 42,
+    };
+    assert_eq!(
+        input_bridge::map_touch_to_input(&finger, 1.5),
+        Some(Input::touch(42, 100, 200, lutara_ui::TouchPhase::Start))
+    );
+
+    let bad = Touch {
+        location: PhysicalPosition::new(f64::NAN, 10.0),
+        ..finger
+    };
+    assert_eq!(input_bridge::map_touch_to_input(&bad, 1.0), None);
+
+    let stylus = Touch {
+        device_id: dev,
+        phase: WinitPhase::Moved,
+        location: PhysicalPosition::new(200.0, 100.0),
+        force: Some(Force::Calibrated {
+            force: 0.5,
+            max_possible_force: 1.0,
+            altitude_angle: Some(std::f64::consts::FRAC_PI_3),
+        }),
+        id: 9,
+    };
+    match input_bridge::map_touch_to_input(&stylus, 2.0) {
+        Some(Input::Pen {
+            x,
+            y,
+            pressure_q16,
+            tilt_y,
+            phase,
+            ..
+        }) => {
+            assert_eq!((x, y), (100, 50));
+            assert!((f32::from(pressure_q16) / 65535.0 - 0.5).abs() < 0.01);
+            assert!((tilt_y - 300).abs() <= 2);
+            assert_eq!(phase, lutara_ui::PenPhase::Move);
+        }
+        other => panic!("expected Input::Pen, got {other:?}"),
+    }
+
+    assert_eq!(
+        input_bridge::map_mouse_button(WinitBtn::Middle),
+        lutara_ui::MouseButton::Middle
+    );
+    assert_eq!(
+        input_bridge::map_mouse_button(WinitBtn::Back),
+        lutara_ui::MouseButton::Back
+    );
+    assert_eq!(
+        input_bridge::map_mouse_button(WinitBtn::Forward),
+        lutara_ui::MouseButton::Forward
+    );
+    assert_eq!(
+        input_bridge::map_mouse_button(WinitBtn::Other(7)),
+        lutara_ui::MouseButton::Other(7)
+    );
+    assert_eq!(
+        input_bridge::map_pinch(10, 20, f64::NAN, WinitPhase::Moved),
+        Input::pinch(10, 20, 0.0, lutara_ui::TouchPhase::Move)
+    );
+    assert_eq!(
+        input_bridge::map_rotation(10, 20, 12.5, WinitPhase::Moved),
+        Input::rotate(10, 20, 12.5, lutara_ui::TouchPhase::Move)
+    );
+    assert_eq!(
+        input_bridge::map_pan(
+            10,
+            20,
+            PhysicalPosition::new(30.0, -45.0),
+            1.5,
+            WinitPhase::Moved,
+        ),
+        Input::pan(10, 20, 20, -30, lutara_ui::TouchPhase::Move)
+    );
+}
 
 #[test]
 fn scale_factor_and_primary_shortcut_modifiers_are_guarded() {

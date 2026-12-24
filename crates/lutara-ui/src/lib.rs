@@ -59,12 +59,13 @@ pub use ui::{
     GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
-    MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
-    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
-    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
-    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
-    TextInput, TextRun, Ui, Width,
+    MenuItem, MouseButton, MouseButtonEvent, NumericInput, Overlay, OverlayLayer, PasswordInput,
+    PenPhase, PenPoint, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
+    RadioState, RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, ScrollArea,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
+    Subject, Switch, Target, TextArea, TextChange, TextInput, TextRun, TouchGesture, TouchPhase,
+    TouchPoint, Ui, Width,
 };
 
 #[doc(hidden)]

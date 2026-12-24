@@ -364,7 +364,7 @@ impl Ui {
         self.invalidate();
     }
 
-    fn apply_menu_scroll(&mut self, stack_idx: usize, new_scroll: i32) {
+    pub(super) fn apply_menu_scroll(&mut self, stack_idx: usize, new_scroll: i32) {
         let open = self.open[stack_idx];
         let clamped = new_scroll.clamp(0, open.max_scroll);
         if clamped == open.scroll {
@@ -934,7 +934,17 @@ impl Ui {
         if open.owner.role == Role::Tooltip {
             if matches!(
                 input,
-                Input::PointerDown { .. } | Input::Key(Key::Tab | Key::BackTab, KeyState::Down)
+                Input::PointerDown { .. }
+                    | Input::Touch {
+                        phase: super::TouchPhase::Start,
+                        ..
+                    }
+                    | Input::Pen {
+                        phase: super::PenPhase::Down,
+                        ..
+                    }
+                    | Input::MouseButton { pressed: true, .. }
+                    | Input::Key(Key::Tab | Key::BackTab, KeyState::Down)
             ) {
                 self.close_top();
             }
@@ -966,6 +976,21 @@ impl Ui {
             Input::Wheel { x, y, delta } => {
                 if open.max_scroll > 0 && open.panel.contains(x, y) {
                     self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(delta));
+                }
+                if open.rich && open.panel.contains(x, y) {
+                    return false;
+                }
+                true
+            }
+            Input::Pan {
+                x,
+                y,
+                dy,
+                phase: super::TouchPhase::Move,
+                ..
+            } => {
+                if open.max_scroll > 0 && open.panel.contains(x, y) && dy != 0 {
+                    self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(-dy));
                 }
                 if open.rich && open.panel.contains(x, y) {
                     return false;
