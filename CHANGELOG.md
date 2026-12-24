@@ -5,7 +5,9 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
-- Future physical desktop qualification (`EXP-6` Windows Console Session `1+`, Linux DRI3/Wayland/Orca/IME, physical touchscreen/trackpad/stylus/OS file drop, macOS Metal/`dispatch 0.2.0`), `kiviTuner` Phase 6B-5 offline domain parity, and deferred Phase 4D Gallery & Lab.
+- Published **`0.1.0-dev.7`** live on `crates.io` (`7/7` crates, `yanked: false`, `main`/`dev` @ `a8561f0`, annotated tag `v0.1.0-dev.7`, OIDC run `51544141427`) and synced `lutara-web` (`main` @ `bbb94ef`).
+- Verified downstream `kiviTuner` Phase 6B-5 offline domain parity on published `crates.io` `=0.1.0-dev.7` (`kiviTuner` `migration/lutara` `abcf198`, `1179472`, `ae6b14a`; zero `[patch.crates-io]`, `kivi-project`/`kivi-diff`/`kivi-scanner`/`kivi-formats`/`kivi-physics` linked, `245 -> 257` lock packages, `53/53` pilot + `54/54` core domain tests, `0` Clippy warnings, `12.90 MiB` stripped, `5` `ldd` libs, `16,484 KiB` RSS / `14,467 KiB` PSS, `redraws=1` / `0` idle redraws on Xvfb `1280x800`).
+- Future physical desktop qualification (`EXP-6` Windows Console Session `1+`, Linux DRI3/Wayland/Orca/IME, physical touchscreen/trackpad/stylus/OS file drop, macOS Metal/`dispatch 0.2.0`), `kiviTuner` Phase 6B-6 hardware/ECU/flashing, and deferred Phase 4D Gallery & Lab.
 
 ## [0.1.0-dev.7] - 2026-12-24 (Complete Input Support, Window Chrome Batch 1, Grid/Hex Dispatch & Multi-Window Compatibility)
 
