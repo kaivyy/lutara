@@ -8,13 +8,13 @@ A native Rust UI framework for beautiful applications and professional tools.
 
 Built in Indonesia. Developed by **KaivyLabs**.
 
-`0.1.0-dev.6 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
+`0.1.0-dev.7 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
-[crates.io](https://crates.io/crates/lutara/0.1.0-dev.6) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.6) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.6)
+[crates.io](https://crates.io/crates/lutara/0.1.0-dev.7) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.7) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.7)
 
 </div>
 
-- **Release & Platform Qualification Discipline (`0.1.0-dev.6`):** **`0.1.0-dev.6`** is the development preview prepared for release across all `7` workspace crates with zero new dependencies (`329` locked external pins, `#![forbid(unsafe_code)]`): it includes `ADR-004` Strategy B (`EXP-1..EXP-5` lifecycle/staged shrink/compact `28 B` glyphs/`32 B` spatial scroll/primed CPU partial redraw/hover coalescing), DRM client-ID deduplication (`14.54 MiB` flat Intel DRM), 4-metric `100k x 128` DataGrid upload accounting (`-68.4%` init / `-72.4%` glyph / `-99.96%` dense & `-99.98%` canonical scroll / `-77.4%` total), Frame-1 skip & 8-byte `Fnv` ABA hashing, parallel capture isolation (`45` manifests / `584` files), **`179` active catalog terms** (promoting `RichTextEditor`, nested menus, native file drop, and 20 workflow controls alongside `0.1.0-dev.5`'s `LiquidGlass`/`LiquidMotion`, `47` SDF icons, `SliderStyle`/`CircularSlider`, `Color`/`color!()`, and `9` declarative chart families), dedicated non-native `macos-portable.yml`, and verified `kiviTuner` read-only pilot compatibility (`pilot-lutara/`). Windows Console Session `1+` (`C8` / `EXP-6` = `BLOCKED`), physical Linux DRI3/Wayland/Orca/IME, macOS Metal (`dispatch 0.2.0`), and remaining Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
+- **Release & Platform Qualification Discipline (`0.1.0-dev.7`):** **`0.1.0-dev.7`** is the development preview prepared across all `7` workspace crates with zero new dependencies (`329` locked external pins, `#![forbid(unsafe_code)]`): it adds complete platform-neutral input support (10-finger `TouchTracker`, `TouchGesture::{Pinch, Rotate, Pan, DoubleTap}`, extra `MouseButton` variants, calibrated stylus `Input::Pen` bridge, `HoveredFile` drop highlight, unified `Ui::scroll_at`), Window Chrome Batch 1 (`WindowState`, titlebar double-click maximize, `run_*_windows_with_decorations` preserving `0.1.0-dev.6` struct-literal compatibility), Stage A exact-once `DataGrid`/`HexView` dispatch + focus-aware `Key::{Undo, Redo}` + `Ui::take_shortcut()` + guarded double-click inline cell edit, Windows DX12 offscreen import fix, and verified `kiviTuner` Phase 6B-1..6B-4 matched qualification (`13.91x` lower `Pss` vs Tauri WebKitGTK on Xvfb `1280x800`), building atop `0.1.0-dev.6`'s `ADR-004` Strategy B and **`179` active catalog terms**. Windows Console Session `1+` (`C8` / `EXP-6` = `BLOCKED`), physical Linux DRI3/Wayland/Orca/IME, physical touchscreen/trackpad/stylus/OS drops, macOS Metal (`dispatch 0.2.0`), and remaining Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -22,11 +22,17 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ---
 
-## Release Scope (`0.1.0-dev.6`)
+## Release Scope (`0.1.0-dev.7`)
 
 For contributors working on local development builds, see the [opt-in incremental build command](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
 
-On `0.1.0-dev.6`, the [component catalog](docs/component-catalog.md) reaches **179 active indexed terms**
+`0.1.0-dev.7` keeps the `7`-crate architecture, `#![forbid(unsafe_code)]`, `329` external locked pins, and **`179` active catalog terms**, adding:
+- **Complete input support:** inline 10-finger `TouchTracker` (`6 px` scroll slop, auto-scroll across scrollable widgets and menus, two-finger `Pinch`/`Rotate`/`Pan`), trackpad gestures (`TouchGesture`), extra `MouseButton` variants (`Middle`/`Back`/`Forward`/`Other`), calibrated stylus `Input::Pen` bridge, `HoveredFile` drop highlight, and unified `Ui::scroll_at`.
+- **Input/editing dispatch fixes:** exact-once `DataGrid`/`HexView` `Ui::dispatch`, focus-aware `Key::{Undo, Redo}` + `Ui::take_shortcut()` + `map_primary_shortcut()`, and guarded double-click inline cell edit.
+- **Window Chrome Batch 1 & `dev.6` compatibility:** compact `WindowState` (`focused`/`maximized`/`fullscreen`), titlebar double-click maximize, per-window `WindowAction::Close`, defensive rounded-chrome transparency fallback, and `run_cpu_windows_with_decorations` / `run_gpu_windows_with_decorations` preserving `0.1.0-dev.6` struct literals.
+- **Windows DX12 CI fix & downstream qualification:** fixed `lutara-render-gpu/src/offscreen.rs` DX12 helper imports and `phase4ed/mod.rs` formatting, split oversized modules below `1,500` LOC, and passed `kiviTuner` Phase 6B-4 matched Linux Xvfb qualification.
+
+On `0.1.0-dev.6` (prior baseline), the [component catalog](docs/component-catalog.md) reached **179 active indexed terms**
 (promoting all `23` post-`0.1.0-dev.5` entries including `RichTextEditor`, nested menu branches,
 `FileUpload::native_drop`, `ConfirmButton`, `ButtonGroup`, `InlineEdit`, `PasswordStrength`,
 `ScrubInput`, `AutosaveIndicator`, `Meter`, `ContextMeter`, `Thinking`, `AgentPlan`,

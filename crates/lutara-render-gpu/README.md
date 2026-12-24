@@ -4,4 +4,4 @@ Linux Vulkan (`wgpu`) instanced quad, optical glass, local accent, custom WGSL m
 
 Linux Vulkan and Windows DX12 have offscreen coverage. Virtual X11, physical desktop presentation and Metal have separate qualification gates. Most applications should enable `desktop-gpu` on the [`lutara`](https://github.com/kaivyy/lutara) facade crate.
 
-Status: development preview (`0.1.0-dev.6`). Dual-licensed under `MIT OR Apache-2.0`.
+Status: development preview (`0.1.0-dev.7`). Dual-licensed under `MIT OR Apache-2.0`.
