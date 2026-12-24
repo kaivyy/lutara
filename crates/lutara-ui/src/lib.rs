@@ -44,7 +44,7 @@ pub use lutara_core::{
     ScrollbarStyle, ShaderSpec, ShaderUniforms, SliderStyle, Spacing, SpinnerVariant,
     SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
     Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
-    color, palette,
+    WindowState, color, palette,
 };
 #[cfg(feature = "text")]
 pub use text::TextEngine;
@@ -59,12 +59,13 @@ pub use ui::{
     GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
-    MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
-    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
-    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
-    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
-    TextInput, TextRun, Ui, Width,
+    MenuItem, MouseButton, MouseButtonEvent, NumericInput, Overlay, OverlayLayer, PasswordInput,
+    PenPhase, PenPoint, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
+    RadioState, RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, ScrollArea,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
+    Subject, Switch, Target, TextArea, TextChange, TextInput, TextRun, TouchGesture, TouchPhase,
+    TouchPoint, Ui, Width,
 };
 
 #[doc(hidden)]
@@ -110,6 +111,10 @@ pub mod __platform {
 
     pub fn take_window_action(ui: &mut crate::Ui) -> Option<crate::WindowAction> {
         ui.take_window_action()
+    }
+
+    pub fn set_window_state(ui: &mut crate::Ui, state: crate::WindowState) -> bool {
+        ui.set_window_state(state)
     }
 
     #[cfg(feature = "text")]

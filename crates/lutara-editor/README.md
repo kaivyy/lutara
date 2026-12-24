@@ -4,7 +4,7 @@ Optional professional editor toolkit primitives (multitrack timeline, node graph
 
 Adds zero external dependencies beyond `lutara-core` and `lutara-ui`. Most applications should enable the `editor` feature on the [`lutara`](https://github.com/kaivyy/lutara) facade crate.
 
-Status: development preview (`0.1.0-dev.6`). Dual-licensed under `MIT OR Apache-2.0`.
+Status: development preview (`0.1.0-dev.7`). Dual-licensed under `MIT OR Apache-2.0`.
 
 ## Component conventions
 

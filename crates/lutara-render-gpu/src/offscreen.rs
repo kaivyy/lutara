@@ -28,7 +28,7 @@ impl OffscreenRenderer {
         let instance = gpu_instance();
         #[cfg(target_os = "windows")]
         {
-            let dedup = super::deduplicated_dx12_adapters(&instance);
+            let dedup = crate::helpers::deduplicated_dx12_adapters(&instance);
             let names: Vec<String> = dedup
                 .iter()
                 .map(|a| {
@@ -66,7 +66,7 @@ impl OffscreenRenderer {
         {
             assert_eq!(info.backend, w::Backend::Dx12);
             assert!(
-                !super::is_warp_adapter(&info),
+                !crate::helpers::is_warp_adapter(&info),
                 "WARP/software DX12 adapter rejected: {info:?}"
             );
             match std::env::var("LUTARA_EXPECT_DX12_ADAPTER").as_deref() {

@@ -191,6 +191,10 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 self.apply(el, req);
             } else {
                 d.window_event(el, id, event);
+                if d.take_close_requested() {
+                    let req = WindowRequest::Close(*key);
+                    self.apply(el, req);
+                }
             }
         }
         if let Some(r) = self.pending.take() {
@@ -205,8 +209,18 @@ impl ApplicationHandler<Wake> for Windows<'_> {
             }
             #[cfg(feature = "accessibility")]
             Wake::Accessibility => {
-                for (_, _, d) in &mut self.children {
+                let mut closed = Vec::new();
+                for (key, open, d) in &mut self.children {
+                    if !*open {
+                        continue;
+                    }
                     d.user_event(el, Wake::Accessibility);
+                    if d.take_close_requested() {
+                        closed.push(*key);
+                    }
+                }
+                for key in closed {
+                    self.apply(el, WindowRequest::Close(key));
                 }
             }
         }
@@ -243,6 +257,7 @@ struct WindowEntry<'a> {
     id: u64,
     title: &'a str,
     size: [u32; 2],
+    decorations: WindowDecorations,
     ui: Ui,
     open: bool,
     resize: &'a mut dyn FnMut(Rect, &mut Ui),
@@ -284,8 +299,10 @@ fn run_windows_concrete<'a>(
             bounds: None,
             title: w.title,
             size: w.size,
-            decorations: WindowDecorations::Native,
+            decorations: w.decorations,
             lifecycle_policy: LifecyclePolicy::default(),
+            single_window: false,
+            close_requested: false,
             ui: w.ui,
             activate: ActivateCb::Boxed(Box::new(move |id: ElementId, ui: &mut Ui| {
                 pending.set((w.activate)(id, ui))
@@ -311,16 +328,32 @@ fn run_windows_concrete<'a>(
         .map_or(Ok(()), |err| Err(io::Error::other(err)))
 }
 
-/// Up to 16 application-defined CPU windows. Closed descriptors retain app state
-/// for reopening. Close the final live window to return from the loop.
+/// Up to 16 application-defined CPU windows with native OS decorations.
+/// Closed descriptors retain app state for reopening. Close the final live window to return.
 #[cfg(feature = "desktop-cpu")]
 pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<()> {
+    run_cpu_windows_with_decorations(
+        windows
+            .into_iter()
+            .map(|w| (w, WindowDecorations::Native))
+            .collect(),
+        trace,
+    )
+}
+
+/// Source-compatible companion to [`run_cpu_windows`] allowing per-window [`WindowDecorations`].
+#[cfg(feature = "desktop-cpu")]
+pub fn run_cpu_windows_with_decorations(
+    windows: Vec<(CpuWindow<'_>, WindowDecorations)>,
+    trace: bool,
+) -> io::Result<()> {
     let entries = windows
         .into_iter()
-        .map(|w| WindowEntry {
+        .map(|(w, decorations)| WindowEntry {
             id: w.id,
             title: w.title,
             size: w.size,
+            decorations,
             ui: w.ui,
             open: w.open,
             resize: w.resize,
@@ -333,16 +366,32 @@ pub fn run_cpu_windows(windows: Vec<CpuWindow<'_>>, trace: bool) -> io::Result<(
 }
 
 /// Up to 16 native Linux Vulkan windows sharing one compatible GPU device and queue
-/// with per-window surfaces, sizes, DPI, independent recovery, and surface teardown.
+/// with native OS decorations, per-window surfaces, sizes, DPI, and independent recovery.
 #[cfg(feature = "desktop-gpu")]
 pub fn run_gpu_windows(windows: Vec<GpuWindow<'_>>, trace: bool) -> io::Result<()> {
+    run_gpu_windows_with_decorations(
+        windows
+            .into_iter()
+            .map(|w| (w, WindowDecorations::Native))
+            .collect(),
+        trace,
+    )
+}
+
+/// Source-compatible companion to [`run_gpu_windows`] allowing per-window [`WindowDecorations`].
+#[cfg(feature = "desktop-gpu")]
+pub fn run_gpu_windows_with_decorations(
+    windows: Vec<(GpuWindow<'_>, WindowDecorations)>,
+    trace: bool,
+) -> io::Result<()> {
     let _guard = shared_gpu::Guard;
     let entries = windows
         .into_iter()
-        .map(|w| WindowEntry {
+        .map(|(w, decorations)| WindowEntry {
             id: w.id,
             title: w.title,
             size: w.size,
+            decorations,
             ui: w.ui,
             open: w.open,
             resize: w.resize,

@@ -29,6 +29,8 @@
 
 # Local research reports, host inventories, phase task records, and raw evidence
 /research/reports/
+/docs/report/
+/docs/reports/
 /tools/supervise-cpu.py
 
 # Environment, credentials, and private key material

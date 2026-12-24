@@ -21,6 +21,7 @@ mod hex_paint;
 mod input;
 mod layout;
 mod motion;
+mod touch;
 pub use accents::Spring;
 pub use grid::{
     CellAlign, CellContent, CellCoord, CellRange, CellTone, DataGrid, DataGridSource,
@@ -70,6 +71,7 @@ pub use input::{Input, Key, KeyState, PenPhase};
 pub use layout::{Column, CustomLayout, LayoutGroup, Row, Stack};
 pub use slider::{CircularSlider, Slider, SliderState};
 pub use text_input::{EditableText, PreeditState, TextChange, TextInput};
+pub use touch::{MouseButton, MouseButtonEvent, PenPoint, TouchGesture, TouchPhase, TouchPoint};
 
 use crate::Rect;
 use crate::core::TextStyleExt;
@@ -358,6 +360,12 @@ pub struct Ui {
     revision: u64,
     open: Vec<overlay::Open>,
     command: Option<MenuChange>,
+    shortcut: Option<Key>,
+    gesture: Option<TouchGesture>,
+    mouse_button: Option<MouseButtonEvent>,
+    pen: Option<PenPoint>,
+    hovered_file: Option<std::path::PathBuf>,
+    touch: touch::TouchTracker,
     pub(crate) calendar_navigation: Option<(ElementId, crate::Date)>,
     dropped_file: Option<(ElementId, std::path::PathBuf)>,
     resize: scroll::Resize,
@@ -377,9 +385,51 @@ pub struct Ui {
     drawings: Vec<drawing::Drawing>,
     drawing_action: Option<(Target, Subject, bool)>,
     window_action: Option<crate::WindowAction>,
+    window_state: crate::WindowState,
 }
 
 impl Ui {
+    /// Drain a document-level shortcut (`Key::Undo` / `Key::Redo`) proposed
+    /// during the last [`Self::dispatch`] when no text/cell editor owned focus.
+    pub fn take_shortcut(&mut self) -> Option<Key> {
+        self.shortcut.take()
+    }
+
+    /// Drain the latest touchpad or two-finger touchscreen gesture from the last [`Self::dispatch`].
+    pub fn take_gesture(&mut self) -> Option<TouchGesture> {
+        self.gesture.take()
+    }
+
+    /// Drain the latest explicit mouse button press or release from the last [`Self::dispatch`].
+    pub fn take_mouse_button(&mut self) -> Option<MouseButtonEvent> {
+        self.mouse_button.take()
+    }
+
+    /// Drain the latest stylus / pen sample from the last [`Self::dispatch`].
+    pub fn take_pen(&mut self) -> Option<PenPoint> {
+        self.pen.take()
+    }
+
+    /// Number of active touchscreen finger contacts.
+    pub fn touch_count(&self) -> usize {
+        self.touch.active_count()
+    }
+
+    /// Active touchscreen finger contacts in logical window coordinates.
+    pub fn touches(&self) -> impl Iterator<Item = TouchPoint> + '_ {
+        self.touch.iter()
+    }
+
+    /// Path of a native file currently hovering over the window during drag-and-drop.
+    pub fn hovered_file(&self) -> Option<&std::path::Path> {
+        self.hovered_file.as_deref()
+    }
+
+    /// Whether a native file is currently hovering over the window during drag-and-drop.
+    pub fn is_file_hovered(&self) -> bool {
+        self.hovered_file.is_some()
+    }
+
     pub(super) fn estimate_measure(text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
         // Deterministic cell estimate for inspection without a font owner.
         let cell = i32::from(style.size) / 2 + 1;
@@ -510,6 +560,10 @@ impl Ui {
         let old_focus = self.focus;
         let old_origin = old_focus.and_then(|id| self.collection_origin(&self.layout, id));
         self.command = None;
+        self.shortcut = None;
+        self.gesture = None;
+        self.mouse_button = None;
+        self.pen = None;
         self.calendar_navigation = None;
         self.dropped_file = None;
         self.collection.navigation = None;
@@ -702,8 +756,26 @@ impl Ui {
         self.window_action.take()
     }
 
+    /// Return the latest native window focus, maximize, and fullscreen state.
+    pub fn window_state(&self) -> crate::WindowState {
+        self.window_state
+    }
+
+    /// Update the host-reported native window state, marking redraw only when it changes.
+    pub(crate) fn set_window_state(&mut self, state: crate::WindowState) -> bool {
+        if self.window_state == state {
+            return false;
+        }
+        self.window_state = state;
+        self.pending = true;
+        true
+    }
+
     pub(crate) fn is_pointer_dragging(&self) -> bool {
-        self.pointer.is_some() || self.dragging_slider() || self.resize.change.is_some()
+        self.pointer.is_some()
+            || self.dragging_slider()
+            || self.resize.change.is_some()
+            || self.touch.active_count() > 0
     }
 
     pub(crate) fn is_ambient_motion_only(&self) -> bool {
@@ -789,6 +861,14 @@ mod collection_tests;
 #[cfg(test)]
 mod grid_hex_tests;
 
+#[cfg(test)]
+mod touch_tests;
+
 // Compile-time structure-size locks (`ADR-004` Strategy B) guarding hot UI state against bloat.
 const _: () = assert!(std::mem::size_of::<ElementId>() <= 80);
+const _: () = assert!(std::mem::size_of::<Input<'_>>() <= std::mem::size_of::<Target>() + 8);
+const _: () = assert!(std::mem::size_of::<TouchGesture>() <= 24);
+const _: () = assert!(std::mem::size_of::<TouchPoint>() <= 16);
+const _: () = assert!(std::mem::size_of::<MouseButtonEvent>() <= 16);
+const _: () = assert!(std::mem::size_of::<PenPoint>() <= 28);
 const _: () = assert!(std::mem::size_of::<Ui>() <= 4096);

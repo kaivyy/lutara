@@ -11,7 +11,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0-dev.6"
+version = "0.1.0-dev.7"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT OR Apache-2.0"
@@ -20,12 +20,12 @@ repository = "https://github.com/kaivyy/lutara"
 homepage = "https://lutara.kaivylabs.com"
 
 [workspace.dependencies]
-lutara-core = { path = "crates/lutara-core", version = "0.1.0-dev.6" }
-lutara-ui = { path = "crates/lutara-ui", version = "0.1.0-dev.6" }
-lutara-editor = { path = "crates/lutara-editor", version = "0.1.0-dev.6" }
-lutara-render-cpu = { path = "crates/lutara-render-cpu", version = "0.1.0-dev.6" }
-lutara-render-gpu = { path = "crates/lutara-render-gpu", version = "0.1.0-dev.6" }
-lutara-platform = { path = "crates/lutara-platform", version = "0.1.0-dev.6" }
+lutara-core = { path = "crates/lutara-core", version = "0.1.0-dev.7" }
+lutara-ui = { path = "crates/lutara-ui", version = "0.1.0-dev.7" }
+lutara-editor = { path = "crates/lutara-editor", version = "0.1.0-dev.7" }
+lutara-render-cpu = { path = "crates/lutara-render-cpu", version = "0.1.0-dev.7" }
+lutara-render-gpu = { path = "crates/lutara-render-gpu", version = "0.1.0-dev.7" }
+lutara-platform = { path = "crates/lutara-platform", version = "0.1.0-dev.7" }
 taffy = { version = "=0.15.1", default-features = false, features = ["std", "flexbox"] }
 unicode-segmentation = "=1.14.0"
 cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }
@@ -64,6 +64,8 @@ exclude = [
     "src/capture_isolation.rs",
     "src/gpu/**",
     "src/phase4*.rs",
+    "src/phase4d0/**",
+    "src/phase4ed/**",
     "AGENTS.md",
     "CHECKLIST.md",
     "CONTRIBUTING.md",

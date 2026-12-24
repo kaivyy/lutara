@@ -4,4 +4,4 @@ Optional Linux and experimental Windows desktop window lifecycle, custom window 
 
 Currently qualified for Linux Xvfb/headless integration targets only; physical desktop, Windows, and macOS native services remain open gates. Most applications should enable `desktop-cpu`, `desktop-gpu`, `native-clipboard`, or `accessibility` on the [`lutara`](https://github.com/kaivyy/lutara) facade crate.
 
-Status: development preview (`0.1.0-dev.6`). Dual-licensed under `MIT OR Apache-2.0`.
+Status: development preview (`0.1.0-dev.7`). Dual-licensed under `MIT OR Apache-2.0`.

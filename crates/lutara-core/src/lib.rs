@@ -18,7 +18,7 @@ mod style;
 
 pub use chrome::{
     ChromeCapabilities, ControlsSide, CursorIcon, ResizeEdge, WindowAction, WindowChrome,
-    WindowDecorations,
+    WindowDecorations, WindowState,
 };
 pub use fx::{BackdropBlur, FlutedGlass, LiquidGlass, LiquidMotion, MultiGradient, Ramp};
 pub use icon::{

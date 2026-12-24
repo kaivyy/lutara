@@ -18,6 +18,8 @@ pub enum Key {
     SelectAll,
     Copy,
     Cut,
+    Undo,
+    Redo,
     Escape,
     PageUp,
     PageDown,
@@ -88,11 +90,122 @@ pub enum Input<'a> {
         tilt_y: i16,
         phase: PenPhase,
     },
+    /// Touchscreen finger contact in logical window coordinates.
+    Touch {
+        id: u64,
+        x: i32,
+        y: i32,
+        phase: super::TouchPhase,
+    },
+    /// Trackpad or multi-touch pinch gesture (`delta_milli` = scale delta x 1000).
+    Pinch {
+        x: i32,
+        y: i32,
+        delta_milli: i32,
+        phase: super::TouchPhase,
+    },
+    /// Trackpad or multi-touch rotation gesture (`degrees_tenths` = degrees x 10).
+    Rotate {
+        x: i32,
+        y: i32,
+        degrees_tenths: i32,
+        phase: super::TouchPhase,
+    },
+    /// Trackpad or multi-touch two-finger pan gesture in logical pixels.
+    Pan {
+        x: i32,
+        y: i32,
+        dx: i32,
+        dy: i32,
+        phase: super::TouchPhase,
+    },
+    /// Smart magnify / double-tap gesture in logical pixels.
+    DoubleTap {
+        x: i32,
+        y: i32,
+    },
+    /// Explicit mouse button press or release (including Middle, Back, Forward, and extra buttons).
+    MouseButton {
+        button: super::MouseButton,
+        pressed: bool,
+        x: i32,
+        y: i32,
+    },
+    /// Native OS file hovering over the window during drag-and-drop.
+    FileHover(&'a std::path::Path),
+    /// Native OS file drag left the window or was cancelled.
+    FileHoverCancel,
     /// Cancel gestures without rolling back committed values or moving focus.
     Cancel,
 }
 
-impl Input<'_> {
+impl<'a> Input<'a> {
+    /// Construct a touchscreen finger event in logical window coordinates.
+    pub const fn touch(id: u64, x: i32, y: i32, phase: super::TouchPhase) -> Self {
+        Self::Touch { id, x, y, phase }
+    }
+
+    /// Construct a pinch zoom gesture (`delta > 0` zooms in, `< 0` zooms out).
+    pub fn pinch(x: i32, y: i32, delta: f32, phase: super::TouchPhase) -> Self {
+        let milli = if delta.is_finite() {
+            (delta.clamp(-100.0, 100.0) * 1000.0).round() as i32
+        } else {
+            0
+        };
+        Self::Pinch {
+            x,
+            y,
+            delta_milli: milli,
+            phase,
+        }
+    }
+
+    /// Construct a rotation gesture in clockwise degrees.
+    pub fn rotate(x: i32, y: i32, degrees: f32, phase: super::TouchPhase) -> Self {
+        let tenths = if degrees.is_finite() {
+            (degrees.clamp(-3600.0, 3600.0) * 10.0).round() as i32
+        } else {
+            0
+        };
+        Self::Rotate {
+            x,
+            y,
+            degrees_tenths: tenths,
+            phase,
+        }
+    }
+
+    /// Construct a two-finger pan gesture delta in logical pixels.
+    pub const fn pan(x: i32, y: i32, dx: i32, dy: i32, phase: super::TouchPhase) -> Self {
+        Self::Pan {
+            x,
+            y,
+            dx,
+            dy,
+            phase,
+        }
+    }
+
+    /// Construct a smart magnify / double-tap gesture.
+    pub const fn double_tap(x: i32, y: i32) -> Self {
+        Self::DoubleTap { x, y }
+    }
+
+    /// Construct an explicit mouse button press or release event.
+    pub const fn mouse_button(button: super::MouseButton, pressed: bool, x: i32, y: i32) -> Self {
+        Self::MouseButton {
+            button,
+            pressed,
+            x,
+            y,
+        }
+    }
+
+    /// Construct a native drag-and-drop file hover event.
+    pub const fn file_hover(path: &'a std::path::Path) -> Self {
+        Self::FileHover(path)
+    }
+
     /// Construct a bounded pen/stylus input from floating-point pressure (`0.0..=1.0`) and tilt degrees (`-90.0..=90.0`).
     pub fn pen(
         x: i32,
@@ -153,6 +266,39 @@ impl std::fmt::Debug for Input<'_> {
                 "Pen({x}, {y}, p={:.2}, tilt=({tilt_x},{tilt_y}), {phase:?})",
                 f32::from(*pressure_q16) / 65535.0
             ),
+            Self::Touch { id, x, y, phase } => write!(f, "Touch({id}, {x}, {y}, {phase:?})"),
+            Self::Pinch {
+                x,
+                y,
+                delta_milli,
+                phase,
+            } => write!(f, "Pinch({x}, {y}, {delta_milli}m, {phase:?})"),
+            Self::Rotate {
+                x,
+                y,
+                degrees_tenths,
+                phase,
+            } => write!(
+                f,
+                "Rotate({x}, {y}, {}deg, {phase:?})",
+                *degrees_tenths as f32 * 0.1
+            ),
+            Self::Pan {
+                x,
+                y,
+                dx,
+                dy,
+                phase,
+            } => write!(f, "Pan({x}, {y}, dx={dx}, dy={dy}, {phase:?})"),
+            Self::DoubleTap { x, y } => write!(f, "DoubleTap({x}, {y})"),
+            Self::MouseButton {
+                button,
+                pressed,
+                x,
+                y,
+            } => write!(f, "MouseButton({button:?}, pressed={pressed}, {x}, {y})"),
+            Self::FileHover(_) => f.write_str("FileHover(..)"),
+            Self::FileHoverCancel => f.write_str("FileHoverCancel"),
             Self::Cancel => f.write_str("Cancel"),
             Self::PointerLeave => f.write_str("PointerLeave"),
         }
@@ -160,8 +306,22 @@ impl std::fmt::Debug for Input<'_> {
 }
 impl Ui {
     /// Process one input and return the activated control, if any.
+    ///
+    /// Exact-once contract:
+    /// - For [`Role::DataGrid`] and [`Role::HexView`], returns `Some(id)` only when
+    ///   handling this input appended at least one *new* widget event (preventing
+    ///   un-drained prior events from re-firing on `KeyState::Up`, `PointerUp`, or
+    ///   ignored keys). Drain queued proposals via [`Self::take_grid_events`] or
+    ///   [`Self::take_hex_events`].
+    /// - For [`Key::Undo`] and [`Key::Redo`], ignores `KeyState::Up`; when a text
+    ///   or inline cell editor is active, consumes the shortcut locally and returns
+    ///   `None`; otherwise records it for [`Self::take_shortcut`].
     pub fn dispatch(&mut self, input: Input<'_>) -> Option<ElementId> {
         self.command = None;
+        self.shortcut = None;
+        self.gesture = None;
+        self.mouse_button = None;
+        self.pen = None;
         self.calendar_navigation = None;
         self.dropped_file = None;
         self.resize.change = None;
@@ -238,6 +398,9 @@ impl Ui {
             one
         };
         self.dropped_file = Some((id, path));
+        if self.hovered_file.take().is_some() {
+            self.invalidate();
+        }
         Some(id)
     }
 
@@ -277,19 +440,105 @@ impl Ui {
                 self.show(self.focus.unwrap(), None, None);
             }
             Input::Wheel { x, y, delta } => {
-                if self.grid_wheel(x, y, 0, delta) {
-                    return None;
-                }
-                if self.hex_wheel(x, y, delta) {
-                    return None;
-                }
-                if self.text_wheel(x, y, delta) {
-                    return None;
-                }
-                return self.wheel(x, y, delta);
+                return self.scroll_at(x, y, 0, delta);
             }
             Input::WheelX { x, y, delta } => {
-                let _ = self.grid_wheel(x, y, delta, 0);
+                return self.scroll_at(x, y, delta, 0);
+            }
+            Input::Touch { id, x, y, phase } => {
+                return self.handle_touch(id, x, y, phase);
+            }
+            Input::Pinch {
+                x,
+                y,
+                delta_milli,
+                phase,
+            } => {
+                self.gesture = Some(super::TouchGesture::Pinch {
+                    x,
+                    y,
+                    delta: delta_milli as f32 * 0.001,
+                    phase,
+                });
+                return None;
+            }
+            Input::Rotate {
+                x,
+                y,
+                degrees_tenths,
+                phase,
+            } => {
+                self.gesture = Some(super::TouchGesture::Rotate {
+                    x,
+                    y,
+                    degrees: degrees_tenths as f32 * 0.1,
+                    phase,
+                });
+                return None;
+            }
+            Input::Pan {
+                x,
+                y,
+                dx,
+                dy,
+                phase,
+            } => {
+                return self.handle_pan(x, y, dx, dy, phase);
+            }
+            Input::DoubleTap { x, y } => {
+                self.gesture = Some(super::TouchGesture::DoubleTap { x, y });
+                return None;
+            }
+            Input::MouseButton {
+                button,
+                pressed,
+                x,
+                y,
+            } => {
+                self.mouse_button = Some(super::MouseButtonEvent {
+                    button,
+                    pressed,
+                    x,
+                    y,
+                });
+                match button {
+                    super::MouseButton::Left if pressed => {
+                        if self.intercept(Input::PointerDown { x, y }) {
+                            return None;
+                        }
+                        return self.handle_pointer_down(x, y);
+                    }
+                    super::MouseButton::Left => return self.handle_pointer_up(x, y),
+                    super::MouseButton::Right if pressed => {
+                        if let Some(id) = self.hit(x, y).filter(|id| id.role == Role::ContextMenu) {
+                            self.show(id, Some((x, y)), None);
+                        }
+                    }
+                    _ => {}
+                }
+                return None;
+            }
+            Input::Pen {
+                x,
+                y,
+                pressure_q16,
+                tilt_x,
+                tilt_y,
+                phase,
+            } => {
+                return self.handle_pen(x, y, pressure_q16, tilt_x, tilt_y, phase);
+            }
+            Input::FileHover(path) => {
+                if !path.as_os_str().is_empty() && self.hovered_file.as_deref() != Some(path) {
+                    self.hovered_file = Some(path.to_path_buf());
+                    self.invalidate();
+                }
+                return None;
+            }
+            Input::FileHoverCancel => {
+                if self.hovered_file.take().is_some() {
+                    self.invalidate();
+                }
                 return None;
             }
             Input::Key(
@@ -329,45 +578,98 @@ impl Ui {
                 | Key::End),
                 KeyState::Down | KeyState::Repeat,
             ) if self.move_calendar_focus(key) => {}
+            Input::Key(key @ (Key::Undo | Key::Redo), state) => {
+                if state == KeyState::Up || editing || self.is_editing_grid() {
+                    return None;
+                }
+                let first = self.blocking_overlay().map_or(0, |open| open.first);
+                let target = self
+                    .focus
+                    .filter(|fid| {
+                        self.layout.nodes[first..]
+                            .iter()
+                            .any(|n| n.leaf.id == *fid && n.available())
+                    })
+                    .or_else(|| {
+                        self.layout.nodes[first..]
+                            .iter()
+                            .find(|n| n.available())
+                            .map(|n| n.leaf.id)
+                    });
+                if target.is_some() {
+                    self.shortcut = Some(key);
+                }
+                return target;
+            }
             Input::Text(text) | Input::Paste(text)
                 if self.focus.is_some_and(|id| id.role == Role::DataGrid) =>
             {
                 let id = self.focus.unwrap();
+                let before = self.grids.get(id).map_or(0, |s| s.events.len());
                 let _ = self.grid_text(id, text);
-                return None;
+                return self
+                    .grids
+                    .get(id)
+                    .is_some_and(|s| s.events.len() > before)
+                    .then_some(id);
             }
             Input::Text(text) | Input::Paste(text)
                 if self.focus.is_some_and(|id| id.role == Role::HexView) =>
             {
                 let id = self.focus.unwrap();
+                let before = self.hexes.get(id).map_or(0, |s| s.events.len());
                 let _ = self.hex_text(id, text);
-                return None;
+                return self
+                    .hexes
+                    .get(id)
+                    .is_some_and(|s| s.events.len() > before)
+                    .then_some(id);
             }
             Input::Shift(key) if self.focus.is_some_and(|id| id.role == Role::DataGrid) => {
                 let id = self.focus.unwrap();
+                let before = self.grids.get(id).map_or(0, |s| s.events.len());
                 let _ = self.grid_key(id, key, true);
-                return None;
+                return self
+                    .grids
+                    .get(id)
+                    .is_some_and(|s| s.events.len() > before)
+                    .then_some(id);
             }
             Input::Shift(key) if self.focus.is_some_and(|id| id.role == Role::HexView) => {
                 let id = self.focus.unwrap();
+                let before = self.hexes.get(id).map_or(0, |s| s.events.len());
                 let _ = self.hex_key(id, key, true);
-                return None;
+                return self
+                    .hexes
+                    .get(id)
+                    .is_some_and(|s| s.events.len() > before)
+                    .then_some(id);
             }
             Input::Key(key, state)
                 if self.focus.is_some_and(|id| id.role == Role::DataGrid)
                     && !matches!(key, Key::Tab | Key::BackTab) =>
             {
                 let id = self.focus.unwrap();
+                let before = self.grids.get(id).map_or(0, |s| s.events.len());
                 let _ = self.grid_key_state(id, key, state);
-                return None;
+                return self
+                    .grids
+                    .get(id)
+                    .is_some_and(|s| s.events.len() > before)
+                    .then_some(id);
             }
             Input::Key(key, state)
                 if self.focus.is_some_and(|id| id.role == Role::HexView)
                     && !matches!(key, Key::Tab | Key::BackTab) =>
             {
                 let id = self.focus.unwrap();
+                let before = self.hexes.get(id).map_or(0, |s| s.events.len());
                 let _ = self.hex_key_state(id, key, state);
-                return None;
+                return self
+                    .hexes
+                    .get(id)
+                    .is_some_and(|s| s.events.len() > before)
+                    .then_some(id);
             }
             Input::Text(text) | Input::Paste(text) if editing => {
                 self.preedit("");
@@ -392,97 +694,13 @@ impl Ui {
             ) => {
                 return self.collection_key(key);
             }
-            Input::PointerMove { x, y } => {
-                if let Some(id) = self.pointer.filter(|id| id.editing()) {
-                    self.point_caret(id, x, y, true);
-                }
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
-                    self.grid_pointer_move(id, x, y, true);
-                } else if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
-                    self.hex_pointer_move(id, x, y, true);
-                }
-                self.move_pointer(Some((x, y)));
-                if self.pointer.is_none() {
-                    if let Some(id) = self.hover.filter(|id| id.role == Role::DataGrid) {
-                        self.grid_pointer_move(id, x, y, false);
-                    } else if let Some(id) = self.hover.filter(|id| id.role == Role::HexView) {
-                        self.hex_pointer_move(id, x, y, false);
-                    }
-                }
-                if self.pointer.is_some_and(ElementId::resizable) {
-                    return self.resize_pointer(x, y, false);
-                }
-                if self.dragging_slider() {
-                    return self.slide(x, y, false);
-                }
-            }
+            Input::PointerMove { x, y } => return self.handle_pointer_move(x, y),
             Input::PointerLeave => {
                 self.move_pointer(None);
                 self.pointer = None;
             }
-            Input::PointerDown { x, y } => {
-                self.move_pointer(Some((x, y)));
-                let focus_target = self.hover.filter(|id| {
-                    !self.layout.nodes.iter().any(|n| {
-                        n.leaf.id == *id
-                            && matches!(
-                                &n.leaf.appearance,
-                                super::components::Appearance::Custom(c) if !c.focusable
-                            )
-                    })
-                });
-                self.set_focus(focus_target);
-                self.pointer = self.hover;
-                if self.pointer.is_some_and(ElementId::resizable) {
-                    return self.resize_pointer(x, y, true);
-                }
-                if self.dragging_slider() {
-                    return self.slide(x, y, true);
-                }
-                if let Some(id) = self.pointer.filter(|id| id.editing()) {
-                    self.point_caret(id, x, y, false);
-                }
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
-                    let _ = self.grid_pointer_down(id, x, y, false);
-                }
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
-                    let _ = self.hex_pointer_down(id, x, y, false);
-                }
-            }
-            Input::PointerUp { x, y } => {
-                self.move_pointer(Some((x, y)));
-                if self.pointer.is_some_and(ElementId::resizable) {
-                    let change = self.resize_pointer(x, y, false);
-                    self.pointer = None;
-                    return change;
-                }
-                if self.dragging_slider() {
-                    let change = self.slide(x, y, false);
-                    self.pointer = None;
-                    return change;
-                }
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
-                    self.grid_pointer_up(id);
-                    self.pointer = None;
-                    return None;
-                }
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
-                    self.hex_pointer_up(id);
-                    self.pointer = None;
-                    return None;
-                }
-                return self.pointer.take().filter(|id| {
-                    !id.editing()
-                        && Some(*id) == self.hover
-                        && !self.layout.nodes.iter().any(|n| {
-                            n.leaf.id == *id
-                                && matches!(
-                                    &n.leaf.appearance,
-                                    super::components::Appearance::Custom(c) if !c.actionable
-                                )
-                        })
-                });
-            }
+            Input::PointerDown { x, y } => return self.handle_pointer_down(x, y),
+            Input::PointerUp { x, y } => return self.handle_pointer_up(x, y),
             Input::Key(key @ (Key::Tab | Key::BackTab), KeyState::Down) => {
                 let mut controls: Vec<ElementId> = Vec::new();
                 for node in self.layout.nodes.iter().filter(|node| node.available()) {
@@ -632,21 +850,143 @@ impl Ui {
                     .filter(|id| Some(*id) == self.focus);
             }
             Input::Cancel => {
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
-                    self.grid_pointer_up(id);
+                self.touch.clear();
+                if self.hovered_file.take().is_some() {
+                    self.invalidate();
                 }
-                if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
-                    self.hex_pointer_up(id);
-                }
+                self.cancel_active_pointer();
                 self.preedit("");
                 self.collection.pending = None;
-                self.move_pointer(None);
-                self.pointer = None;
                 self.pressed_key = None;
             }
             _ => {}
         }
         None
+    }
+
+    pub(super) fn handle_pointer_move(&mut self, x: i32, y: i32) -> Option<ElementId> {
+        if let Some(id) = self.pointer.filter(|id| id.editing()) {
+            self.point_caret(id, x, y, true);
+        }
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+            self.grid_pointer_move(id, x, y, true);
+        } else if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+            self.hex_pointer_move(id, x, y, true);
+        }
+        self.move_pointer(Some((x, y)));
+        if self.pointer.is_none() {
+            if let Some(id) = self.hover.filter(|id| id.role == Role::DataGrid) {
+                self.grid_pointer_move(id, x, y, false);
+            } else if let Some(id) = self.hover.filter(|id| id.role == Role::HexView) {
+                self.hex_pointer_move(id, x, y, false);
+            }
+        }
+        if self.pointer.is_some_and(ElementId::resizable) {
+            return self.resize_pointer(x, y, false);
+        }
+        if self.dragging_slider() {
+            return self.slide(x, y, false);
+        }
+        None
+    }
+
+    pub(super) fn handle_pointer_down(&mut self, x: i32, y: i32) -> Option<ElementId> {
+        self.move_pointer(Some((x, y)));
+        let focus_target = self.hover.filter(|id| {
+            !self.layout.nodes.iter().any(|n| {
+                n.leaf.id == *id
+                    && matches!(
+                        &n.leaf.appearance,
+                        super::components::Appearance::Custom(c) if !c.focusable
+                    )
+            })
+        });
+        self.set_focus(focus_target);
+        self.pointer = self.hover;
+        if self.pointer.is_some_and(ElementId::resizable) {
+            return self.resize_pointer(x, y, true);
+        }
+        if self.dragging_slider() {
+            return self.slide(x, y, true);
+        }
+        if let Some(id) = self.pointer.filter(|id| id.editing()) {
+            self.point_caret(id, x, y, false);
+        }
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+            let before = self.grids.get(id).map_or(0, |s| s.events.len());
+            let _ = self.grid_pointer_down(id, x, y, false);
+            return self
+                .grids
+                .get(id)
+                .is_some_and(|s| s.events.len() > before)
+                .then_some(id);
+        }
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+            let before = self.hexes.get(id).map_or(0, |s| s.events.len());
+            let _ = self.hex_pointer_down(id, x, y, false);
+            return self
+                .hexes
+                .get(id)
+                .is_some_and(|s| s.events.len() > before)
+                .then_some(id);
+        }
+        None
+    }
+
+    pub(super) fn handle_pointer_up(&mut self, x: i32, y: i32) -> Option<ElementId> {
+        self.move_pointer(Some((x, y)));
+        if self.pointer.is_some_and(ElementId::resizable) {
+            let change = self.resize_pointer(x, y, false);
+            self.pointer = None;
+            return change;
+        }
+        if self.dragging_slider() {
+            let change = self.slide(x, y, false);
+            self.pointer = None;
+            return change;
+        }
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+            let before = self.grids.get(id).map_or(0, |s| s.events.len());
+            self.grid_pointer_up(id);
+            self.pointer = None;
+            return self
+                .grids
+                .get(id)
+                .is_some_and(|s| s.events.len() > before)
+                .then_some(id);
+        }
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+            let before = self.hexes.get(id).map_or(0, |s| s.events.len());
+            self.hex_pointer_up(id);
+            self.pointer = None;
+            return self
+                .hexes
+                .get(id)
+                .is_some_and(|s| s.events.len() > before)
+                .then_some(id);
+        }
+        self.pointer.take().filter(|id| {
+            !id.editing()
+                && Some(*id) == self.hover
+                && !self.layout.nodes.iter().any(|n| {
+                    n.leaf.id == *id
+                        && matches!(
+                            &n.leaf.appearance,
+                            super::components::Appearance::Custom(c) if !c.actionable
+                        )
+                })
+        })
+    }
+
+    pub(super) fn cancel_active_pointer(&mut self) {
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::DataGrid) {
+            self.grid_pointer_up(id);
+        }
+        if let Some(id) = self.pointer.filter(|id| id.role == Role::HexView) {
+            self.hex_pointer_up(id);
+        }
+        self.move_pointer(None);
+        self.pointer = None;
     }
 
     pub(crate) fn hit(&self, x: i32, y: i32) -> Option<ElementId> {
@@ -776,7 +1116,7 @@ impl Ui {
         }
     }
 
-    fn move_pointer(&mut self, cursor: Option<(i32, i32)>) {
+    pub(super) fn move_pointer(&mut self, cursor: Option<(i32, i32)>) {
         if self.cursor != cursor {
             self.cursor = cursor;
             self.hover = cursor.and_then(|(x, y)| self.hit(x, y));

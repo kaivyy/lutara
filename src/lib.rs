@@ -61,7 +61,7 @@ pub use lutara_core::{
     ShaderUniforms, ShrinkAction, SliderStyle, Spacing, SpatialGroup, SpinnerVariant, StagedShrink,
     SurfaceCapabilities, SurfaceFormat, SurfaceStyle, TabStyle, TextAlign, TextStyle, Theme,
     Typography, VectorIcon, VectorOp, VectorPaint, WindowAction, WindowChrome, WindowDecorations,
-    color, palette,
+    WindowState, color, palette,
 };
 #[cfg(any(
     feature = "visualization",
@@ -81,12 +81,13 @@ pub use lutara_ui::{
     GridSemantic, GridStyle, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight,
     HexPane, HexSelection, HexSemantic, HexSource, HexStyle, HexView, Icon, IconKind, IconSource,
     Image, Input, Justify, Key, KeyState, Label, LayoutGroup, List, LoadingIndicator, MenuChange,
-    MenuItem, NumericInput, Overlay, OverlayLayer, PasswordInput, PenPhase, PreeditState,
-    ProgressBar, RadioChange, RadioGroup, RadioOption, RadioState, RichChange, RichDocument,
-    RichTextEditor, Role, Row, RunStyle, ScrollArea, ScrollState, SemanticNode, SemanticTree,
-    SemanticTreeNode, Separator, SimpleGridSource, Skeleton, Slider, SliderState, SortDirection,
-    Spinner, SplitPane, SplitState, Spring, Stack, Subject, Switch, Target, TextArea, TextChange,
-    TextInput, TextRun, Ui, Width,
+    MenuItem, MouseButton, MouseButtonEvent, NumericInput, Overlay, OverlayLayer, PasswordInput,
+    PenPhase, PenPoint, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
+    RadioState, RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, ScrollArea,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
+    Subject, Switch, Target, TextArea, TextChange, TextInput, TextRun, TouchGesture, TouchPhase,
+    TouchPoint, Ui, Width,
 };
 
 #[cfg(all(
@@ -95,15 +96,15 @@ pub use lutara_ui::{
 ))]
 pub use lutara_platform::{
     CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_window_with_lifecycle,
-    run_cpu_windows, run_responsive_cpu_window,
+    run_cpu_windows, run_cpu_windows_with_decorations, run_responsive_cpu_window,
 };
 #[cfg(all(
     feature = "desktop-gpu",
     any(target_os = "linux", target_os = "windows")
 ))]
 pub use lutara_platform::{
-    GpuWindow, run_gpu_windows, run_responsive_window, run_window, run_window_with_chrome,
-    run_window_with_lifecycle,
+    GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations, run_responsive_window,
+    run_window, run_window_with_chrome, run_window_with_lifecycle,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
@@ -129,13 +130,14 @@ pub mod prelude {
         CustomLayout, Easing, ElementId, FillRule, FlutedGlass, Gradient, Icon, IconKind,
         IconMotion, IconProvider, IconRegistry, IconSource, IconStyle, Input, Interaction, Justify,
         Key, KeyState, Label, LabelTone, LineCap, LiquidGlass, LiquidMotion, LoadingIndicator,
-        Material, MultiGradient, NumericInput, Overlay, Palette, ProgressBar, RadioGroup,
-        RadioOption, Ramp, Rect, ResizeEdge, RichChange, RichDocument, RichTextEditor, Role, Row,
-        RunStyle, Scene, ScrollArea, ScrollbarStyle, Separator, Skeleton, Slider, SliderStyle,
-        Spacing, Spinner, SpinnerVariant, SplitPane, Spring, Stack, SurfaceStyle, Switch,
-        TextAlign, TextArea, TextInput, TextRun, TextStyle, Theme, Typography, Ui, VectorIcon,
-        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, color,
-        palette,
+        Material, MouseButton, MouseButtonEvent, MultiGradient, NumericInput, Overlay, Palette,
+        PenPhase, PenPoint, ProgressBar, RadioGroup, RadioOption, Ramp, Rect, ResizeEdge,
+        RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, Scene, ScrollArea,
+        ScrollbarStyle, Separator, Skeleton, Slider, SliderStyle, Spacing, Spinner, SpinnerVariant,
+        SplitPane, Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea, TextInput, TextRun,
+        TextStyle, Theme, TouchGesture, TouchPhase, TouchPoint, Typography, Ui, VectorIcon,
+        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, WindowState,
+        color, palette,
     };
     pub use crate::{
         ActionBar, ActivityTimeline, AgentPlan, AlertDialog, AreaChart, AspectRatioContainer,

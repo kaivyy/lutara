@@ -737,7 +737,8 @@ fn parse_hex_nibble(ch: char) -> Option<u8> {
 }
 
 impl Ui {
-    /// Drain typed proposals emitted by a [`HexView`] during the last dispatch/action.
+    /// Drain typed proposals emitted by a [`HexView`] since the last drain.
+    /// Each queued event is removed on drain so callers never process duplicates.
     pub fn take_hex_events(&mut self, id: ElementId) -> Vec<HexEvent> {
         self.hexes
             .states

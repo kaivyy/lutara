@@ -1139,3 +1139,27 @@ fn measured_notes_reuse_local_positions_after_translation_and_reorder() {
     );
     assert_eq!(ptr, ui.layout.nodes[1].leaf.field().unwrap().stops.as_ptr());
 }
+
+#[test]
+fn window_state_reports_changes_and_stays_quiet_on_repeats() {
+    let mut ui = Ui::default();
+    let initial = ui.window_state();
+    assert_eq!(initial, crate::WindowState::default());
+    assert!(initial.focused && !initial.maximized && !initial.fullscreen);
+    assert!(!ui.take_redraw());
+
+    assert!(!ui.set_window_state(initial));
+    assert!(!ui.take_redraw());
+
+    let unfocused_max = crate::WindowState {
+        focused: false,
+        maximized: true,
+        fullscreen: false,
+    };
+    assert!(ui.set_window_state(unfocused_max));
+    assert_eq!(ui.window_state(), unfocused_max);
+    assert!(ui.take_redraw());
+
+    assert!(!ui.set_window_state(unfocused_max));
+    assert!(!ui.take_redraw());
+}
