@@ -183,6 +183,18 @@ fn cpu_window_dev6_struct_literal_and_with_decorations_api_compile() {
         Vec<(super::multi_window::CpuWindow<'_>, WindowDecorations)>,
         bool,
     ) -> io::Result<()> = super::multi_window::run_cpu_windows_with_decorations;
+    let _f3: fn(
+        Vec<(
+            super::multi_window::CpuWindow<'_>,
+            super::multi_window::WindowPlacement,
+        )>,
+        bool,
+    ) -> io::Result<()> = super::multi_window::run_cpu_windows_with_placement;
+    let p = super::multi_window::WindowPlacement {
+        decorations: WindowDecorations::Native,
+        position: Some([64, 48]),
+    };
+    assert_eq!(p.position, Some([64, 48]));
     assert_eq!(win.id, 1);
     assert!(!win.open);
 }

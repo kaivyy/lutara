@@ -374,6 +374,7 @@ fn run_desktop_concrete(
         bounds: None,
         title,
         size,
+        initial_position: None,
         decorations,
         lifecycle_policy,
         single_window: true,
@@ -405,6 +406,7 @@ struct Desktop<'a> {
     bounds: Option<Rect>,
     title: &'a str,
     size: [u32; 2],
+    initial_position: Option<[i32; 2]>,
     decorations: WindowDecorations,
     lifecycle_policy: LifecyclePolicy,
     single_window: bool,
@@ -820,6 +822,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             .with_title(self.title)
             .with_decorations(matches!(self.decorations, WindowDecorations::Native))
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
+        if let Some([x, y]) = self.initial_position {
+            attrs = attrs.with_position(LogicalPosition::new(x, y));
+        }
         #[cfg(all(target_os = "windows", feature = "accessibility"))]
         {
             // accesskit_windows::SubclassingAdapter panics if attached to an already-visible HWND.
@@ -842,6 +847,11 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             &mut self.ui,
             query_window_state(&window, window.has_focus()),
         );
+        let init_pos = window.outer_position().ok().map(|p| {
+            let lp = p.to_logical::<f64>(sanitized_scale_factor(window.scale_factor()));
+            [lp.x.round() as i32, lp.y.round() as i32]
+        });
+        let _ = __platform::set_window_position(&mut self.ui, init_pos);
         let ime_allowed = __platform::ime_allowed(&self.ui);
         let ime_area = self.ui.ime_cursor_area();
         window.set_ime_allowed(ime_allowed);
@@ -981,8 +991,13 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     self.dispatch(Input::PointerMove { x, y });
                 }
             }
-            WindowEvent::Moved(_) => {
+            WindowEvent::Moved(pos) => {
                 live.last_titlebar_click = None;
+                let lp = pos.to_logical::<f64>(live.scale_factor());
+                let _ = __platform::set_window_position(
+                    &mut self.ui,
+                    Some([lp.x.round() as i32, lp.y.round() as i32]),
+                );
                 #[cfg(feature = "accessibility")]
                 {
                     let (outer, inner) = window_logical_bounds(&live.window);

@@ -1163,3 +1163,16 @@ fn window_state_reports_changes_and_stays_quiet_on_repeats() {
     assert!(!ui.set_window_state(unfocused_max));
     assert!(!ui.take_redraw());
 }
+
+#[test]
+fn window_position_tracks_outer_coords_without_forcing_redraw() {
+    let mut ui = Ui::default();
+    assert_eq!(ui.window_position(), None);
+    assert!(!ui.set_window_position(None));
+    assert!(ui.set_window_position(Some([120, 84])));
+    assert_eq!(ui.window_position(), Some([120, 84]));
+    assert!(!ui.take_redraw());
+    assert!(!ui.set_window_position(Some([120, 84])));
+    assert!(ui.set_window_position(Some([200, 140])));
+    assert_eq!(ui.window_position(), Some([200, 140]));
+}

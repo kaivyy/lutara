@@ -253,10 +253,19 @@ impl ApplicationHandler<Wake> for Windows<'_> {
     }
 }
 
+/// Optional initial outer window placement in logical pixels for multi-window companions.
+/// Does not modify [`CpuWindow`] or [`GpuWindow`] struct literals (source-compatible with `0.1.0-dev.7`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowPlacement {
+    pub decorations: WindowDecorations,
+    pub position: Option<[i32; 2]>,
+}
+
 struct WindowEntry<'a> {
     id: u64,
     title: &'a str,
     size: [u32; 2],
+    initial_position: Option<[i32; 2]>,
     decorations: WindowDecorations,
     ui: Ui,
     open: bool,
@@ -299,6 +308,7 @@ fn run_windows_concrete<'a>(
             bounds: None,
             title: w.title,
             size: w.size,
+            initial_position: w.initial_position,
             decorations: w.decorations,
             lifecycle_policy: LifecyclePolicy::default(),
             single_window: false,
@@ -347,13 +357,38 @@ pub fn run_cpu_windows_with_decorations(
     windows: Vec<(CpuWindow<'_>, WindowDecorations)>,
     trace: bool,
 ) -> io::Result<()> {
+    run_cpu_windows_with_placement(
+        windows
+            .into_iter()
+            .map(|(w, decorations)| {
+                (
+                    w,
+                    WindowPlacement {
+                        decorations,
+                        position: None,
+                    },
+                )
+            })
+            .collect(),
+        trace,
+    )
+}
+
+/// Source-compatible companion to [`run_cpu_windows`] supporting per-window decorations and
+/// optional initial outer-window `(x, y)` placement in logical pixels.
+#[cfg(feature = "desktop-cpu")]
+pub fn run_cpu_windows_with_placement(
+    windows: Vec<(CpuWindow<'_>, WindowPlacement)>,
+    trace: bool,
+) -> io::Result<()> {
     let entries = windows
         .into_iter()
-        .map(|(w, decorations)| WindowEntry {
+        .map(|(w, placement)| WindowEntry {
             id: w.id,
             title: w.title,
             size: w.size,
-            decorations,
+            initial_position: placement.position,
+            decorations: placement.decorations,
             ui: w.ui,
             open: w.open,
             resize: w.resize,
@@ -391,6 +426,7 @@ pub fn run_gpu_windows_with_decorations(
             id: w.id,
             title: w.title,
             size: w.size,
+            initial_position: None,
             decorations,
             ui: w.ui,
             open: w.open,

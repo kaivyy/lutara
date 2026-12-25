@@ -117,6 +117,10 @@ pub mod __platform {
         ui.set_window_state(state)
     }
 
+    pub fn set_window_position(ui: &mut crate::Ui, pos: Option<[i32; 2]>) -> bool {
+        ui.set_window_position(pos)
+    }
+
     #[cfg(feature = "text")]
     pub fn refresh_motion(ui: &crate::Ui, scene: &mut crate::Scene) -> bool {
         ui.refresh_motion(scene)

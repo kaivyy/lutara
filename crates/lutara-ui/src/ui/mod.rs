@@ -386,6 +386,7 @@ pub struct Ui {
     drawing_action: Option<(Target, Subject, bool)>,
     window_action: Option<crate::WindowAction>,
     window_state: crate::WindowState,
+    window_position: Option<[i32; 2]>,
 }
 
 impl Ui {
@@ -768,6 +769,20 @@ impl Ui {
         }
         self.window_state = state;
         self.pending = true;
+        true
+    }
+
+    /// Return the latest host-reported outer window position in logical pixels, if known.
+    pub fn window_position(&self) -> Option<[i32; 2]> {
+        self.window_position
+    }
+
+    /// Update the host-reported outer window position without forcing unnecessary redraws.
+    pub(crate) fn set_window_position(&mut self, pos: Option<[i32; 2]>) -> bool {
+        if self.window_position == pos {
+            return false;
+        }
+        self.window_position = pos;
         true
     }
 

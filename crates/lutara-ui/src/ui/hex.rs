@@ -142,6 +142,7 @@ pub struct HexStyle {
     pub selection_fill: Option<Color>,
     pub caret_color: Option<Color>,
     pub divider: Option<Color>,
+    pub font_family: Option<&'static str>,
     pub compact: bool,
 }
 
@@ -157,8 +158,14 @@ impl HexStyle {
             selection_fill: None,
             caret_color: None,
             divider: None,
+            font_family: None,
             compact: false,
         }
+    }
+
+    pub const fn font_family(mut self, family: &'static str) -> Self {
+        self.font_family = Some(family);
+        self
     }
 
     pub const fn compact(mut self) -> Self {

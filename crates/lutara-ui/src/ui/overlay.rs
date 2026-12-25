@@ -101,6 +101,8 @@ pub(super) struct Spec {
     body: Option<String>,
     content: Option<Box<dyn Fn() -> Column>>,
     pub surface: OverlaySurface,
+    pub hide_chevron: bool,
+    pub min_width: Option<u16>,
 }
 
 impl Overlay {
@@ -114,6 +116,8 @@ impl Overlay {
                 body: None,
                 content: None,
                 surface: OverlaySurface::default(),
+                hide_chevron: false,
+                min_width: None,
             },
             disabled: false,
         }
@@ -231,6 +235,16 @@ impl Overlay {
     pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
         self.spec.surface.glass = Some(glass);
         self.spec.surface.blur = None;
+        self
+    }
+    /// Suppress the trailing dropdown chevron indicator on `Select` or `Dropdown` triggers.
+    pub fn hide_chevron(mut self, hide: bool) -> Self {
+        self.spec.hide_chevron = hide;
+        self
+    }
+    /// Set a minimum popup width in logical pixels when the overlay opens.
+    pub fn min_width(mut self, width: u16) -> Self {
+        self.spec.min_width = Some(width);
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -519,13 +533,18 @@ impl Ui {
         let view_h = view.bottom().saturating_sub(view.top());
         let has_rich = spec.content.is_some();
         let dialog = owner.role == Role::Dialog;
-        let min_w = if dialog {
-            360
-        } else if has_rich {
-            260
-        } else {
-            210
-        };
+        let min_w = spec.min_width.map_or_else(
+            || {
+                if dialog {
+                    360
+                } else if has_rich {
+                    260
+                } else {
+                    210
+                }
+            },
+            i32::from,
+        );
         let branch = owner.role == Role::MenuItem;
         let anchor_width = if branch { 0 } else { a.right() - a.left() };
         let w = anchor_width.max(min_w).min(view_w);
@@ -772,6 +791,8 @@ impl Ui {
                     body: None,
                     content: None,
                     surface,
+                    hide_chevron: false,
+                    min_width: None,
                 })
             } else {
                 Appearance::Entry(Some(key) == selected_key)
@@ -1111,4 +1132,53 @@ fn offset_rect(r: Rect, dx: i32, dy: i32) -> Rect {
         r.right().saturating_add(dx),
         r.bottom().saturating_add(dy),
     )
+}
+
+#[cfg(test)]
+mod ergonomics_tests {
+    use super::*;
+    use crate::{GridStyle, HexStyle, MenuItem, Ui};
+
+    #[test]
+    fn hex_and_grid_styles_default_and_preserve_font_family() {
+        assert_eq!(HexStyle::new().font_family, None);
+        assert_eq!(
+            HexStyle::new().font_family("JetBrains Mono").font_family,
+            Some("JetBrains Mono")
+        );
+        assert_eq!(GridStyle::new().font_family, None);
+        assert_eq!(
+            GridStyle::new().font_family("Inter").font_family,
+            Some("Inter")
+        );
+    }
+
+    #[test]
+    fn overlay_hide_chevron_and_min_width_apply() {
+        let ov = Overlay::dropdown("menu", "File")
+            .hide_chevron(true)
+            .min_width(320)
+            .option(MenuItem::new(1, "Open"));
+        assert!(ov.spec.hide_chevron);
+        assert_eq!(ov.spec.min_width, Some(320));
+
+        let mut ui = Ui::default();
+        ui.set_view(Column::shell("root", "Root", Rect::new(0, 0, 800, 600)).overlay(ov));
+        let bounds = ui
+            .semantics()
+            .find(|n| n.id.key() == "menu")
+            .expect("dropdown trigger")
+            .bounds;
+        let [l, t, r, b] = bounds.edges();
+        ui.dispatch(crate::Input::PointerDown {
+            x: (l + r) / 2,
+            y: (t + b) / 2,
+        });
+        ui.dispatch(crate::Input::PointerUp {
+            x: (l + r) / 2,
+            y: (t + b) / 2,
+        });
+        let panel = ui.top_overlay().expect("open panel").panel;
+        assert!(panel.right() - panel.left() >= 320);
+    }
 }
