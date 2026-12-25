@@ -438,7 +438,6 @@ pub struct GridStyle {
     pub selection_border: Option<Color>,
     pub hover_fill: Option<Color>,
     pub row_header_fill: Option<Color>,
-    pub font_family: Option<&'static str>,
     pub compact: bool,
 }
 
@@ -455,14 +454,8 @@ impl GridStyle {
             selection_border: None,
             hover_fill: None,
             row_header_fill: None,
-            font_family: None,
             compact: false,
         }
-    }
-
-    pub const fn font_family(mut self, family: &'static str) -> Self {
-        self.font_family = Some(family);
-        self
     }
 
     pub const fn compact(mut self) -> Self {

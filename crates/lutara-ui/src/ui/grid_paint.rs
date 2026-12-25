@@ -106,7 +106,7 @@ impl TextEngine {
             theme.typography.body.saturating_sub(2).max(13)
         };
         let apply_font = |mut ts: TextStyle| -> TextStyle {
-            if let Some(fam) = style.font_family {
+            if let Some(fam) = grid.font_family {
                 ts = ts.family(fam);
             }
             ts

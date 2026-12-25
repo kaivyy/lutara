@@ -91,7 +91,7 @@ impl TextEngine {
 
         let text_size = if style.compact { 13 } else { 14 };
         let apply_font = |mut ts: TextStyle| -> TextStyle {
-            if let Some(fam) = style.font_family {
+            if let Some(fam) = hex.font_family {
                 ts = ts.family(fam);
             }
             ts

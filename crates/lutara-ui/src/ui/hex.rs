@@ -142,7 +142,6 @@ pub struct HexStyle {
     pub selection_fill: Option<Color>,
     pub caret_color: Option<Color>,
     pub divider: Option<Color>,
-    pub font_family: Option<&'static str>,
     pub compact: bool,
 }
 
@@ -158,14 +157,8 @@ impl HexStyle {
             selection_fill: None,
             caret_color: None,
             divider: None,
-            font_family: None,
             compact: false,
         }
-    }
-
-    pub const fn font_family(mut self, family: &'static str) -> Self {
-        self.font_family = Some(family);
-        self
     }
 
     pub const fn compact(mut self) -> Self {
@@ -251,6 +244,7 @@ pub struct HexView {
     pub(super) selection: Option<HexSelection>,
     pub(super) pane: Option<HexPane>,
     pub(super) style: HexStyle,
+    pub(super) font_family: Option<&'static str>,
     pub(super) accents: Option<Box<Accents>>,
     pub(super) disabled: bool,
 }
@@ -272,6 +266,7 @@ impl HexView {
             selection: None,
             pane: None,
             style: HexStyle::new(),
+            font_family: None,
             accents: None,
             disabled: false,
         }
@@ -335,6 +330,12 @@ impl HexView {
         self
     }
 
+    /// Set a custom font family for offsets, hex bytes, and ASCII columns without breaking `HexStyle` literals.
+    pub fn font_family(mut self, family: &'static str) -> Self {
+        self.font_family = Some(family);
+        self
+    }
+
     pub fn surface(mut self, surface: SurfaceStyle) -> Self {
         self.style.surface = surface;
         self
@@ -373,6 +374,7 @@ impl HexView {
             committed_selection: self.selection,
             committed_pane: self.pane,
             style: self.style,
+            font_family: self.font_family,
             accents: self.accents,
         }
     }
@@ -392,6 +394,8 @@ pub(super) struct HexViewNode {
     pub(super) committed_pane: Option<HexPane>,
     #[cfg_attr(not(feature = "text"), allow(dead_code))]
     pub(super) style: HexStyle,
+    #[cfg_attr(not(feature = "text"), allow(dead_code))]
+    pub(super) font_family: Option<&'static str>,
     pub(super) accents: Option<Box<Accents>>,
 }
 

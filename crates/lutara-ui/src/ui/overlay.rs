@@ -1137,20 +1137,61 @@ fn offset_rect(r: Rect, dx: i32, dy: i32) -> Rect {
 #[cfg(test)]
 mod ergonomics_tests {
     use super::*;
-    use crate::{GridStyle, HexStyle, MenuItem, Ui};
+    use crate::{
+        BytesHexSource, CellContent, DataGrid, DataGridSource, GridColumn, GridStyle, HexStyle,
+        HexView, MenuItem, SurfaceStyle, Ui,
+    };
+    use std::sync::Arc;
+
+    struct EmptyGrid;
+    impl DataGridSource for EmptyGrid {
+        fn row_count(&self) -> usize {
+            0
+        }
+        fn col_count(&self) -> usize {
+            1
+        }
+        fn column(&self, _col: usize) -> GridColumn {
+            GridColumn::new("Col", 80)
+        }
+        fn cell(&self, _row: usize, _col: usize, _out: &mut CellContent<'_>) {}
+    }
 
     #[test]
-    fn hex_and_grid_styles_default_and_preserve_font_family() {
-        assert_eq!(HexStyle::new().font_family, None);
-        assert_eq!(
-            HexStyle::new().font_family("JetBrains Mono").font_family,
-            Some("JetBrains Mono")
-        );
-        assert_eq!(GridStyle::new().font_family, None);
-        assert_eq!(
-            GridStyle::new().font_family("Inter").font_family,
-            Some("Inter")
-        );
+    fn hex_and_grid_styles_stay_dev7_literal_compatible_and_widgets_set_font_family() {
+        let hs = HexStyle {
+            surface: SurfaceStyle::new(),
+            header_fill: None,
+            offset_ink: None,
+            hex_ink: None,
+            zero_ink: None,
+            ascii_ink: None,
+            selection_fill: None,
+            caret_color: None,
+            divider: None,
+            compact: false,
+        };
+        let gs = GridStyle {
+            surface: SurfaceStyle::new(),
+            header_fill: None,
+            header_text: None,
+            zebra_fill: None,
+            gridline: None,
+            frozen_divider: None,
+            selection_fill: None,
+            selection_border: None,
+            hover_fill: None,
+            row_header_fill: None,
+            compact: false,
+        };
+        let hex = HexView::new("h", "Hex", Arc::new(BytesHexSource::new(vec![0; 16])))
+            .style(hs)
+            .font_family("JetBrains Mono");
+        assert_eq!(hex.font_family, Some("JetBrains Mono"));
+        let grid = DataGrid::new("g", "Grid", Arc::new(EmptyGrid))
+            .style(gs)
+            .font_family("Inter");
+        assert_eq!(grid.font_family, Some("Inter"));
     }
 
     #[test]
