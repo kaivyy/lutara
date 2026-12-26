@@ -19,6 +19,7 @@ pub struct DataGrid {
     pub(in crate::ui) row_heights: GridRowHeights,
     pub(in crate::ui) column_widths: Vec<u16>,
     pub(in crate::ui) style: GridStyle,
+    pub(in crate::ui) font_family: Option<&'static str>,
     pub(in crate::ui) accents: Option<Box<Accents>>,
     pub(in crate::ui) disabled: bool,
 }
@@ -47,6 +48,7 @@ impl DataGrid {
             row_heights: GridRowHeights::default(),
             column_widths: Vec::new(),
             style: GridStyle::new(),
+            font_family: None,
             accents: None,
             disabled: false,
         }
@@ -114,6 +116,12 @@ impl DataGrid {
         self
     }
 
+    /// Set a custom font family for grid headers, cells, and row numbers without breaking `GridStyle` literals.
+    pub fn font_family(mut self, family: &'static str) -> Self {
+        self.font_family = Some(family);
+        self
+    }
+
     pub fn surface(mut self, surface: SurfaceStyle) -> Self {
         self.style.surface = surface;
         self
@@ -173,6 +181,7 @@ impl DataGrid {
             show_row_numbers: self.show_row_numbers,
             row_heights: self.row_heights,
             style: self.style,
+            font_family: self.font_family,
             accents: self.accents,
         }
     }
@@ -194,6 +203,8 @@ pub(in crate::ui) struct DataGridNode {
     pub(in crate::ui) row_heights: GridRowHeights,
     #[cfg_attr(not(feature = "text"), allow(dead_code))]
     pub(in crate::ui) style: GridStyle,
+    #[cfg_attr(not(feature = "text"), allow(dead_code))]
+    pub(in crate::ui) font_family: Option<&'static str>,
     pub(in crate::ui) accents: Option<Box<Accents>>,
 }
 

@@ -770,9 +770,7 @@ impl TextEngine {
                     let (px, _) = local
                         .padding
                         .unwrap_or_else(|| crate::core::button_padding(*size, theme.spacing));
-                    let pad_x = if centered {
-                        px.min(6)
-                    } else if node.leaf.id.role == super::Role::Link {
+                    let pad_x = if centered || node.leaf.id.role == super::Role::Link {
                         px.min(6)
                     } else {
                         px
@@ -1287,9 +1285,9 @@ fn paint_tab_lens(scene: &mut Scene, lens: super::motion::TabLensFrame) {
             lens.bounds.right().saturating_add(dx),
             lens.bounds.bottom().saturating_add(dy),
         );
-        let scol = lens
-            .shadow_color
-            .unwrap_or_else(|| crate::Color(0, 0, 0, if lens.is_light { 24 } else { 58 }));
+        let scol =
+            lens.shadow_color
+                .unwrap_or(crate::Color(0, 0, 0, if lens.is_light { 24 } else { 58 }));
         scene.shadow(drop, lens.clip, lens.radius, lens.shadow_blur, scol);
         if lens.shadow_color.is_none() {
             let con = crate::core::rect_from_edges(
@@ -1327,9 +1325,9 @@ fn paint_tab_solid(scene: &mut Scene, tab: super::motion::TabSolidFrame) {
             tab.bounds.right().saturating_add(dx),
             tab.bounds.bottom().saturating_add(dy),
         );
-        let scol = tab
-            .shadow_color
-            .unwrap_or_else(|| crate::Color(0, 0, 0, if tab.is_light { 18 } else { 44 }));
+        let scol =
+            tab.shadow_color
+                .unwrap_or(crate::Color(0, 0, 0, if tab.is_light { 18 } else { 44 }));
         scene.shadow(drop, tab.clip, tab.radius, tab.shadow_blur, scol);
     }
     if let Some(blur) = tab.blur {

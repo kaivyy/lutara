@@ -364,7 +364,9 @@ fn alpha_and_grain_are_local() {
     assert_eq!(alpha(69, 20), 128);
     assert_eq!(alpha(70, 20), 0);
     assert!(
-        data.chunks_exact(4)
+        data.as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[..3].iter().all(|x| *x <= p[3]))
     );
 }

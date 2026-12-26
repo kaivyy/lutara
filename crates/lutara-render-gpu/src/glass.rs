@@ -5,6 +5,7 @@ use lutara_core::internal::{BackdropOptics, Crop, backdrop_parts, rect_from_edge
 use lutara_core::{BackdropBlur, Color, Rect, ShrinkAction, StagedShrink};
 
 const CAP: u64 = 16 * 1024 * 1024;
+type GlassPrepareResult = Result<Option<(usize, [u32; 2], [u32; 2])>, String>;
 const STRIP_PIXELS: u32 = 2 * 1024 * 1024;
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 struct Size {
@@ -226,7 +227,7 @@ impl Plan {
         area: (Rect, Rect, u8),
         blur: u8,
         viewport: (u32, u32, f32),
-    ) -> Result<Option<(usize, [u32; 2], [u32; 2])>, String> {
+    ) -> GlassPrepareResult {
         let (b, clip, r) = area;
         let (width, height, scale) = viewport;
         let physical = |rect: Rect| {

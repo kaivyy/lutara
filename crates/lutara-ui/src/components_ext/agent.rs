@@ -473,14 +473,12 @@ impl AgentPlan {
         let counter_text = self
             .counter_label
             .unwrap_or_else(|| format!("{done}/{total}"));
-        let badge_variant = self.badge_variant.unwrap_or_else(|| {
-            if failed {
-                BadgeVariant::Danger
-            } else if running || (total > 0 && done == total) {
-                BadgeVariant::Accent
-            } else {
-                BadgeVariant::Neutral
-            }
+        let badge_variant = self.badge_variant.unwrap_or(if failed {
+            BadgeVariant::Danger
+        } else if running || (total > 0 && done == total) {
+            BadgeVariant::Accent
+        } else {
+            BadgeVariant::Neutral
         });
         let header = Row::new(self.scope)
             .align(Align::Center)

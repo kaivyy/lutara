@@ -57,7 +57,7 @@ pub fn landscape(width: u32, height: u32) -> io::Result<RgbaImage> {
                 };
             }
             let bank = 123 + x.min(399 - x) / 3 - ripple(33) / 3;
-            if y > bank || (y > bank - (x * 73 % 11) && (x < 85 || x > 320)) {
+            if y > bank || (y > bank - (x * 73 % 11) && !(85..=320).contains(&x)) {
                 rgb = [37, 42, 67];
             }
             for (cx, base, h) in [

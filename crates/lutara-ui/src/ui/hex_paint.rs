@@ -90,10 +90,16 @@ impl TextEngine {
         };
 
         let text_size = if style.compact { 13 } else { 14 };
-        let hdr_style = TextStyle::new(12, offset_ink);
-        let off_style = TextStyle::new(text_size, offset_ink);
-        let mut byte_style = TextStyle::new(text_size, hex_ink);
-        let mut asc_style = TextStyle::new(text_size, ascii_ink);
+        let apply_font = |mut ts: TextStyle| -> TextStyle {
+            if let Some(fam) = hex.font_family {
+                ts = ts.family(fam);
+            }
+            ts
+        };
+        let hdr_style = apply_font(TextStyle::new(12, offset_ink));
+        let off_style = apply_font(TextStyle::new(text_size, offset_ink));
+        let mut byte_style = apply_font(TextStyle::new(text_size, hex_ink));
+        let mut asc_style = apply_font(TextStyle::new(text_size, ascii_ink));
         let bpr = usize::from(hex.bytes_per_row.max(1));
 
         // 1. Header strip (Offset | 00 01 ... 0F | ASCII)

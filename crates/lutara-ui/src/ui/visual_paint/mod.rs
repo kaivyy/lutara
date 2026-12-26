@@ -622,7 +622,7 @@ impl TextEngine {
                 emit(scene, Some(2), inner_sat, m2);
             }
             SpinnerVariant::DualRing => {
-                let outer_col = spec.color.unwrap_or_else(|| {
+                let outer_col = spec.color.unwrap_or(
                     if spec.active
                         && !node.leaf.disabled
                         && matches!(
@@ -633,8 +633,8 @@ impl TextEngine {
                         node.leaf.theme.colors.foreground
                     } else {
                         fallback_ink
-                    }
-                });
+                    },
+                );
                 let track = spec.track_color.unwrap_or_else(|| outer_col.opacity(34));
                 let inner_col = spec.secondary_color.unwrap_or_else(|| {
                     if !spec.active || node.leaf.disabled {
@@ -893,7 +893,8 @@ impl TextEngine {
         let stroke = (f32::from(stroke_q) / 10.0).clamp(1.5, side as f32 * 0.45);
         let half_w = stroke * 0.5;
         let c = (side as f32 * 0.5, side as f32 * 0.5);
-        let pad = if padded_1px { 1.0 } else { 1.0 };
+        let _ = padded_1px;
+        let pad = 1.0_f32;
         let radius = (side as f32 * 0.5 - half_w - pad).max(2.0);
         let full = sweep_norm >= 3599;
         let a0 = (f32::from(start_norm) * 0.1).to_radians();

@@ -166,10 +166,10 @@ fn masked_input_otp_combobox_and_range_slider_behave_deterministically() {
     );
     // Secret OTP slots must not expose cleartext digits in semantics.
     for node in ui.semantics() {
-        if node.id.scope() == "otp_secret" {
-            if let Some(ed) = &node.editable {
-                assert!(ed.value.is_empty() || !ed.value.contains('9'));
-            }
+        if node.id.scope() == "otp_secret"
+            && let Some(ed) = &node.editable
+        {
+            assert!(ed.value.is_empty() || !ed.value.contains('9'));
         }
     }
     assert!(
@@ -617,7 +617,7 @@ fn zinc_light_and_dark_themes_render_clean_showcase() {
             let ppm_path = dir.join(format!("{slug}.ppm"));
             let mut ppm = Vec::with_capacity((w * h * 3) as usize + 32);
             ppm.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
-            for px in surface.rgba().chunks_exact(4) {
+            for px in surface.rgba().as_chunks::<4>().0 {
                 ppm.extend_from_slice(&px[..3]);
             }
             std::fs::write(&ppm_path, ppm).unwrap();
@@ -1195,7 +1195,9 @@ fn declarative_chart_suite_layout_hit_testing_and_smooth_rendering() {
             surf.render(&scene);
             assert!(
                 surf.rgba()
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .any(|px| px[0] > 80 || px[1] > 80 || px[2] > 80)
             );
         }

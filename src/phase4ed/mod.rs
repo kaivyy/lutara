@@ -73,6 +73,7 @@ impl<'a> Studio<'a> {
         );
     }
 
+    #[allow(clippy::too_many_arguments)] // Internal qualification text helper.
     fn text_clipped(
         &mut self,
         x: i32,

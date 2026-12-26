@@ -162,12 +162,10 @@ impl TextEngine {
                     thumb.right().saturating_add(dx),
                     thumb.bottom().saturating_add(dy),
                 );
-                let scol = style.thumb_shadow_color.unwrap_or_else(|| {
-                    if is_liquid {
-                        crate::Color(0, 0, 0, if is_light { 30 } else { 64 })
-                    } else {
-                        crate::Color(0, 0, 0, 50)
-                    }
+                let scol = style.thumb_shadow_color.unwrap_or(if is_liquid {
+                    crate::Color(0, 0, 0, if is_light { 30 } else { 64 })
+                } else {
+                    crate::Color(0, 0, 0, 50)
                 });
                 scene.shadow(drop, thumb_clip, thumb_r, shadow_blur, scol);
                 if is_liquid && style.thumb_shadow_color.is_none() {
@@ -563,9 +561,12 @@ impl TextEngine {
                         thumb.right().saturating_add(dx),
                         thumb.bottom().saturating_add(dy),
                     );
-                    let scol = s
-                        .thumb_shadow_color
-                        .unwrap_or_else(|| crate::Color(0, 0, 0, if is_light { 34 } else { 68 }));
+                    let scol = s.thumb_shadow_color.unwrap_or(crate::Color(
+                        0,
+                        0,
+                        0,
+                        if is_light { 34 } else { 68 },
+                    ));
                     scene.shadow(drop, float_clip, thumb_r, shadow_blur, scol);
                 }
             }

@@ -426,7 +426,7 @@ impl Ui {
                 (v.top() - vp_bounds.top(), v.bottom() - vp_bounds.top())
             });
         let expected = scroll.reveal_in_band(row, vis_top, vis_bottom);
-        let forward = self.collection.pending.map_or(true, |p| p.forward);
+        let forward = self.collection.pending.is_none_or(|p| p.forward);
         self.collection.pending = Some(PendingReveal {
             owner,
             scroll_owner: owner,
@@ -875,17 +875,15 @@ impl Ui {
         };
 
         // Skip disabled rows ONLY within the mounted viewport window (O(mounted)).
-        loop {
-            let Some(m) = rows.iter().find(|r| r.row == target) else {
-                break;
-            };
+        while let Some(m) = rows.iter().find(|r| r.row == target) {
             if m.enabled {
                 break;
             }
             if forward {
                 if target + 1 < total {
                     target += 1;
-                } else if let Some(min_row) = fallback_bound {
+                } else {
+                    let min_row = fallback_bound?;
                     if let Some(r) = rows
                         .iter()
                         .rev()
@@ -895,12 +893,11 @@ impl Ui {
                         break;
                     }
                     return None;
-                } else {
-                    return None;
                 }
             } else if target > 0 {
                 target -= 1;
-            } else if let Some(max_row) = fallback_bound {
+            } else {
+                let max_row = fallback_bound?;
                 if let Some(r) = rows
                     .iter()
                     .find(|r| r.row <= max_row && r.row > target && r.enabled)
@@ -908,8 +905,6 @@ impl Ui {
                     target = r.row;
                     break;
                 }
-                return None;
-            } else {
                 return None;
             }
         }

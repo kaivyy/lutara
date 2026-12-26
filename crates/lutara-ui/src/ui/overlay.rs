@@ -101,6 +101,8 @@ pub(super) struct Spec {
     body: Option<String>,
     content: Option<Box<dyn Fn() -> Column>>,
     pub surface: OverlaySurface,
+    pub hide_chevron: bool,
+    pub min_width: Option<u16>,
 }
 
 impl Overlay {
@@ -114,6 +116,8 @@ impl Overlay {
                 body: None,
                 content: None,
                 surface: OverlaySurface::default(),
+                hide_chevron: false,
+                min_width: None,
             },
             disabled: false,
         }
@@ -231,6 +235,16 @@ impl Overlay {
     pub fn liquid_glass(mut self, glass: crate::LiquidGlass) -> Self {
         self.spec.surface.glass = Some(glass);
         self.spec.surface.blur = None;
+        self
+    }
+    /// Suppress the trailing dropdown chevron indicator on `Select` or `Dropdown` triggers.
+    pub fn hide_chevron(mut self, hide: bool) -> Self {
+        self.spec.hide_chevron = hide;
+        self
+    }
+    /// Set a minimum popup width in logical pixels when the overlay opens.
+    pub fn min_width(mut self, width: u16) -> Self {
+        self.spec.min_width = Some(width);
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -519,13 +533,18 @@ impl Ui {
         let view_h = view.bottom().saturating_sub(view.top());
         let has_rich = spec.content.is_some();
         let dialog = owner.role == Role::Dialog;
-        let min_w = if dialog {
-            360
-        } else if has_rich {
-            260
-        } else {
-            210
-        };
+        let min_w = spec.min_width.map_or_else(
+            || {
+                if dialog {
+                    360
+                } else if has_rich {
+                    260
+                } else {
+                    210
+                }
+            },
+            i32::from,
+        );
         let branch = owner.role == Role::MenuItem;
         let anchor_width = if branch { 0 } else { a.right() - a.left() };
         let w = anchor_width.max(min_w).min(view_w);
@@ -772,6 +791,8 @@ impl Ui {
                     body: None,
                     content: None,
                     surface,
+                    hide_chevron: false,
+                    min_width: None,
                 })
             } else {
                 Appearance::Entry(Some(key) == selected_key)
@@ -866,12 +887,11 @@ impl Ui {
     }
 
     pub(super) fn tooltip(&mut self, input: Input<'_>) {
-        if !matches!(input, Input::PointerMove { .. }) {
-            self.motion.tooltip = None;
-        } else if self
-            .motion
-            .tooltip
-            .is_some_and(|(id, _)| Some(id) != self.hover)
+        if !matches!(input, Input::PointerMove { .. })
+            || self
+                .motion
+                .tooltip
+                .is_some_and(|(id, _)| Some(id) != self.hover)
         {
             self.motion.tooltip = None;
         }
@@ -977,10 +997,7 @@ impl Ui {
                 if open.max_scroll > 0 && open.panel.contains(x, y) {
                     self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(delta));
                 }
-                if open.rich && open.panel.contains(x, y) {
-                    return false;
-                }
-                true
+                !(open.rich && open.panel.contains(x, y))
             }
             Input::Pan {
                 x,
@@ -992,10 +1009,7 @@ impl Ui {
                 if open.max_scroll > 0 && open.panel.contains(x, y) && dy != 0 {
                     self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(-dy));
                 }
-                if open.rich && open.panel.contains(x, y) {
-                    return false;
-                }
-                true
+                !(open.rich && open.panel.contains(x, y))
             }
             Input::Context { .. } => true,
             Input::Key(key, KeyState::Down | KeyState::Repeat) => {
@@ -1111,4 +1125,94 @@ fn offset_rect(r: Rect, dx: i32, dy: i32) -> Rect {
         r.right().saturating_add(dx),
         r.bottom().saturating_add(dy),
     )
+}
+
+#[cfg(test)]
+mod ergonomics_tests {
+    use super::*;
+    use crate::{
+        BytesHexSource, CellContent, DataGrid, DataGridSource, GridColumn, GridStyle, HexStyle,
+        HexView, MenuItem, SurfaceStyle, Ui,
+    };
+    use std::sync::Arc;
+
+    struct EmptyGrid;
+    impl DataGridSource for EmptyGrid {
+        fn row_count(&self) -> usize {
+            0
+        }
+        fn col_count(&self) -> usize {
+            1
+        }
+        fn column(&self, _col: usize) -> GridColumn {
+            GridColumn::new("Col", 80)
+        }
+        fn cell(&self, _row: usize, _col: usize, _out: &mut CellContent<'_>) {}
+    }
+
+    #[test]
+    fn hex_and_grid_styles_stay_dev7_literal_compatible_and_widgets_set_font_family() {
+        let hs = HexStyle {
+            surface: SurfaceStyle::new(),
+            header_fill: None,
+            offset_ink: None,
+            hex_ink: None,
+            zero_ink: None,
+            ascii_ink: None,
+            selection_fill: None,
+            caret_color: None,
+            divider: None,
+            compact: false,
+        };
+        let gs = GridStyle {
+            surface: SurfaceStyle::new(),
+            header_fill: None,
+            header_text: None,
+            zebra_fill: None,
+            gridline: None,
+            frozen_divider: None,
+            selection_fill: None,
+            selection_border: None,
+            hover_fill: None,
+            row_header_fill: None,
+            compact: false,
+        };
+        let hex = HexView::new("h", "Hex", Arc::new(BytesHexSource::new(vec![0; 16])))
+            .style(hs)
+            .font_family("JetBrains Mono");
+        assert_eq!(hex.font_family, Some("JetBrains Mono"));
+        let grid = DataGrid::new("g", "Grid", Arc::new(EmptyGrid))
+            .style(gs)
+            .font_family("Inter");
+        assert_eq!(grid.font_family, Some("Inter"));
+    }
+
+    #[test]
+    fn overlay_hide_chevron_and_min_width_apply() {
+        let ov = Overlay::dropdown("menu", "File")
+            .hide_chevron(true)
+            .min_width(320)
+            .option(MenuItem::new(1, "Open"));
+        assert!(ov.spec.hide_chevron);
+        assert_eq!(ov.spec.min_width, Some(320));
+
+        let mut ui = Ui::default();
+        ui.set_view(Column::shell("root", "Root", Rect::new(0, 0, 800, 600)).overlay(ov));
+        let bounds = ui
+            .semantics()
+            .find(|n| n.id.key() == "menu")
+            .expect("dropdown trigger")
+            .bounds;
+        let [l, t, r, b] = bounds.edges();
+        ui.dispatch(crate::Input::PointerDown {
+            x: (l + r) / 2,
+            y: (t + b) / 2,
+        });
+        ui.dispatch(crate::Input::PointerUp {
+            x: (l + r) / 2,
+            y: (t + b) / 2,
+        });
+        let panel = ui.top_overlay().expect("open panel").panel;
+        assert!(panel.right() - panel.left() >= 320);
+    }
 }

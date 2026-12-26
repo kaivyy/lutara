@@ -17,9 +17,8 @@ const K: [u32; 64] = [
 
 fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut w = [0u32; 64];
-    for i in 0..16 {
-        let j = i * 4;
-        w[i] = u32::from_be_bytes([block[j], block[j + 1], block[j + 2], block[j + 3]]);
+    for (slot, chunk) in w[..16].iter_mut().zip(block.as_chunks::<4>().0) {
+        *slot = u32::from_be_bytes(*chunk);
     }
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -64,11 +63,10 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
         0x5be0cd19,
     ];
-    let mut chunks = data.chunks_exact(64);
-    for chunk in &mut chunks {
-        compress_block(&mut state, chunk.try_into().unwrap());
+    let (chunks, rem) = data.as_chunks::<64>();
+    for chunk in chunks {
+        compress_block(&mut state, chunk);
     }
-    let rem = chunks.remainder();
     let mut tail = [0u8; 128];
     tail[..rem.len()].copy_from_slice(rem);
     tail[rem.len()] = 0x80;
@@ -82,7 +80,7 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
     }
 
     let mut out = [0u8; 32];
-    for (slot, word) in out.chunks_exact_mut(4).zip(state) {
+    for (slot, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
         slot.copy_from_slice(&word.to_be_bytes());
     }
     out

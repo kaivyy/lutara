@@ -81,8 +81,8 @@ impl DataGridSource for ProceduralGrid {
                 out.set_fmt(format_args!("SIG-{row}"));
             }
             2 => {
-                out.set_text(if row % 2 == 0 { "OK" } else { "WARN" });
-                out.badge(if row % 2 == 0 {
+                out.set_text(if row.is_multiple_of(2) { "OK" } else { "WARN" });
+                out.badge(if row.is_multiple_of(2) {
                     BadgeVariant::Success
                 } else {
                     BadgeVariant::Warning
@@ -143,7 +143,7 @@ impl HexSource for ProceduralHex {
     }
 
     fn highlight(&self, offset: u64) -> HexHighlight {
-        if offset % 16 == 0 {
+        if offset.is_multiple_of(16) {
             HexHighlight::Accent
         } else {
             HexHighlight::None

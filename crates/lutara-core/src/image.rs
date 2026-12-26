@@ -90,7 +90,7 @@ impl RgbaImage {
             let index = ((y.clamp(t, b - 1) * self.width as i32 + x.clamp(l, r - 1)) * 4) as usize;
             &self.pixels[index..index + 4]
         };
-        for (i, out) in pixels.chunks_exact_mut(4).enumerate() {
+        for (i, out) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = (i as u32 % w) as f32 + 0.5;
             let y = (i as u32 / w) as f32 + 0.5;
             let x = (x - w as f32 * 0.5) / sx + cw * 0.5;

@@ -183,6 +183,114 @@ fn cpu_window_dev6_struct_literal_and_with_decorations_api_compile() {
         Vec<(super::multi_window::CpuWindow<'_>, WindowDecorations)>,
         bool,
     ) -> io::Result<()> = super::multi_window::run_cpu_windows_with_decorations;
+    let _f3: fn(
+        Vec<(
+            super::multi_window::CpuWindow<'_>,
+            super::multi_window::WindowPlacement,
+        )>,
+        bool,
+    ) -> io::Result<()> = super::multi_window::run_cpu_windows_with_placement;
+    let p = super::multi_window::WindowPlacement {
+        decorations: WindowDecorations::Native,
+        position: Some([64, 48]),
+    };
+    assert_eq!(p.position, Some([64, 48]));
     assert_eq!(win.id, 1);
     assert!(!win.open);
+}
+
+#[test]
+fn shortcut_chord_mapping_covers_platform_modifiers_fn_keys_and_no_double_paste() {
+    use lutara_ui::{ShortcutChord, ShortcutKey};
+    use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
+
+    let ctrl = ModifiersState::CONTROL;
+    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let cmd = ModifiersState::SUPER;
+
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character("o".into()), ctrl, false),
+        ShortcutChord::primary('o')
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(
+            &NativeKey::Character("O".into()),
+            ctrl_shift,
+            false
+        ),
+        ShortcutChord::primary_shift('o')
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character(",".into()), cmd, true),
+        ShortcutChord::primary(',')
+    );
+    // Ctrl on macOS must not map as Primary
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character("o".into()), ctrl, true),
+        None
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(
+            &NativeKey::Named(NamedKey::F1),
+            ModifiersState::empty(),
+            false
+        ),
+        ShortcutChord::fn_key(1)
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(
+            &NativeKey::Named(NamedKey::Escape),
+            ModifiersState::empty(),
+            false
+        ),
+        Some(ShortcutChord::key(ShortcutKey::Escape))
+    );
+    // Paste while editing is handled by Input::Paste (map_primary_shortcut returns None)
+    assert_eq!(map_primary_shortcut("v", true, false, false), None);
+    // Paste outside editing flows cleanly through Input::Chord once
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character("v".into()), ctrl, false),
+        ShortcutChord::primary('v')
+    );
+}
+
+#[test]
+fn placement_handles_zero_nan_dpi_and_multi_monitor_recovery() {
+    use super::placement::{MonitorWorkArea, sanitize_window_position};
+
+    // Zero/negative/NaN DPI falls back safely to 1.0x without panic or NaN coords.
+    let bad_dpi = MonitorWorkArea::from_physical(100, 200, 1920, 1080, f64::NAN);
+    assert_eq!(
+        (bad_dpi.x, bad_dpi.y, bad_dpi.width, bad_dpi.height),
+        (100, 200, 1920, 1080)
+    );
+    let zero_dpi = MonitorWorkArea::from_physical(0, 0, 1280, 720, 0.0);
+    assert_eq!((zero_dpi.width, zero_dpi.height), (1280, 720));
+
+    // Disconnected secondary monitor falls back cleanly to primary center.
+    let primary = MonitorWorkArea::from_physical(0, 0, 2560, 1440, 2.0);
+    assert_eq!((primary.width, primary.height), (1280, 720));
+    assert_eq!(
+        sanitize_window_position(Some([3500, 100]), [640, 480], &[primary], Some(primary)),
+        Some([320, 120])
+    );
+    // Extreme overflow coordinates never panic on subtraction/abs.
+    assert_eq!(
+        sanitize_window_position(
+            Some([i32::MIN, i32::MAX]),
+            [640, 480],
+            &[primary],
+            Some(primary)
+        ),
+        Some([320, 120])
+    );
+}
+
+#[test]
+fn platform_lifecycle_fields_preserve_reopen_invariants() {
+    // Verify multi-window placement helper + lifecycle transitions remain zero-panic.
+    let p = super::multi_window::WindowPlacement::new().position([i32::MIN, 50]);
+    let mon = super::placement::MonitorWorkArea::from_physical(0, 0, 1920, 1080, 1.5);
+    let recovered = p.sanitize_for_monitors([800, 600], &[mon], Some(mon));
+    assert_eq!(recovered, Some([240, 60]));
 }

@@ -377,8 +377,10 @@ impl OffscreenCapture {
             write!(writer, "P6\n{} {}\n255\n", width, height)?;
             for padded_row in bytes.chunks_exact(self.padded_row as usize) {
                 for (rgba, rgb) in padded_row[..width as usize * 4]
-                    .chunks_exact(4)
-                    .zip(self.rgb.chunks_exact_mut(3))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(self.rgb.as_chunks_mut::<3>().0.iter_mut())
                 {
                     if let Some(alpha) = self.alpha
                         && rgba[3] != alpha

@@ -49,20 +49,29 @@ use lutara_ui as _;
 mod soft;
 
 #[cfg(all(
-    any(feature = "desktop-cpu", feature = "desktop-gpu"),
-    any(target_os = "linux", target_os = "windows")
-))]
-pub use platform::multi_window::WindowRequest;
-#[cfg(all(
     feature = "desktop-cpu",
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::multi_window::{CpuWindow, run_cpu_windows, run_cpu_windows_with_decorations};
+pub use platform::multi_window::{
+    CpuWindow, run_cpu_windows, run_cpu_windows_with_decorations, run_cpu_windows_with_placement,
+};
 #[cfg(all(
     feature = "desktop-gpu",
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use platform::multi_window::{GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations};
+pub use platform::multi_window::{
+    GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations, run_gpu_windows_with_placement,
+};
+#[cfg(all(
+    any(feature = "desktop-cpu", feature = "desktop-gpu"),
+    any(target_os = "linux", target_os = "windows")
+))]
+pub use platform::multi_window::{WindowPlacement, WindowRequest};
+#[cfg(all(
+    any(feature = "desktop-cpu", feature = "desktop-gpu"),
+    any(target_os = "linux", target_os = "windows")
+))]
+pub use platform::placement::MonitorWorkArea;
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
     any(target_os = "linux", target_os = "windows")

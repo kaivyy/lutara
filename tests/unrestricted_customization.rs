@@ -428,7 +428,9 @@ fn custom_paint_vector_icon_multi_font_and_optical_glass_render_end_to_end() {
     assert!(
         surface
             .rgba()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .any(|p| p[0] > 200 && p[1] > 140)
     );
 
@@ -457,7 +459,7 @@ fn custom_paint_vector_icon_multi_font_and_optical_glass_render_end_to_end() {
 
     // Verify bounded vector-icon cache stats stay strictly bounded.
     let (entries, bytes) = text.vector_icon_stats();
-    assert!(entries >= 1 && entries <= 64);
+    assert!((1..=64).contains(&entries));
     assert!(bytes <= 128 * 1024);
 }
 

@@ -1207,7 +1207,7 @@ mod tests {
         for line in path.samples[..6 * stride].chunks_exact(stride) {
             assert_eq!(line.first(), line.last());
         }
-        for fork in path.samples[6 * stride..].chunks_exact(6) {
+        for fork in path.samples[6 * stride..].as_chunks::<6>().0 {
             let start = (fork[0] * path.steps as f32 / path.length_px).round() as usize;
             assert_eq!(fork[1], path.samples[start]);
             assert!((1.0..=64.).contains(&fork[2].abs()));

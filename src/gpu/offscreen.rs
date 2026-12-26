@@ -338,8 +338,10 @@ fn fx_pixels() -> Result<(), Box<dyn std::error::Error>> {
             bytes
                 .strip_prefix(b"P6\n64 32\n255\n")
                 .unwrap()
-                .chunks_exact(3)
-                .all(|c| c == [red / 2, 0, 0])
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .all(|c| *c == [red / 2, 0, 0])
         );
     }
     let mut wide = renderer.capture(3840, 2160);

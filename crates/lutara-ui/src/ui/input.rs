@@ -81,6 +81,11 @@ pub enum Input<'a> {
         y: i32,
     },
     Key(Key, KeyState),
+    /// Semantic shortcut chord resolved against [`Ui::shortcuts`] with focus, IME, and modal priority.
+    Chord {
+        chord: super::ShortcutChord,
+        state: KeyState,
+    },
     /// Logical or physical pen/stylus input with normalized pressure (`0..=65535`) and tilt (`-900..=900` tenths of a degree).
     Pen {
         x: i32,
@@ -140,6 +145,11 @@ pub enum Input<'a> {
 }
 
 impl<'a> Input<'a> {
+    /// Construct a semantic application/window/modal shortcut chord event.
+    pub const fn chord(chord: super::ShortcutChord, state: KeyState) -> Self {
+        Self::Chord { chord, state }
+    }
+
     /// Construct a touchscreen finger event in logical window coordinates.
     pub const fn touch(id: u64, x: i32, y: i32, phase: super::TouchPhase) -> Self {
         Self::Touch { id, x, y, phase }
@@ -246,6 +256,9 @@ impl std::fmt::Debug for Input<'_> {
             Self::Paste(_) => f.write_str("Paste(..)"),
             Self::Preedit(_) | Self::PreeditRange { .. } => f.write_str("Preedit(..)"),
             Self::Key(k, s) => f.debug_tuple("Key").field(k).field(s).finish(),
+            Self::Chord { chord, state } => {
+                f.debug_tuple("Chord").field(chord).field(state).finish()
+            }
             Self::Shift(k) => f.debug_tuple("Shift").field(k).finish(),
             Self::PointerMove { x, y } => write!(f, "PointerMove({x}, {y})"),
             Self::PointerDown { x, y } => write!(f, "PointerDown({x}, {y})"),
@@ -319,6 +332,7 @@ impl Ui {
     pub fn dispatch(&mut self, input: Input<'_>) -> Option<ElementId> {
         self.command = None;
         self.shortcut = None;
+        self.command_shortcut = None;
         self.gesture = None;
         self.mouse_button = None;
         self.pen = None;
@@ -578,6 +592,37 @@ impl Ui {
                 | Key::End),
                 KeyState::Down | KeyState::Repeat,
             ) if self.move_calendar_focus(key) => {}
+            Input::Chord { chord, state } => {
+                if state == KeyState::Up || !self.editor.preedit.is_empty() {
+                    return None;
+                }
+                let modal_open = self.blocking_overlay().is_some();
+                let editing_any = editing || self.is_editing_grid();
+                let cmd_id = self.shortcuts.resolve(
+                    chord,
+                    modal_open,
+                    editing_any,
+                    state == KeyState::Repeat,
+                )?;
+                let first = self.blocking_overlay().map_or(0, |open| open.first);
+                let target = self
+                    .focus
+                    .filter(|fid| {
+                        self.layout.nodes[first..]
+                            .iter()
+                            .any(|n| n.leaf.id == *fid && n.available())
+                    })
+                    .or_else(|| {
+                        self.layout.nodes[first..]
+                            .iter()
+                            .find(|n| n.available())
+                            .map(|n| n.leaf.id)
+                    });
+                if target.is_some() {
+                    self.command_shortcut = Some(cmd_id);
+                }
+                return target;
+            }
             Input::Key(key @ (Key::Undo | Key::Redo), state) => {
                 if state == KeyState::Up || editing || self.is_editing_grid() {
                     return None;
@@ -597,7 +642,25 @@ impl Ui {
                             .map(|n| n.leaf.id)
                     });
                 if target.is_some() {
-                    self.shortcut = Some(key);
+                    let modal_open = self.blocking_overlay().is_some();
+                    let repeat = state == KeyState::Repeat;
+                    let bound_cmd = match key {
+                        Key::Undo => super::shortcuts::ShortcutChord::primary('z')
+                            .and_then(|c| self.shortcuts.resolve(c, modal_open, false, repeat)),
+                        Key::Redo => super::shortcuts::ShortcutChord::primary_shift('z')
+                            .and_then(|c| self.shortcuts.resolve(c, modal_open, false, repeat))
+                            .or_else(|| {
+                                super::shortcuts::ShortcutChord::primary('y').and_then(|c| {
+                                    self.shortcuts.resolve(c, modal_open, false, repeat)
+                                })
+                            }),
+                        _ => None,
+                    };
+                    if let Some(cmd_id) = bound_cmd {
+                        self.command_shortcut = Some(cmd_id);
+                    } else {
+                        self.shortcut = Some(key);
+                    }
                 }
                 return target;
             }

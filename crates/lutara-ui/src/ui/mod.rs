@@ -21,6 +21,7 @@ mod hex_paint;
 mod input;
 mod layout;
 mod motion;
+mod shortcuts;
 mod touch;
 pub use accents::Spring;
 pub use grid::{
@@ -31,6 +32,9 @@ pub use grid::{
 pub use hex::{
     BytesHexSource, HEX_CLIPBOARD_MAX_BYTES, HEX_MAX_READ_BYTES, HexEvent, HexHighlight, HexPane,
     HexSelection, HexSemantic, HexSource, HexStyle, HexView,
+};
+pub use shortcuts::{
+    ShortcutBinding, ShortcutChord, ShortcutKey, ShortcutMap, ShortcutModifiers, ShortcutScope,
 };
 mod navigation;
 pub use flow::{Align, Justify, Width};
@@ -361,6 +365,8 @@ pub struct Ui {
     open: Vec<overlay::Open>,
     command: Option<MenuChange>,
     shortcut: Option<Key>,
+    shortcuts: ShortcutMap,
+    command_shortcut: Option<&'static str>,
     gesture: Option<TouchGesture>,
     mouse_button: Option<MouseButtonEvent>,
     pen: Option<PenPoint>,
@@ -386,6 +392,7 @@ pub struct Ui {
     drawing_action: Option<(Target, Subject, bool)>,
     window_action: Option<crate::WindowAction>,
     window_state: crate::WindowState,
+    window_position: Option<[i32; 2]>,
 }
 
 impl Ui {
@@ -393,6 +400,21 @@ impl Ui {
     /// during the last [`Self::dispatch`] when no text/cell editor owned focus.
     pub fn take_shortcut(&mut self) -> Option<Key> {
         self.shortcut.take()
+    }
+
+    /// Configure window-local semantic shortcut bindings routed through [`Input::Chord`].
+    pub fn set_shortcuts(&mut self, map: ShortcutMap) {
+        self.shortcuts = map;
+    }
+
+    /// Inspect the active [`ShortcutMap`] for menu labels and command palette discovery.
+    pub fn shortcuts(&self) -> &ShortcutMap {
+        &self.shortcuts
+    }
+
+    /// Drain the semantic command ID resolved from the last [`Input::Chord`] dispatch (exact-once).
+    pub fn take_command_shortcut(&mut self) -> Option<&'static str> {
+        self.command_shortcut.take()
     }
 
     /// Drain the latest touchpad or two-finger touchscreen gesture from the last [`Self::dispatch`].
@@ -690,6 +712,17 @@ impl Ui {
             || self.pointer.is_some()
     }
 
+    pub(crate) fn has_escape_shortcut(&self) -> bool {
+        self.shortcuts
+            .resolve(
+                shortcuts::ShortcutChord::escape(),
+                self.blocking_overlay().is_some(),
+                self.focus.is_some_and(|id| id.editing()) || self.is_editing_grid(),
+                false,
+            )
+            .is_some()
+    }
+
     pub(super) fn is_builtin_slider(&self, id: ElementId) -> bool {
         id.role == Role::Slider
             && self
@@ -771,6 +804,20 @@ impl Ui {
         true
     }
 
+    /// Return the latest host-reported outer window position in logical pixels, if known.
+    pub fn window_position(&self) -> Option<[i32; 2]> {
+        self.window_position
+    }
+
+    /// Update the host-reported outer window position without forcing unnecessary redraws.
+    pub(crate) fn set_window_position(&mut self, pos: Option<[i32; 2]>) -> bool {
+        if self.window_position == pos {
+            return false;
+        }
+        self.window_position = pos;
+        true
+    }
+
     pub(crate) fn is_pointer_dragging(&self) -> bool {
         self.pointer.is_some()
             || self.dragging_slider()
@@ -807,19 +854,19 @@ impl Ui {
                 ),
             };
         }
-        if let Some(id) = self.hover {
-            if let Some(node) = self.layout.nodes.iter().find(|n| n.leaf.id == id) {
-                return match &node.leaf.appearance {
-                    components::Appearance::Custom(c) => c.cursor,
-                    components::Appearance::Split(_) => CursorIcon::EwResize,
-                    components::Appearance::Slider { .. } => CursorIcon::Grab,
-                    components::Appearance::TextInput(_) => CursorIcon::Text,
-                    components::Appearance::DataGrid(_) | components::Appearance::HexView(_) => {
-                        CursorIcon::Default
-                    }
-                    _ => CursorIcon::Pointer,
-                };
-            }
+        if let Some(id) = self.hover
+            && let Some(node) = self.layout.nodes.iter().find(|n| n.leaf.id == id)
+        {
+            return match &node.leaf.appearance {
+                components::Appearance::Custom(c) => c.cursor,
+                components::Appearance::Split(_) => CursorIcon::EwResize,
+                components::Appearance::Slider { .. } => CursorIcon::Grab,
+                components::Appearance::TextInput(_) => CursorIcon::Text,
+                components::Appearance::DataGrid(_) | components::Appearance::HexView(_) => {
+                    CursorIcon::Default
+                }
+                _ => CursorIcon::Pointer,
+            };
         }
         if let Some((x, y)) = self.cursor {
             let first = self.blocking_overlay().map_or(0, |open| open.first);
@@ -863,6 +910,12 @@ mod grid_hex_tests;
 
 #[cfg(test)]
 mod touch_tests;
+
+#[cfg(test)]
+mod shortcuts_tests;
+
+#[cfg(test)]
+mod fb_tests;
 
 // Compile-time structure-size locks (`ADR-004` Strategy B) guarding hot UI state against bloat.
 const _: () = assert!(std::mem::size_of::<ElementId>() <= 80);

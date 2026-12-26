@@ -764,7 +764,7 @@ pub(super) fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
     for sec in 0..=10 {
         let tick = sec * 1000;
         let x = tl.tick_to_x(track_rect, tick).round() as i32;
-        if x >= 286 && x < 1254 {
+        if (286..1254).contains(&x) {
             st.s.rect(Rect::new(x, 144, 1, 13), track_rect, c.border);
             st.s.rect(
                 Rect::new(x, 158, 1, 306),
@@ -822,7 +822,7 @@ pub(super) fn scene_11_motion_timeline(f: &mut TextEngine) -> Scene {
 
     // Clips & Keyframes
     for (idx, (tr, start, end, lbl, col)) in clips.iter().enumerate() {
-        let ry = 160 + *tr as i32 * 48;
+        let ry = 160 + *tr * 48;
         let x0 = tl.tick_to_x(track_rect, *start).round() as i32;
         let x1 = tl.tick_to_x(track_rect, *end).round() as i32;
         let cw = (x1 - x0).max(16);

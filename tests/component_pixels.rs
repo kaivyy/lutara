@@ -1059,7 +1059,7 @@ fn liquid_glass_slide_motion() -> Result<(), Box<dyn std::error::Error>> {
 
             gpu.invalidate_scene();
             cpu.render(&scene);
-            for px in cpu.rgba().chunks_exact(4) {
+            for px in cpu.rgba().as_chunks::<4>().0 {
                 cpu_composite.extend_from_slice(&px[..3]);
             }
 

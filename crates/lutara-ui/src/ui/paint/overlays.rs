@@ -265,7 +265,8 @@ impl TextEngine {
         if matches!(
             spec.role,
             super::super::Role::Select | super::super::Role::Dropdown
-        ) {
+        ) && !spec.hide_chevron
+        {
             let side = 14;
             let cy = b.top().saturating_add((bh - side) / 2);
             let mark = Rect::new(b.right().saturating_sub(side + 8), cy, side, side);

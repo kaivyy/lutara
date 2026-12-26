@@ -854,7 +854,7 @@ fn oversized_scrollable_menu_and_rich_popover_dismissal() {
 
     // Not all 24 items are visible simultaneously.
     let visible_items = ui.semantics().filter(|n| n.role == Role::MenuItem).count();
-    assert!(visible_items < 24 && visible_items >= 2);
+    assert!((2..24).contains(&visible_items));
 
     // End jumps to item 24 and scrolls to bottom; Home returns to top.
     key(&mut ui, Key::End);
@@ -1162,4 +1162,17 @@ fn window_state_reports_changes_and_stays_quiet_on_repeats() {
 
     assert!(!ui.set_window_state(unfocused_max));
     assert!(!ui.take_redraw());
+}
+
+#[test]
+fn window_position_tracks_outer_coords_without_forcing_redraw() {
+    let mut ui = Ui::default();
+    assert_eq!(ui.window_position(), None);
+    assert!(!ui.set_window_position(None));
+    assert!(ui.set_window_position(Some([120, 84])));
+    assert_eq!(ui.window_position(), Some([120, 84]));
+    assert!(!ui.take_redraw());
+    assert!(!ui.set_window_position(Some([120, 84])));
+    assert!(ui.set_window_position(Some([200, 140])));
+    assert_eq!(ui.window_position(), Some([200, 140]));
 }

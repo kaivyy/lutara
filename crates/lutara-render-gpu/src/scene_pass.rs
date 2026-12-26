@@ -177,8 +177,9 @@ impl SceneRenderer {
         let active_slots = groups.len().min(MAX_SPATIAL_GROUPS);
         for slot_idx in 1..MAX_SPATIAL_GROUPS {
             let mut entry = [0u8; 32];
-            if slot_idx < active_slots {
-                let g = groups[slot_idx];
+            if slot_idx < active_slots
+                && let Some(g) = groups.get(slot_idx)
+            {
                 let phys_dx = (g.offset[0] as f32 * scale).round();
                 let phys_dy = (g.offset[1] as f32 * scale).round();
                 let ndc_dx = 2.0 * phys_dx / w_f;

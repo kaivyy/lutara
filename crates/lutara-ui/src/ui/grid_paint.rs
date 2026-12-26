@@ -105,9 +105,21 @@ impl TextEngine {
         } else {
             theme.typography.body.saturating_sub(2).max(13)
         };
-        let cell_text = TextStyle::new(base_size, colors.foreground);
-        let header_text = TextStyle::new(base_size.saturating_sub(1).max(12), header_ink);
-        let muted_text = TextStyle::new(base_size.saturating_sub(1).max(12), colors.muted);
+        let apply_font = |mut ts: TextStyle| -> TextStyle {
+            if let Some(fam) = grid.font_family {
+                ts = ts.family(fam);
+            }
+            ts
+        };
+        let cell_text = apply_font(TextStyle::new(base_size, colors.foreground));
+        let header_text = apply_font(TextStyle::new(
+            base_size.saturating_sub(1).max(12),
+            header_ink,
+        ));
+        let muted_text = apply_font(TextStyle::new(
+            base_size.saturating_sub(1).max(12),
+            colors.muted,
+        ));
 
         let mut scratch = String::with_capacity(64);
 
