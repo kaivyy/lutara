@@ -97,12 +97,18 @@ pub(super) mod shared_gpu {
             self.0.motion_changed(scene);
         }
 
-        pub(crate) fn apply_rest_tier(&mut self, tier: RestTier) {
+        pub(crate) fn apply_rest_tier(&mut self, tier: lutara_core::RestTier) {
             self.0.apply_rest_tier(tier);
         }
 
-        pub(crate) fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
-            self.0.draw(window, scene)
+        pub(crate) fn draw_sized(
+            &mut self,
+            window: &Arc<Window>,
+            scene: &Scene,
+            size: (u32, u32),
+            scale: f64,
+        ) -> Result<bool, String> {
+            self.0.draw_sized(window, scene, size, scale)
         }
     }
 }
@@ -129,16 +135,15 @@ impl Windows<'_> {
                 if let Some(pos) = d.ui.window_position() {
                     d.initial_position = Some(pos);
                 }
-                d.dispatch(Input::Cancel);
-                d.exiting(el);
+                d.close_live(true);
                 *open = false;
-                d.bounds = None;
             }
             WindowRequest::Open(_) => {
                 *open = true;
                 if let Some(live) = &d.live {
                     live.window.focus_window();
                 } else {
+                    d.closing = false;
                     d.resumed(el);
                 }
             }
@@ -177,11 +182,17 @@ impl ApplicationHandler<Wake> for Windows<'_> {
         }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        if let Some((key, _, d)) = self
+        if el.exiting() {
+            return;
+        }
+        if let Some((key, open, d)) = self
             .children
             .iter_mut()
             .find(|c| c.2.live.as_ref().is_some_and(|l| l.window.id() == id))
         {
+            if !*open || d.closing {
+                return;
+            }
             let escape = matches!(
                 &event,
                 WindowEvent::KeyboardInput { event, .. }
@@ -190,7 +201,16 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                         && !__platform::handles_escape(&d.ui)
                         && !__platform::has_escape_shortcut(&d.ui)
             );
-            if escape || matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {
+            if matches!(event, WindowEvent::Destroyed) {
+                if let Some(pos) = d.ui.window_position() {
+                    d.initial_position = Some(pos);
+                }
+                d.close_live(false);
+                *open = false;
+                if !self.children.iter().any(|c| c.1) {
+                    el.exit();
+                }
+            } else if escape || matches!(event, WindowEvent::CloseRequested) {
                 let req = WindowRequest::Close(*key);
                 self.apply(el, req);
             } else {
@@ -201,7 +221,9 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 }
             }
         }
-        if let Some(r) = self.pending.take() {
+        if !el.exiting()
+            && let Some(r) = self.pending.take()
+        {
             self.apply(el, r);
         }
     }
@@ -233,12 +255,18 @@ impl ApplicationHandler<Wake> for Windows<'_> {
         }
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if el.exiting() {
+            return;
+        }
         let mut wait = ControlFlow::Wait;
         for (_, open, d) in &mut self.children {
-            if !*open {
+            if !*open || d.closing {
                 continue;
             }
             d.about_to_wait(el);
+            if el.exiting() {
+                return;
+            }
             if let ControlFlow::WaitUntil(next) = el.control_flow() {
                 wait = ControlFlow::WaitUntil(match wait {
                     ControlFlow::WaitUntil(old) => old.min(next),
@@ -248,11 +276,10 @@ impl ApplicationHandler<Wake> for Windows<'_> {
         }
         el.set_control_flow(wait);
     }
-    fn exiting(&mut self, el: &ActiveEventLoop) {
-        for (_, _, d) in &mut self.children {
-            if d.live.is_some() {
-                d.exiting(el);
-            }
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        for (_, open, d) in &mut self.children {
+            d.close_live(false);
+            *open = false;
         }
     }
 }
@@ -343,6 +370,7 @@ fn run_windows_concrete<'a>(
             lifecycle_policy: LifecyclePolicy::default(),
             single_window: false,
             close_requested: false,
+            closing: false,
             ui: w.ui,
             activate: ActivateCb::Boxed(Box::new(move |id: ElementId, ui: &mut Ui| {
                 pending.set((w.activate)(id, ui))

@@ -466,14 +466,31 @@ impl Renderer {
     /// Returns whether commands were submitted and a texture was sent to presentation.
     pub fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
         let size = window.inner_size();
-        if !drawable_size(size.width, size.height) {
+        self.draw_sized(
+            window,
+            scene,
+            (size.width, size.height),
+            window.scale_factor(),
+        )
+    }
+
+    /// Presents using caller-cached physical size and scale factor to avoid synchronous
+    /// X11 `GetGeometry` calls during teardown.
+    pub fn draw_sized(
+        &mut self,
+        window: &Arc<Window>,
+        scene: &Scene,
+        size: (u32, u32),
+        scale_factor: f64,
+    ) -> Result<bool, String> {
+        if !drawable_size(size.0, size.1) {
             return Ok(false);
         }
         let limit = self.scene.device.limits().max_texture_dimension_2d;
-        if size.width > limit || size.height > limit {
+        if size.0 > limit || size.1 > limit {
             return Err(format!("window surface exceeds device size limit {limit}"));
         }
-        self.configure(size.width, size.height);
+        self.configure(size.0, size.1);
         // A surface transition gets one immediate repair attempt. No retry loop is scheduled.
         let mut acquired = self.surface.get_current_texture();
         if let Some(repair) = surface_repair(&acquired) {
@@ -484,7 +501,7 @@ impl Renderer {
                     .map_err(|e| format!("recreate {BACKEND_NAME} surface: {e}"))?;
             }
             self.configured = false;
-            self.configure(size.width, size.height);
+            self.configure(size.0, size.1);
             acquired = self.surface.get_current_texture();
         }
         let frame = match acquired {
@@ -502,8 +519,8 @@ impl Renderer {
                 ));
             }
         };
-        let scale = sanitized_scale(window.scale_factor());
-        let viewport = (size.width, size.height, scale);
+        let scale = sanitized_scale(scale_factor);
+        let viewport = (size.0, size.1, scale);
         let view = frame.texture.create_view(&w::TextureViewDescriptor {
             format: Some(self.target),
             ..Default::default()

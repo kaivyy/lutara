@@ -137,18 +137,19 @@ pub(super) fn resolve_event_loop_position(
 #[cfg(feature = "accessibility")]
 pub(super) fn window_logical_bounds(
     window: &winit::window::Window,
+    cached_inner: winit::dpi::PhysicalSize<u32>,
+    cached_scale: f64,
 ) -> (lutara_core::Rect, lutara_core::Rect) {
-    let scale = if window.scale_factor().is_finite() && window.scale_factor() > 0.0 {
-        window.scale_factor()
+    let scale = if cached_scale.is_finite() && cached_scale > 0.0 {
+        cached_scale
     } else {
         1.0
     };
-    let inner_size = window.inner_size().to_logical::<f64>(scale);
+    let inner_size = cached_inner.to_logical::<f64>(scale);
     let inner_pos = window
         .inner_position()
         .map(|p| p.to_logical::<f64>(scale))
         .unwrap_or(winit::dpi::LogicalPosition::new(0.0, 0.0));
-    let outer_size = window.outer_size().to_logical::<f64>(scale);
     let outer_pos = window
         .outer_position()
         .map(|p| p.to_logical::<f64>(scale))
@@ -162,8 +163,8 @@ pub(super) fn window_logical_bounds(
     let outer = lutara_core::Rect::new(
         outer_pos.x.round() as i32,
         outer_pos.y.round() as i32,
-        outer_size.width.round() as i32,
-        outer_size.height.round() as i32,
+        inner_size.width.round() as i32,
+        inner_size.height.round() as i32,
     );
     (outer, inner)
 }

@@ -4,15 +4,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 use lutara_core::{
-    ActivityKind, ChromeCapabilities, CursorIcon, LifecyclePolicy, Rect, ResourceLifecycle,
-    RestTier, Scene, WindowAction, WindowDecorations,
+    ActivityKind, ChromeCapabilities, CursorIcon, LifecyclePolicy, Rect, ResourceLifecycle, Scene,
+    WindowAction, WindowDecorations,
 };
 use lutara_ui::__platform;
 use lutara_ui::{ElementId, Input, Key, KeyState, ShortcutChord, Ui};
@@ -21,148 +21,18 @@ use lutara_ui::{ElementId, Input, Key, KeyState, ShortcutChord, Ui};
 mod input_bridge;
 #[path = "placement.rs"]
 pub mod placement;
+#[path = "presenter.rs"]
+mod presenter;
 use input_bridge::{
-    drawable_size, fallback_chord_input, is_function_key, is_titlebar_double_click, map_cursor,
+    fallback_chord_input, is_function_key, is_titlebar_double_click, map_cursor,
     map_primary_shortcut, map_resize_edge, primary_shortcut, query_window_state,
     sanitized_scale_factor,
 };
+use presenter::{ActivateCb, Live, PaintCb, PresenterKind, Wake};
 
 /// Query honest native window chrome capabilities for the active desktop target.
 pub fn platform_chrome_capabilities() -> ChromeCapabilities {
     ChromeCapabilities::for_target_os()
-}
-
-enum Wake {
-    Error(String),
-    #[cfg(feature = "accessibility")]
-    Accessibility,
-}
-
-#[derive(Clone, Copy)]
-enum PresenterKind {
-    #[cfg(feature = "desktop-gpu")]
-    Gpu,
-    #[cfg(feature = "desktop-gpu")]
-    SharedGpu,
-    #[cfg(feature = "desktop-cpu")]
-    Cpu,
-}
-
-enum ActivePresenter {
-    #[cfg(feature = "desktop-gpu")]
-    Gpu(lutara_render_gpu::Renderer),
-    #[cfg(feature = "desktop-gpu")]
-    SharedGpu(multi_window::shared_gpu::SharedGpuPresenter),
-    #[cfg(feature = "desktop-cpu")]
-    Cpu(crate::soft::SoftPresenter),
-}
-
-impl PresenterKind {
-    fn is_gpu(self) -> bool {
-        match self {
-            #[cfg(feature = "desktop-gpu")]
-            Self::Gpu | Self::SharedGpu => true,
-            #[cfg(feature = "desktop-cpu")]
-            Self::Cpu => false,
-        }
-    }
-
-    fn create(
-        self,
-        window: Arc<Window>,
-        report_loss: Box<dyn Fn(String) + Send + 'static>,
-        trace: bool,
-    ) -> Result<ActivePresenter, String> {
-        match self {
-            #[cfg(feature = "desktop-gpu")]
-            Self::Gpu => lutara_render_gpu::Renderer::new(window, report_loss, trace)
-                .map(ActivePresenter::Gpu),
-            #[cfg(feature = "desktop-gpu")]
-            Self::SharedGpu => {
-                multi_window::shared_gpu::SharedGpuPresenter::new(window, report_loss, trace)
-                    .map(ActivePresenter::SharedGpu)
-            }
-            #[cfg(feature = "desktop-cpu")]
-            Self::Cpu => {
-                let _ = report_loss;
-                crate::soft::SoftPresenter::new(window, trace).map(ActivePresenter::Cpu)
-            }
-        }
-    }
-}
-
-impl ActivePresenter {
-    fn scene_changed(&mut self) {
-        match self {
-            #[cfg(feature = "desktop-gpu")]
-            Self::Gpu(r) => r.scene_changed(),
-            #[cfg(feature = "desktop-gpu")]
-            Self::SharedGpu(r) => r.scene_changed(),
-            #[cfg(feature = "desktop-cpu")]
-            Self::Cpu(r) => r.scene_changed(),
-        }
-    }
-
-    fn motion_changed(&mut self, scene: &Scene) {
-        match self {
-            #[cfg(feature = "desktop-gpu")]
-            Self::Gpu(r) => r.motion_changed(scene),
-            #[cfg(feature = "desktop-gpu")]
-            Self::SharedGpu(r) => r.motion_changed(scene),
-            #[cfg(feature = "desktop-cpu")]
-            Self::Cpu(r) => r.motion_changed(scene),
-        }
-    }
-
-    fn apply_rest_tier(&mut self, tier: RestTier) {
-        match self {
-            #[cfg(feature = "desktop-gpu")]
-            Self::Gpu(r) => r.apply_rest_tier(tier),
-            #[cfg(feature = "desktop-gpu")]
-            Self::SharedGpu(r) => r.apply_rest_tier(tier),
-            #[cfg(feature = "desktop-cpu")]
-            Self::Cpu(r) => r.apply_rest_tier(tier),
-        }
-    }
-
-    fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
-        match self {
-            #[cfg(feature = "desktop-gpu")]
-            Self::Gpu(r) => r.draw(window, scene),
-            #[cfg(feature = "desktop-gpu")]
-            Self::SharedGpu(r) => r.draw(window, scene),
-            #[cfg(feature = "desktop-cpu")]
-            Self::Cpu(r) => r.draw(window, scene),
-        }
-    }
-}
-
-enum ActivateCb<'a> {
-    Borrowed(&'a mut dyn FnMut(ElementId, &mut Ui)),
-    Boxed(Box<dyn FnMut(ElementId, &mut Ui) + 'a>),
-}
-
-impl ActivateCb<'_> {
-    fn call(&mut self, id: ElementId, ui: &mut Ui) {
-        match self {
-            Self::Borrowed(f) => f(id, ui),
-            Self::Boxed(f) => f(id, ui),
-        }
-    }
-}
-
-enum PaintCb<'a> {
-    Borrowed(&'a mut dyn FnMut(&Ui) -> io::Result<Scene>),
-    Boxed(Box<dyn FnMut(&Ui) -> io::Result<Scene> + 'a>),
-}
-
-impl PaintCb<'_> {
-    fn call(&mut self, ui: &Ui) -> io::Result<Scene> {
-        match self {
-            Self::Borrowed(f) => f(ui),
-            Self::Boxed(f) => f(ui),
-        }
-    }
 }
 
 /// Open one desktop GPU window. App updates run after dispatch, and the scene
@@ -382,6 +252,7 @@ fn run_desktop_concrete(
         lifecycle_policy,
         single_window: true,
         close_requested: false,
+        closing: false,
         ui,
         activate: ActivateCb::Borrowed(activate),
         paint: PaintCb::Borrowed(paint),
@@ -414,6 +285,7 @@ struct Desktop<'a> {
     lifecycle_policy: LifecyclePolicy,
     single_window: bool,
     close_requested: bool,
+    closing: bool,
     ui: Ui,
     activate: ActivateCb<'a>,
     paint: PaintCb<'a>,
@@ -430,68 +302,8 @@ struct Desktop<'a> {
     gpu_restores: u64,
 }
 
-struct Live {
-    motion_clock: Option<Instant>,
-    renderer: Option<ActivePresenter>,
-    lifecycle: ResourceLifecycle,
-    active_generation: u64,
-    window: Arc<Window>,
-    scene: Option<Scene>,
-    cursor: Option<PhysicalPosition<f64>>,
-    pending_hover: Option<PhysicalPosition<f64>>,
-    last_dispatched_cursor: Option<(i32, i32)>,
-    pointer_pressed: bool,
-    active_cursor: CursorIcon,
-    modifiers: ModifiersState,
-    redraw_queued: bool,
-    viewport_changed: bool,
-    window_state_changed: bool,
-    last_titlebar_click: Option<(Instant, (i32, i32))>,
-    occluded: bool,
-    ime_allowed: bool,
-    ime_area: Option<Rect>,
-    #[cfg(feature = "native-clipboard")]
-    clipboard: crate::clipboard::LazyClipboard,
-    #[cfg(feature = "accessibility")]
-    a11y: crate::accessibility::PlatformAccessibility,
-}
-
 #[cfg(feature = "accessibility")]
 use placement::window_logical_bounds;
-
-impl Live {
-    fn drawable(&self) -> bool {
-        let size = self.window.inner_size();
-        !self.occluded && drawable_size(size.width, size.height)
-    }
-
-    fn scale_factor(&self) -> f64 {
-        sanitized_scale_factor(self.window.scale_factor())
-    }
-
-    fn logical_window_size(&self) -> [i32; 2] {
-        let sz = self
-            .window
-            .inner_size()
-            .to_logical::<f64>(self.scale_factor());
-        [sz.width.round() as i32, sz.height.round() as i32]
-    }
-
-    fn cursor_position(&self) -> (i32, i32) {
-        self.cursor.map_or((i32::MIN, i32::MIN), |cursor| {
-            let point = cursor.to_logical::<f64>(self.scale_factor());
-            (point.x.floor() as i32, point.y.floor() as i32)
-        })
-    }
-
-    fn pointer(&self, state: ElementState) -> Input<'static> {
-        let (x, y) = self.cursor_position();
-        match state {
-            ElementState::Pressed => Input::PointerDown { x, y },
-            ElementState::Released => Input::PointerUp { x, y },
-        }
-    }
-}
 
 impl Desktop<'_> {
     fn sync_ime(&mut self) {
@@ -562,6 +374,43 @@ impl Desktop<'_> {
         }
     }
 
+    pub(super) fn close_live(&mut self, dispatch_cancel: bool) {
+        if dispatch_cancel && self.live.is_some() {
+            self.dispatch(Input::Cancel);
+        }
+        self.closing = true;
+        self.bounds = None;
+        let Some(mut live) = self.live.take() else {
+            return;
+        };
+        #[cfg(feature = "accessibility")]
+        let a11y_stats = (live.a11y.is_active(), live.a11y.updates_published());
+        // Deterministic destruction order: release presenter/surface, then scene, then window.
+        live.pending_hover = None;
+        live.motion_clock = None;
+        drop(live.renderer.take());
+        drop(live.scene.take());
+        drop(live);
+        if self.trace {
+            #[cfg(feature = "accessibility")]
+            eprintln!(
+                "accessibility active={} updates_published={}",
+                a11y_stats.0, a11y_stats.1
+            );
+            eprintln!("resources released window_state=true");
+            eprintln!(
+                "closed self_redraws={} redraws={} submissions={} presentation_requests={} coalesced_cursor_moves={} gpu_releases={} gpu_restores={}",
+                self.requests,
+                self.redraws,
+                self.submissions,
+                self.presentation_requests,
+                self.coalesced_cursor_moves,
+                self.gpu_releases,
+                self.gpu_restores
+            );
+        }
+    }
+
     fn apply_window_action(&mut self, event_loop: &ActiveEventLoop) -> bool {
         let Some(action) = __platform::take_window_action(&mut self.ui) else {
             return false;
@@ -572,6 +421,7 @@ impl Desktop<'_> {
         let Some(live) = &self.live else {
             if matches!(action, WindowAction::Close) {
                 if self.single_window {
+                    self.close_live(false);
                     event_loop.exit();
                 } else {
                     self.close_requested = true;
@@ -583,6 +433,7 @@ impl Desktop<'_> {
         match action {
             WindowAction::Close => {
                 if self.single_window {
+                    self.close_live(true);
                     event_loop.exit();
                 } else {
                     self.close_requested = true;
@@ -664,6 +515,7 @@ impl Desktop<'_> {
 
     fn stop(&mut self, event_loop: &ActiveEventLoop, error: String) {
         self.error = Some(error);
+        self.close_live(false);
         event_loop.exit();
     }
 
@@ -715,6 +567,9 @@ impl Desktop<'_> {
     }
 
     fn redraw(&mut self) -> Result<(), String> {
+        if self.closing {
+            return Ok(());
+        }
         let live = self.live.as_mut().expect("live window");
         live.redraw_queued = false;
         self.redraws += 1;
@@ -741,11 +596,10 @@ impl Desktop<'_> {
                 );
             }
         }
+        let cached_size = (live.inner_size.width, live.inner_size.height);
+        let cached_scale = live.scale_factor();
         if live.viewport_changed || live.window_state_changed {
-            let size = live
-                .window
-                .inner_size()
-                .to_logical::<u32>(live.scale_factor());
+            let size = live.inner_size.to_logical::<u32>(cached_scale);
             let bounds = Rect::new(0, 0, size.width as i32, size.height as i32);
             if self.bounds != Some(bounds) || live.window_state_changed {
                 self.bounds = Some(bounds);
@@ -770,19 +624,23 @@ impl Desktop<'_> {
                 renderer.scene_changed();
             }
         }
-        if renderer.draw(&live.window, live.scene.as_ref().expect("committed scene"))? {
+        if renderer.draw_sized(
+            &live.window,
+            live.scene.as_ref().expect("committed scene"),
+            cached_size,
+            cached_scale,
+        )? {
             self.submissions += 1;
             self.presentation_requests += 1;
             if self.trace {
-                let size = live.window.inner_size();
                 eprintln!(
                     "frame redraws={} submissions={} presentation_requests={} size={}x{} scale={}",
                     self.redraws,
                     self.submissions,
                     self.presentation_requests,
-                    size.width,
-                    size.height,
-                    live.window.scale_factor()
+                    cached_size.0,
+                    cached_size.1,
+                    cached_scale
                 );
             }
         }
@@ -823,12 +681,14 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             Ok(window) => Arc::new(window),
             Err(error) => return self.stop(event_loop, format!("create native window: {error}")),
         };
+        let initial_scale = sanitized_scale_factor(window.scale_factor());
+        let initial_inner_size = window.inner_size();
         let _ = __platform::set_window_state(
             &mut self.ui,
             query_window_state(&window, window.has_focus()),
         );
         let init_pos = window.outer_position().ok().map(|p| {
-            let lp = p.to_logical::<f64>(sanitized_scale_factor(window.scale_factor()));
+            let lp = p.to_logical::<f64>(initial_scale);
             [lp.x.round() as i32, lp.y.round() as i32]
         });
         let _ = __platform::set_window_position(&mut self.ui, init_pos);
@@ -855,7 +715,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 Ok(a11y) => a11y,
                 Err(error) => return self.stop(event_loop, error),
             };
-            let (outer, inner) = window_logical_bounds(&window);
+            let (outer, inner) = window_logical_bounds(&window, initial_inner_size, initial_scale);
             a11y.set_bounds(outer, inner);
             a11y.update_focus(window.has_focus());
             a11y
@@ -876,12 +736,15 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
         let now = Instant::now();
         let lifecycle = ResourceLifecycle::new(self.lifecycle_policy, now);
         let active_generation = lifecycle.generation();
+        self.closing = false;
         self.live = Some(Live {
             motion_clock: None,
             renderer: Some(renderer),
             lifecycle,
             active_generation,
             window,
+            inner_size: initial_inner_size,
+            scale_factor: initial_scale,
             scene: None,
             cursor: None,
             pending_hover: None,
@@ -910,6 +773,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, message: Wake) {
+        if self.closing || event_loop.exiting() {
+            return;
+        }
         match message {
             Wake::Error(error) => self.stop(event_loop, error),
             #[cfg(feature = "accessibility")]
@@ -934,20 +800,33 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.closing || event_loop.exiting() {
+            return;
+        }
         let Some(live) = &mut self.live else { return };
         if id != live.window.id() {
             return;
         }
         match event {
-            WindowEvent::CloseRequested | WindowEvent::Destroyed => event_loop.exit(),
-            WindowEvent::Resized(size) if !drawable_size(size.width, size.height) => {
+            WindowEvent::CloseRequested => {
+                self.close_live(true);
+                event_loop.exit();
+                return;
+            }
+            WindowEvent::Destroyed => {
+                self.close_live(false);
+                event_loop.exit();
+                return;
+            }
+            WindowEvent::Resized(size) if !input_bridge::drawable_size(size.width, size.height) => {
+                live.inner_size = size;
                 live.pending_hover = None;
                 let action = live.lifecycle.on_minimized(Instant::now());
                 live.viewport_changed = true;
                 self.apply_lifecycle_action(action);
             }
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                // A changed physical viewport needs presentation even when the scene is unchanged.
+            WindowEvent::Resized(size) => {
+                live.inner_size = size;
                 let now = Instant::now();
                 if live.lifecycle.is_minimized() && !live.occluded {
                     let _ = live.lifecycle.on_restored(now);
@@ -959,12 +838,30 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 self.sync_window_state(None);
                 #[cfg(feature = "accessibility")]
                 if let Some(live) = &mut self.live {
-                    let (outer, inner) = window_logical_bounds(&live.window);
+                    let (outer, inner) =
+                        window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
+                    live.a11y.set_bounds(outer, inner);
+                }
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                live.scale_factor = sanitized_scale_factor(scale_factor);
+                let now = Instant::now();
+                if live.lifecycle.is_minimized() && !live.occluded {
+                    let _ = live.lifecycle.on_restored(now);
+                    live.active_generation = live.lifecycle.generation();
+                } else {
+                    live.lifecycle.record_activity(ActivityKind::UserInput, now);
+                }
+                live.viewport_changed = true;
+                self.sync_window_state(None);
+                #[cfg(feature = "accessibility")]
+                if let Some(live) = &mut self.live {
+                    let (outer, inner) =
+                        window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
                     live.a11y.set_bounds(outer, inner);
                 }
                 if let Some(live) = &mut self.live
                     && live.cursor.is_some()
-                    && matches!(event, WindowEvent::ScaleFactorChanged { .. })
                 {
                     let (x, y) = live.cursor_position();
                     live.last_dispatched_cursor = Some((x, y));
@@ -980,7 +877,8 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 );
                 #[cfg(feature = "accessibility")]
                 {
-                    let (outer, inner) = window_logical_bounds(&live.window);
+                    let (outer, inner) =
+                        window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
                     live.a11y.set_bounds(outer, inner);
                 }
             }
@@ -1314,6 +1212,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                         if __platform::has_escape_shortcut(&self.ui) {
                             self.dispatch(Input::chord(ShortcutChord::escape(), state));
                         } else {
+                            self.close_live(true);
                             event_loop.exit();
                         }
                         return;
@@ -1389,6 +1288,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.closing || event_loop.exiting() {
+            return;
+        }
         self.flush_pending_hover();
         let now = Instant::now();
         let mut wait = ControlFlow::Wait;
@@ -1447,29 +1349,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        #[cfg(feature = "accessibility")]
-        let a11y_stats = self
-            .live
-            .as_ref()
-            .map(|l| (l.a11y.is_active(), l.a11y.updates_published()));
-        let released = self.live.take().is_some();
-        if self.trace {
-            #[cfg(feature = "accessibility")]
-            if let Some((active, updates)) = a11y_stats {
-                eprintln!("accessibility active={active} updates_published={updates}");
-            }
-            eprintln!("resources released window_state={released}");
-            eprintln!(
-                "closed self_redraws={} redraws={} submissions={} presentation_requests={} coalesced_cursor_moves={} gpu_releases={} gpu_restores={}",
-                self.requests,
-                self.redraws,
-                self.submissions,
-                self.presentation_requests,
-                self.coalesced_cursor_moves,
-                self.gpu_releases,
-                self.gpu_restores
-            );
-        }
+        self.close_live(false);
     }
 }
 

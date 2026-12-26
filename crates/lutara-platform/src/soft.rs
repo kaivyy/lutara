@@ -62,22 +62,37 @@ impl SoftPresenter {
     }
 
     /// Returns whether a frame was presented to the native window surface.
+    #[allow(dead_code)]
     pub(crate) fn draw(&mut self, window: &Arc<Window>, scene: &Scene) -> Result<bool, String> {
         let size = window.inner_size();
-        let (Some(width), Some(height)) =
-            (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
-        else {
+        self.draw_sized(
+            window,
+            scene,
+            (size.width, size.height),
+            window.scale_factor(),
+        )
+    }
+
+    /// Presents using caller-cached physical size and scale factor to avoid X11 `GetGeometry`
+    /// queries against closing or destroyed drawables.
+    pub(crate) fn draw_sized(
+        &mut self,
+        window: &Arc<Window>,
+        scene: &Scene,
+        size: (u32, u32),
+        scale_factor: f64,
+    ) -> Result<bool, String> {
+        let (Some(width), Some(height)) = (NonZeroU32::new(size.0), NonZeroU32::new(size.1)) else {
             return Ok(false);
         };
-        if self.size != (size.width, size.height) || self.cpu.is_none() {
+        if self.size != size || self.cpu.is_none() {
             self.surface
                 .resize(width, height)
                 .map_err(|e| format!("softbuffer resize: {e}"))?;
             self.cpu = Some(
-                CpuSurface::new(size.width, size.height)
-                    .map_err(|e| format!("cpu window surface: {e}"))?,
+                CpuSurface::new(size.0, size.1).map_err(|e| format!("cpu window surface: {e}"))?,
             );
-            self.size = (size.width, size.height);
+            self.size = size;
             self.dirty = true;
             self.allocations += 1;
         }
@@ -85,9 +100,8 @@ impl SoftPresenter {
         let rendered = self.dirty;
         let (render_us, stats) = if rendered {
             let t0 = Instant::now();
-            let sf = window.scale_factor();
-            let scale = if sf.is_finite() && sf > 0.0 {
-                sf as f32
+            let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+                scale_factor as f32
             } else {
                 1.0
             };
