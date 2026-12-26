@@ -28,3 +28,10 @@ Status: **UNEXECUTED INVENTORY ONLY.** The independent `kaivyy/lutara-web` repos
 - Still UNRELEASED on local `dev` (do NOT modify `lutara-web` or advertise `0.1.0-dev.8` until authorized release publication).
 - Platform note to include at `0.1.0-dev.8` release sync: X11 closing/destroyed-window `BadDrawable` hardening via cached `Live` geometry, `closing` guards, idempotent `close_live`, and `draw_sized`.
 - Hardened `FB-1`, `FB-2`, and `FB-3` regression coverage confirmed with zero-patch `kiviTuner` `pilot-lutara` (`75/75` tests + live Xvfb `5/5` `xdotool windowclose` exit `0`).
+
+## `0.1.0-dev.8` Local Release Preflight Delta (`f61c5ea`)
+
+- Still UNRELEASED on local `dev` (`lutara-web` untouched at `bbb94ef`). Do NOT publish or advertise `0.1.0-dev.8` until explicit owner release authorization and `7/7` `crates.io` availability.
+- Paired 5-trial Intel UHD 630 GPU residency note for `/benchmarks/`: `v0.1.0-dev.6`, `v0.1.0-dev.7`, and `dev.8` candidate (`f61c5ea`) all measure identical `drm=15,241,216 B` (`14.54 MiB`, `0 B` drift), `alloc=2,859,048 B` (`2.73 MiB`), and `reserved=12,582,912 B` (`12.00 MiB`).
+- Clippy closure (`f61c5ea`): `0` warnings / `0` errors across all 3 `-D warnings` profiles on Rust `1.100`.
+- Consumer behavioral verification: zero-patch `pilot-lutara` (`087b368`) against `f61c5ea` passed `77/77` unit tests + `dev8_fb123_consumer_behavior` (`3/3`).

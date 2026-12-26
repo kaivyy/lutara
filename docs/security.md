@@ -71,3 +71,10 @@ Residual privacy audit (Finding 4E) confirmed `0` leaks in source archives,
 `.crate` packages, `gitleaks dir` (`6.21 MB`), and `gitleaks git` (`71`
 commits); historical GitHub web merge commit metadata and unreachable
 server-side commit cache entries remain documented for owner decision.
+
+## `0.1.0-dev.8` Local Release Preflight Audit (`f61c5ea`)
+
+- **Refreshed RustSec Advisory DB:** `bc59f0e1a3b483937cc168f612e1fee83e0216ec` (`2026-12-24 13:07:25 +0100`, `1,691` advisories, audited via disposable `FETCH_HEAD` export without modifying the cached baseline `e333f6553aec20a43f15246f83b2054bc0b64ca2`).
+- **Lutara (`Cargo.lock`, `336` deps):** `0` vulnerabilities, `4` allowed unmaintained notices (`ttf-parser 0.25.1` `RUSTSEC-2026-0192`, `zvariant 5.15.1` `RUSTSEC-2026-0370`, `zbus_names 4.3.5` `RUSTSEC-2026-0371`, `zvariant_derive 5.15.1` `RUSTSEC-2026-0372`). `cargo-deny --offline`: `advisories ok, bans ok, licenses ok, sources ok`.
+- **Unpacked `7/7` `.crate` Tarball Audit:** `cargo package --workspace --locked --no-verify --offline` (`676,983 B` compressed, `187` unpacked files, `~3.0 MB`): `0` private path hits, `gitleaks dir --no-banner --redact`: `no leaks found`.
+- **Consumer (`kiviTuner` `pilot-lutara` clean `087b368` lockfile, `257` deps):** `0` vulnerabilities, `1` allowed unmaintained notice (`ttf-parser 0.25.1` `RUSTSEC-2026-0192`). `cargo-deny` with Lutara's `deny.toml`: `advisories ok, sources ok` (expected license/wildcard rejections strictly on local `GPL-3.0-or-later` `kivi-*` path crates).
