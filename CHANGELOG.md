@@ -9,6 +9,18 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [0.1.0-dev.8] - 2026-12-26 (Consumer Feedback Closures FB-1..3, X11 Lifecycle Hardening, GPU Reconciliation & Clippy Closure)
 
+**Live publication record:** Merged via PR `#9` (`20/20` checks) into `main` @ `7e822d4ec21615aca67c18725d04334eb9525b82`, annotated immutable tag `v0.1.0-dev.8` (`fbd6078f992c1ca11ebcb9b101e9cfd49a8bedc0`), OIDC `dry-run` `51940808043`, OIDC `publish` `51940970013` (`7/7` crates live on `crates.io`, `yanked: false`, exact `678,060 B` total, `lutara` `91,288 B`; `7/7` live on `docs.rs`, `doc_status: true`), post-merge `main` `CI` `51940208429` (`6/6`), `Security` `51940208529` (`4/4`), `macOS Portable` `51940208490` (`macos-15-intel`, `2m 30s`), `lutara-web` synced on `main` @ `cc2234efbe37816aea6738bcea283820f91135cf` (`Website CI Validation` `51941509809` PASS, live at `https://lutara.kaivylabs.com/`; note: `Security` `51941509759` failed solely on pre-existing transitive `domutils` advisory `GHSA-67qx-9g9r-35qr` untouched by `cc2234e`), and `kiviTuner` `pilot-lutara` promoted to official `crates.io` `=0.1.0-dev.8` (`c5a57d4` / `7c7a4e3` on `migration/lutara`, `FB-1`/`FB-2`/`FB-3` adopted, `78/78` + `54/54` tests, `15,014,680 B` stripped, live Xvfb `WM_DELETE`/`Escape`/`5x`/`8s windowclose` exit `0`).
+
+| Crate | Size (B) | SHA-256 (`crates.io` live `0.1.0-dev.8`) |
+| --- | ---: | --- |
+| `lutara-core` | `72,665` | `9d04855aad5b88903c54bb79d1f74123791fab7f1ee7e2d367402439331338d6` |
+| `lutara-render-cpu` | `41,415` | `bd663af8c6563edba6a71bb6e601d1129b6eb8008919731b70f25a944e8ac2b1` |
+| `lutara-render-gpu` | `74,833` | `7f39cc8db3fb9bd504fda1ff74339e3873c816e869e96fbaf3f0725ea64a70cf` |
+| `lutara-ui` | `304,661` | `9164f9729dac6415f451d4e947511e78ceafd9bd11c021a8406dd55d94566458` |
+| `lutara-editor` | `28,144` | `0749255bb1104b4110b64b4c0d888e7abf95fa9e05fff298c8d24b8b17f224bd` |
+| `lutara-platform` | `65,054` | `b1e1ac99c10b28ade5b956efacbd806244aa76f9458a775364aa37740de39c10` |
+| `lutara` | `91,288` | `db626e1a5d638ad06299b2a135647f3da92efba83d1f9e42197a907f41fdb600` |
+
 ### Added & Changed
 
 - **Typography & overlay ergonomics (`FB-1`, `28b7f6a`, `a7472ce`, `7f4c13f`, `8937580`):** Added builder methods `DataGrid::font_family(&'static str)` and `HexView::font_family(&'static str)` while keeping `GridStyle` and `HexStyle` 100% struct-literal compatible with `0.1.0-dev.7`, plus `Overlay::hide_chevron(bool)` and `Overlay::min_width(u16)`.
