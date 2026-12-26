@@ -126,6 +126,9 @@ impl Windows<'_> {
         };
         match request {
             WindowRequest::Close(_) => {
+                if let Some(pos) = d.ui.window_position() {
+                    d.initial_position = Some(pos);
+                }
                 d.dispatch(Input::Cancel);
                 d.exiting(el);
                 *open = false;
@@ -185,6 +188,7 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                     if event.logical_key == NativeKey::Named(NamedKey::Escape)
                         && event.state == ElementState::Pressed
                         && !__platform::handles_escape(&d.ui)
+                        && !__platform::has_escape_shortcut(&d.ui)
             );
             if escape || matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed) {
                 let req = WindowRequest::Close(*key);
@@ -254,11 +258,37 @@ impl ApplicationHandler<Wake> for Windows<'_> {
 }
 
 /// Optional initial outer window placement in logical pixels for multi-window companions.
-/// Does not modify [`CpuWindow`] or [`GpuWindow`] struct literals (source-compatible with `0.1.0-dev.7`).
+/// Does not modify [`CpuWindow`] or `GpuWindow` struct literals (source-compatible with `0.1.0-dev.7`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WindowPlacement {
     pub decorations: WindowDecorations,
     pub position: Option<[i32; 2]>,
+}
+
+impl WindowPlacement {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn decorations(mut self, decorations: WindowDecorations) -> Self {
+        self.decorations = decorations;
+        self
+    }
+
+    pub fn position(mut self, pos: [i32; 2]) -> Self {
+        self.position = Some(pos);
+        self
+    }
+
+    /// Sanitize the saved outer position against active monitor work areas and DPI scaling.
+    pub fn sanitize_for_monitors(
+        &self,
+        window_size: [u32; 2],
+        monitors: &[super::placement::MonitorWorkArea],
+        primary: Option<super::placement::MonitorWorkArea>,
+    ) -> Option<[i32; 2]> {
+        super::placement::sanitize_window_position(self.position, window_size, monitors, primary)
+    }
 }
 
 struct WindowEntry<'a> {
@@ -419,15 +449,39 @@ pub fn run_gpu_windows_with_decorations(
     windows: Vec<(GpuWindow<'_>, WindowDecorations)>,
     trace: bool,
 ) -> io::Result<()> {
+    run_gpu_windows_with_placement(
+        windows
+            .into_iter()
+            .map(|(w, decorations)| {
+                (
+                    w,
+                    WindowPlacement {
+                        decorations,
+                        position: None,
+                    },
+                )
+            })
+            .collect(),
+        trace,
+    )
+}
+
+/// Source-compatible companion to [`run_gpu_windows`] supporting per-window decorations and
+/// optional initial outer-window `(x, y)` placement in logical pixels.
+#[cfg(feature = "desktop-gpu")]
+pub fn run_gpu_windows_with_placement(
+    windows: Vec<(GpuWindow<'_>, WindowPlacement)>,
+    trace: bool,
+) -> io::Result<()> {
     let _guard = shared_gpu::Guard;
     let entries = windows
         .into_iter()
-        .map(|(w, decorations)| WindowEntry {
+        .map(|(w, placement)| WindowEntry {
             id: w.id,
             title: w.title,
             size: w.size,
-            initial_position: None,
-            decorations,
+            initial_position: placement.position,
+            decorations: placement.decorations,
             ui: w.ui,
             open: w.open,
             resize: w.resize,

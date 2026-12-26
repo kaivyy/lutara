@@ -3,11 +3,13 @@ use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
 use winit::event::{Force, MouseButton as WinitMouseButton, Touch, TouchPhase as WinitTouchPhase};
-use winit::keyboard::ModifiersState;
+use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
 use winit::window::{CursorIcon as WinitCursor, ResizeDirection, Window};
 
 use lutara_core::{CursorIcon, ResizeEdge, WindowState};
-use lutara_ui::{Input, Key, MouseButton, PenPhase, TouchPhase};
+use lutara_ui::{
+    Input, Key, MouseButton, PenPhase, ShortcutChord, ShortcutKey, ShortcutModifiers, TouchPhase,
+};
 
 pub(super) fn map_cursor(icon: CursorIcon) -> WinitCursor {
     match icon {
@@ -87,6 +89,80 @@ pub(super) fn map_primary_shortcut(
         "y" if !is_macos => Some(Key::Redo),
         _ => None,
     }
+}
+
+pub(super) fn map_shortcut_chord(
+    logical_key: &NativeKey,
+    modifiers: ModifiersState,
+    is_macos: bool,
+) -> Option<ShortcutChord> {
+    let primary = if is_macos {
+        modifiers.super_key() && !modifiers.control_key() && !modifiers.alt_key()
+    } else {
+        modifiers.control_key() && !modifiers.super_key() && !modifiers.alt_key()
+    };
+    let mut flags = if primary {
+        ShortcutModifiers::PRIMARY
+    } else {
+        ShortcutModifiers::NONE
+    };
+    if modifiers.shift_key() {
+        flags = flags.with_shift();
+    }
+    if modifiers.alt_key() {
+        flags = flags.with_alt();
+    }
+    match logical_key {
+        NativeKey::Character(c) if primary => {
+            let mut chars = c.chars();
+            let ch = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Some(ShortcutChord::new(flags, ShortcutKey::char(ch)?))
+        }
+        NativeKey::Named(NamedKey::F1) => Some(ShortcutChord::new(flags, ShortcutKey::F(1))),
+        NativeKey::Named(NamedKey::F2) => Some(ShortcutChord::new(flags, ShortcutKey::F(2))),
+        NativeKey::Named(NamedKey::F3) => Some(ShortcutChord::new(flags, ShortcutKey::F(3))),
+        NativeKey::Named(NamedKey::F4) => Some(ShortcutChord::new(flags, ShortcutKey::F(4))),
+        NativeKey::Named(NamedKey::F5) => Some(ShortcutChord::new(flags, ShortcutKey::F(5))),
+        NativeKey::Named(NamedKey::F6) => Some(ShortcutChord::new(flags, ShortcutKey::F(6))),
+        NativeKey::Named(NamedKey::F7) => Some(ShortcutChord::new(flags, ShortcutKey::F(7))),
+        NativeKey::Named(NamedKey::F8) => Some(ShortcutChord::new(flags, ShortcutKey::F(8))),
+        NativeKey::Named(NamedKey::F9) => Some(ShortcutChord::new(flags, ShortcutKey::F(9))),
+        NativeKey::Named(NamedKey::F10) => Some(ShortcutChord::new(flags, ShortcutKey::F(10))),
+        NativeKey::Named(NamedKey::F11) => Some(ShortcutChord::new(flags, ShortcutKey::F(11))),
+        NativeKey::Named(NamedKey::F12) => Some(ShortcutChord::new(flags, ShortcutKey::F(12))),
+        NativeKey::Named(NamedKey::Escape) => Some(ShortcutChord::escape()),
+        _ => None,
+    }
+}
+
+pub(super) fn is_function_key(key: &NamedKey) -> bool {
+    matches!(
+        key,
+        NamedKey::F1
+            | NamedKey::F2
+            | NamedKey::F3
+            | NamedKey::F4
+            | NamedKey::F5
+            | NamedKey::F6
+            | NamedKey::F7
+            | NamedKey::F8
+            | NamedKey::F9
+            | NamedKey::F10
+            | NamedKey::F11
+            | NamedKey::F12
+    )
+}
+
+pub(super) fn fallback_chord_input(
+    logical_key: &NativeKey,
+    modifiers: ModifiersState,
+    state: lutara_ui::KeyState,
+) -> Option<Input<'static>> {
+    map_shortcut_chord(logical_key, modifiers, cfg!(target_os = "macos"))
+        .map(|ch| Input::chord(ch, state))
 }
 
 pub(super) fn is_titlebar_double_click(

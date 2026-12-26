@@ -84,7 +84,8 @@ pub use lutara_ui::{
     MenuItem, MouseButton, MouseButtonEvent, NumericInput, Overlay, OverlayLayer, PasswordInput,
     PenPhase, PenPoint, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
     RadioState, RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, ScrollArea,
-    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, ShortcutBinding,
+    ShortcutChord, ShortcutKey, ShortcutMap, ShortcutModifiers, ShortcutScope, SimpleGridSource,
     Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
     Subject, Switch, Target, TextArea, TextChange, TextInput, TextRun, TouchGesture, TouchPhase,
     TouchPoint, Ui, Width,
@@ -104,14 +105,16 @@ pub use lutara_platform::{
     any(target_os = "linux", target_os = "windows")
 ))]
 pub use lutara_platform::{
-    GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations, run_responsive_window,
-    run_window, run_window_with_chrome, run_window_with_lifecycle,
+    GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations, run_gpu_windows_with_placement,
+    run_responsive_window, run_window, run_window_with_chrome, run_window_with_lifecycle,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),
     any(target_os = "linux", target_os = "windows")
 ))]
-pub use lutara_platform::{WindowPlacement, WindowRequest, platform_chrome_capabilities};
+pub use lutara_platform::{
+    MonitorWorkArea, WindowPlacement, WindowRequest, platform_chrome_capabilities,
+};
 
 /// Beginner-friendly prelude covering Lutara's everyday UI, theming, layout, input,
 /// customization, and semantics API without importing third-party or backend types.
@@ -134,11 +137,12 @@ pub mod prelude {
         Material, MouseButton, MouseButtonEvent, MultiGradient, NumericInput, Overlay, Palette,
         PenPhase, PenPoint, ProgressBar, RadioGroup, RadioOption, Ramp, Rect, ResizeEdge,
         RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, Scene, ScrollArea,
-        ScrollbarStyle, Separator, Skeleton, Slider, SliderStyle, Spacing, Spinner, SpinnerVariant,
-        SplitPane, Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea, TextInput, TextRun,
-        TextStyle, Theme, TouchGesture, TouchPhase, TouchPoint, Typography, Ui, VectorIcon,
-        VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations, WindowState,
-        color, palette,
+        ScrollbarStyle, Separator, ShortcutBinding, ShortcutChord, ShortcutKey, ShortcutMap,
+        ShortcutModifiers, ShortcutScope, Skeleton, Slider, SliderStyle, Spacing, Spinner,
+        SpinnerVariant, SplitPane, Spring, Stack, SurfaceStyle, Switch, TextAlign, TextArea,
+        TextInput, TextRun, TextStyle, Theme, TouchGesture, TouchPhase, TouchPoint, Typography, Ui,
+        VectorIcon, VectorOp, VectorPaint, Width, WindowAction, WindowChrome, WindowDecorations,
+        WindowState, color, palette,
     };
     pub use crate::{
         ActionBar, ActivityTimeline, AgentPlan, AlertDialog, AreaChart, AspectRatioContainer,

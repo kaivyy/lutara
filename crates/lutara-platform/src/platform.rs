@@ -15,13 +15,16 @@ use lutara_core::{
     RestTier, Scene, WindowAction, WindowDecorations,
 };
 use lutara_ui::__platform;
-use lutara_ui::{ElementId, Input, Key, KeyState, Ui};
+use lutara_ui::{ElementId, Input, Key, KeyState, ShortcutChord, Ui};
 
 #[path = "input_bridge.rs"]
 mod input_bridge;
+#[path = "placement.rs"]
+pub mod placement;
 use input_bridge::{
-    drawable_size, is_titlebar_double_click, map_cursor, map_primary_shortcut, map_resize_edge,
-    primary_shortcut, query_window_state, sanitized_scale_factor,
+    drawable_size, fallback_chord_input, is_function_key, is_titlebar_double_click, map_cursor,
+    map_primary_shortcut, map_resize_edge, primary_shortcut, query_window_state,
+    sanitized_scale_factor,
 };
 
 /// Query honest native window chrome capabilities for the active desktop target.
@@ -454,32 +457,7 @@ struct Live {
 }
 
 #[cfg(feature = "accessibility")]
-fn window_logical_bounds(window: &Window) -> (Rect, Rect) {
-    let scale = sanitized_scale_factor(window.scale_factor());
-    let inner_size = window.inner_size().to_logical::<f64>(scale);
-    let inner_pos = window
-        .inner_position()
-        .map(|p| p.to_logical::<f64>(scale))
-        .unwrap_or(LogicalPosition::new(0.0, 0.0));
-    let outer_size = window.outer_size().to_logical::<f64>(scale);
-    let outer_pos = window
-        .outer_position()
-        .map(|p| p.to_logical::<f64>(scale))
-        .unwrap_or(inner_pos);
-    let inner = Rect::new(
-        inner_pos.x.round() as i32,
-        inner_pos.y.round() as i32,
-        inner_size.width.round() as i32,
-        inner_size.height.round() as i32,
-    );
-    let outer = Rect::new(
-        outer_pos.x.round() as i32,
-        outer_pos.y.round() as i32,
-        outer_size.width.round() as i32,
-        outer_size.height.round() as i32,
-    );
-    (outer, inner)
-}
+use placement::window_logical_bounds;
 
 impl Live {
     fn drawable(&self) -> bool {
@@ -822,8 +800,10 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             .with_title(self.title)
             .with_decorations(matches!(self.decorations, WindowDecorations::Native))
             .with_inner_size(LogicalSize::new(self.size[0], self.size[1]));
-        if let Some([x, y]) = self.initial_position {
-            attrs = attrs.with_position(LogicalPosition::new(x, y));
+        if let Some(lp) =
+            placement::resolve_event_loop_position(event_loop, self.initial_position, self.size)
+        {
+            attrs = attrs.with_position(lp);
         }
         #[cfg(all(target_os = "windows", feature = "accessibility"))]
         {
@@ -1316,6 +1296,11 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                             live.modifiers.shift_key(),
                             cfg!(target_os = "macos"),
                         ) else {
+                            if let Some(inp) =
+                                fallback_chord_input(&event.logical_key, live.modifiers, state)
+                            {
+                                self.dispatch(inp);
+                            }
                             return;
                         };
                         if matches!(k, Key::Undo | Key::Redo) && state == KeyState::Up {
@@ -1326,7 +1311,19 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     NativeKey::Named(NamedKey::PageUp) => Key::PageUp,
                     NativeKey::Named(NamedKey::PageDown) => Key::PageDown,
                     NativeKey::Named(NamedKey::Escape) if state == KeyState::Down => {
-                        event_loop.exit();
+                        if __platform::has_escape_shortcut(&self.ui) {
+                            self.dispatch(Input::chord(ShortcutChord::escape(), state));
+                        } else {
+                            event_loop.exit();
+                        }
+                        return;
+                    }
+                    NativeKey::Named(k) if is_function_key(k) => {
+                        if let Some(inp) =
+                            fallback_chord_input(&event.logical_key, live.modifiers, state)
+                        {
+                            self.dispatch(inp);
+                        }
                         return;
                     }
                     NativeKey::Named(NamedKey::Tab) if live.modifiers.shift_key() => Key::BackTab,

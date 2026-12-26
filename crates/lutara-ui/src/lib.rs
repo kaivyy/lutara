@@ -62,7 +62,8 @@ pub use ui::{
     MenuItem, MouseButton, MouseButtonEvent, NumericInput, Overlay, OverlayLayer, PasswordInput,
     PenPhase, PenPoint, PreeditState, ProgressBar, RadioChange, RadioGroup, RadioOption,
     RadioState, RichChange, RichDocument, RichTextEditor, Role, Row, RunStyle, ScrollArea,
-    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, SimpleGridSource,
+    ScrollState, SemanticNode, SemanticTree, SemanticTreeNode, Separator, ShortcutBinding,
+    ShortcutChord, ShortcutKey, ShortcutMap, ShortcutModifiers, ShortcutScope, SimpleGridSource,
     Skeleton, Slider, SliderState, SortDirection, Spinner, SplitPane, SplitState, Spring, Stack,
     Subject, Switch, Target, TextArea, TextChange, TextInput, TextRun, TouchGesture, TouchPhase,
     TouchPoint, Ui, Width,
@@ -87,6 +88,10 @@ pub mod __platform {
 
     pub fn handles_escape(ui: &crate::Ui) -> bool {
         ui.handles_escape()
+    }
+
+    pub fn has_escape_shortcut(ui: &crate::Ui) -> bool {
+        ui.has_escape_shortcut()
     }
 
     pub fn dragging_slider(ui: &crate::Ui) -> bool {

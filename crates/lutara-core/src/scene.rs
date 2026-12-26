@@ -702,6 +702,11 @@ impl Scene {
         self.diagnostics.as_deref().unwrap_or(&[])
     }
 
+    /// Total number of ordered paint commands queued for CPU or GPU rasterization.
+    pub fn command_count(&self) -> usize {
+        self.paint.len()
+    }
+
     pub(crate) fn record_diagnostic(&mut self, diagnostic: EffectDiagnostic) {
         let log = self.diagnostics.get_or_insert_with(Vec::new);
         if log.len() < 32 {

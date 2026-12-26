@@ -198,3 +198,58 @@ fn cpu_window_dev6_struct_literal_and_with_decorations_api_compile() {
     assert_eq!(win.id, 1);
     assert!(!win.open);
 }
+
+#[test]
+fn shortcut_chord_mapping_covers_platform_modifiers_fn_keys_and_no_double_paste() {
+    use lutara_ui::{ShortcutChord, ShortcutKey};
+    use winit::keyboard::{Key as NativeKey, ModifiersState, NamedKey};
+
+    let ctrl = ModifiersState::CONTROL;
+    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    let cmd = ModifiersState::SUPER;
+
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character("o".into()), ctrl, false),
+        ShortcutChord::primary('o')
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(
+            &NativeKey::Character("O".into()),
+            ctrl_shift,
+            false
+        ),
+        ShortcutChord::primary_shift('o')
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character(",".into()), cmd, true),
+        ShortcutChord::primary(',')
+    );
+    // Ctrl on macOS must not map as Primary
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character("o".into()), ctrl, true),
+        None
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(
+            &NativeKey::Named(NamedKey::F1),
+            ModifiersState::empty(),
+            false
+        ),
+        ShortcutChord::fn_key(1)
+    );
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(
+            &NativeKey::Named(NamedKey::Escape),
+            ModifiersState::empty(),
+            false
+        ),
+        Some(ShortcutChord::key(ShortcutKey::Escape))
+    );
+    // Paste while editing is handled by Input::Paste (map_primary_shortcut returns None)
+    assert_eq!(map_primary_shortcut("v", true, false, false), None);
+    // Paste outside editing flows cleanly through Input::Chord once
+    assert_eq!(
+        super::input_bridge::map_shortcut_chord(&NativeKey::Character("v".into()), ctrl, false),
+        ShortcutChord::primary('v')
+    );
+}
