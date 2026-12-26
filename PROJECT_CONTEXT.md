@@ -122,3 +122,10 @@ low-level `Chart::pie`/`donut`/`donut_styled`/`radar`.
 Post-dev.5 calendars add in-month arrow focus, semantic day labels and optional
 limits. Cross-month arrows use application-owned browse and focus proposals.
 Native platform transport and owner visual approval remain open.
+
+## Pre-`0.1.0-dev.8` Final Stability Status (Local `dev` @ `8937580`)
+
+- Published baseline remains `0.1.0-dev.7` (`329` external pins, `7` workspace crates, `#![forbid(unsafe_code)]`, ADR-004 Strategy B preserved). No push, tag, or `0.1.0-dev.8` bump was performed.
+- Local `dev` now carries `cd8dc24` (X11/Xvfb close-path lifecycle hardening with cached geometry, `closing` guard, idempotent `close_live`, `draw_sized`) and `8937580` (hardened `FB-1/FB-2/FB-3` tests).
+- Verified against disposable zero-patch `kiviTuner` `pilot-lutara` (`a782d42`): `75/75` tests PASS, release build PASS, `WM_DELETE_WINDOW`/`Escape`/`5x xdotool windowclose`/`8s windowclose` all exit `0` with `resources released window_state=true`.
+- Pre-existing Rust `1.100` style Clippy lints remain open across untouched Lutara files (`lutara-core` `3`/`5`, `lutara-render-cpu` `21`/`21`, `lutara-render-gpu` `7`/`7`, `lutara-ui` `25`/`30`, `lutara` `9` lib test, examples/tests `10`; `0` errors).

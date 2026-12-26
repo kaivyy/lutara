@@ -40,3 +40,10 @@ This ledger tracks generic framework improvements discovered by real-world downs
 - **Qualification Evidence:** `lutara-ui` `--features text` `149/149` passed (including `shortcuts_tests.rs` covering modifier mapping, repeat, disabled commands, IME/editor/modal priority, window isolation, and exact-once Undo/Redo), `lutara-platform` `12/12` passed, `RUSTDOCFLAGS="-D warnings"` `cargo doc` PASS, and isolated zero-patch candidate qualification against `pilot-lutara` (`4741852`) passed **`72/72`** + `fb-check` (`FB1_FB2_FB3_CONSUMER_PASS`).
 - **Current Status:** `CANDIDATE-QUALIFIED` (local `dev` @ `7f4c13f`; NOT published, NOT pushed, NOT bumped to `0.1.0-dev.8`).
 - **Next Gate:** Physical platform shortcut verification (macOS `Cmd`, Windows/Linux `Ctrl`) and future authorized `0.1.0-dev.8` release.
+
+## Pre-`0.1.0-dev.8` Final Stability Update (`cd8dc24`, `8937580`)
+
+- **Lifecycle Fix (`cd8dc24`):** Resolved X11/Xvfb `BadDrawable` (`EXIT=101`) reproduced on `0.1.0-dev.7` under `xdotool windowclose` (`5/5` at `1s`, `1/1` at `8s`). Extracted `presenter.rs`, cached `inner_size`/`scale_factor` in `Live`, added `closing` + idempotent `close_live`, and added `draw_sized` on `soft.rs` and `lutara-render-gpu/src/lib.rs`.
+- **Regression Hardening (`8937580`):** Expanded `FB-1` (`fb1_unicode_missing_glyph_and_monospace_alignment_stay_deterministic`), `FB-2` (`placement_handles_zero_nan_dpi_and_multi_monitor_recovery`, `platform_lifecycle_fields_preserve_reopen_invariants`), and `FB-3` (`paste_and_inline_grid_hex_focus_do_not_duplicate_or_steal_shortcuts`, fixed Clippy literal bool at `shortcuts_tests.rs:94`).
+- **Updated Candidate Qualification:** Disposable exact-commit `pilot-lutara` (`a782d42`, `0` source patches) linked against local `dev` `8937580` passed `75/75` tests (`22.77s`), release build (`2m 07s`), `CANDIDATE_WM_DELETE exit=0 released=True`, `CANDIDATE_ESCAPE exit=0 released=True`, `CANDIDATE_WINDOWCLOSE_5X exits=[0, 0, 0, 0, 0]`, and `CANDIDATE_WINDOWCLOSE_8S exit=0 released=True`.
+- **Status:** `CANDIDATE-QUALIFIED` (local `dev` @ `8937580`; NOT pushed, NOT published, NOT bumped to `0.1.0-dev.8`).

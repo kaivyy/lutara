@@ -22,3 +22,9 @@ Status: **UNEXECUTED INVENTORY ONLY.** The independent `kaivyy/lutara-web` repos
 
 - Do NOT advertise `28b7f6a`, `a7472ce`, or `7f4c13f` as published `0.1.0-dev.7` APIs.
 - Do NOT claim `kiviTuner` supports live ECU flashing or physical J2534/CAN connections.
+
+## Pre-`0.1.0-dev.8` Final Stability Qualification Delta (`cd8dc24`, `8937580`)
+
+- Still UNRELEASED on local `dev` (do NOT modify `lutara-web` or advertise `0.1.0-dev.8` until authorized release publication).
+- Platform note to include at `0.1.0-dev.8` release sync: X11 closing/destroyed-window `BadDrawable` hardening via cached `Live` geometry, `closing` guards, idempotent `close_live`, and `draw_sized`.
+- Hardened `FB-1`, `FB-2`, and `FB-3` regression coverage confirmed with zero-patch `kiviTuner` `pilot-lutara` (`75/75` tests + live Xvfb `5/5` `xdotool windowclose` exit `0`).

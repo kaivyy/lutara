@@ -223,3 +223,13 @@ The [bounded cache policy](docs/architecture.md#bounded-caches-and-resource-caps
 
 - [x] Exercise leap days, two independent calendars, stale search targets, filtered checkbox changes, interactive `CircularSlider`/`SliderStyle`, `LiquidGlass`/`LiquidMotion`, universal `Color`/`color!()`, and all `9` declarative chart families.
 - [ ] Qualify calendar arrow navigation, native assistive technology, physical platform targets, and final owner visual review.
+
+## Pre-`0.1.0-dev.8` Final Stability Qualification (`cd8dc24`, `8937580`)
+
+- [x] X11/Xvfb close-path `BadDrawable` (`EXIT=101`) resolved via cached `inner_size`/`scale_factor`, `closing` guards, idempotent `close_live`, and `draw_sized` (`cd8dc24`). Verified `5/5` `xdotool windowclose` exit `0` on `cpu_window_counter` and candidate `kiviTuner` `pilot-lutara` (`8s` close exit `0`), plus `WM_DELETE_WINDOW`, `Escape`, and `workspace_windows` exit `0`.
+- [x] Hardened `FB-1`, `FB-2`, and `FB-3` regression tests (`8937580`); zero-patch disposable candidate `kiviTuner` `pilot-lutara` passed `75/75` + release build.
+- [x] `check-ci-isolation.py` (`329` external pins, `0` unsafe), `tools/bench/test_bench.py` (`6/6`), `verify-packages.py --verify-extract` (`7/7` crates, `675,947 B`, `0` manifest warnings), and `rustdoc -D warnings` PASS.
+- [x] Intel UHD 630 Vulkan (`5/5` `phase5_strategy_b::gpu_experiments` PASS, `alloc_flat=2,859,048 B`, `drm=42,622,976 B`) and Lavapipe (`exp1_gpu_20_cycle` PASS, `alloc_flat=2,793,216 B`) verified.
+- [x] Security offline audit (`advisory-db e333f6553aec20a43f15246f83b2054bc0b64ca2`, `2026-12-22`): `cargo-audit` `0` vulns / `4` allowed unmaintained (`RUSTSEC-2026-0192,0370,0371,0372`), `cargo-deny` all OK, `gitleaks` `0` leaks across `origin/dev..HEAD` and `7` dir/manifest targets.
+- [ ] Pre-existing Rust `1.100` style Clippy lints across untouched files remain open (`0` errors; CI-scoped correctness/suspicious Clippy passes).
+- [ ] Physical Linux DRI3/Wayland/IME/Orca, Windows Session `1+` DX12, macOS Metal, physical energy metering, and authorized `0.1.0-dev.8` release remain open.
