@@ -7,10 +7,11 @@ Security fixes are targeted at the latest published development preview and acti
 
 | Version Series | Status |
 | --- | --- |
-| `0.1.0-dev.7` (published development preview) | Supported (current public preview) |
-| `0.1.0-dev.6` | Superseded preview (upgrade to `0.1.0-dev.7`) |
-| `0.1.0-dev.5` | Superseded preview (upgrade to `0.1.0-dev.7`) |
-| `0.1.0-dev.4` | Superseded preview (upgrade to `0.1.0-dev.7`) |
+| `0.1.0-dev.8` (published development preview) | Supported (current public preview) |
+| `0.1.0-dev.7` | Superseded preview (upgrade to `0.1.0-dev.8`) |
+| `0.1.0-dev.6` | Superseded preview (upgrade to `0.1.0-dev.8`) |
+| `0.1.0-dev.5` | Superseded preview (upgrade to `0.1.0-dev.8`) |
+| `0.1.0-dev.4` | Superseded preview (upgrade to `0.1.0-dev.8`) |
 | `0.1.0-dev.3` | Aborted partial publish (use `0.1.0-dev.4`+) |
 | `0.1.0-dev.2` | Superseded preview (upgrade to `0.1.0-dev.4`+) |
 | `0.1.0-dev.1` | Unsupported initial development baseline |

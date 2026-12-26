@@ -8,13 +8,13 @@ A native Rust UI framework for beautiful applications and professional tools.
 
 Built in Indonesia. Developed by **KaivyLabs**.
 
-`0.1.0-dev.7 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
+`0.1.0-dev.8 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
-[crates.io](https://crates.io/crates/lutara/0.1.0-dev.7) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.7) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.7)
+[crates.io](https://crates.io/crates/lutara/0.1.0-dev.8) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.8) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.8)
 
 </div>
 
-- **Release & Platform Qualification Discipline (`0.1.0-dev.7`):** **`0.1.0-dev.7`** is the development preview prepared across all `7` workspace crates with zero new dependencies (`329` locked external pins, `#![forbid(unsafe_code)]`): it adds complete platform-neutral input support (10-finger `TouchTracker`, `TouchGesture::{Pinch, Rotate, Pan, DoubleTap}`, extra `MouseButton` variants, calibrated stylus `Input::Pen` bridge, `HoveredFile` drop highlight, unified `Ui::scroll_at`), Window Chrome Batch 1 (`WindowState`, titlebar double-click maximize, `run_*_windows_with_decorations` preserving `0.1.0-dev.6` struct-literal compatibility), Stage A exact-once `DataGrid`/`HexView` dispatch + focus-aware `Key::{Undo, Redo}` + `Ui::take_shortcut()` + guarded double-click inline cell edit, Windows DX12 offscreen import fix, and verified `kiviTuner` Phase 6B-1..6B-4 matched qualification (`13.91x` lower `Pss` vs Tauri WebKitGTK on Xvfb `1280x800`), building atop `0.1.0-dev.6`'s `ADR-004` Strategy B and **`179` active catalog terms**. Windows Console Session `1+` (`C8` / `EXP-6` = `BLOCKED`), physical Linux DRI3/Wayland/Orca/IME, physical touchscreen/trackpad/stylus/OS drops, macOS Metal (`dispatch 0.2.0`), and remaining Phase 5 optimization (`P5-B`..`P5-I`) remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
+- **Release & Platform Qualification Discipline (`0.1.0-dev.8`):** **`0.1.0-dev.8`** is the development preview prepared across all `7` workspace crates with zero new dependencies (`329` locked external pins, `#![forbid(unsafe_code)]`): it delivers consumer feedback closures `FB-1` (`DataGrid`/`HexView` `.font_family(...)` preserving `0.1.0-dev.7` struct literals, `Overlay::{hide_chevron, min_width}`), `FB-2` (`Ui::window_position`, `MonitorWorkArea`, `WindowPlacement`, `run_*_windows_with_placement`), and `FB-3` (compact `3 B` `ShortcutChord`, `ShortcutMap`, focus/IME/modal priority, exact-once `Key::Undo`/`Key::Redo`), X11/Xvfb close-path `BadDrawable` lifecycle hardening (cached `Live` geometry, `closing` guards, idempotent `close_live`, `draw_sized`), paired Intel UHD 630 Vulkan GPU residency reconciliation (`drm=15,241,216 B` / `14.54 MiB`, `0 B` drift across `dev.6`/`dev.7`/`dev.8`), full Rust `1.100` Clippy `-D warnings` closure (`0` warnings), and zero-patch `kiviTuner` `pilot-lutara` qualification (`77/77` unit tests, `3/3` `FB-1/2/3`, `5/5` & `8s` Xvfb `windowclose` exit `0`). Windows Console Session `1+` (`C8` / `EXP-6` = `BLOCKED`), physical Linux DRI3/Wayland/Orca/IME, physical touchscreen/trackpad/stylus/OS drops/multi-monitor placement, macOS Metal (`dispatch 0.2.0`), and remaining Phase 5 energy/platform validation remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -22,15 +22,18 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ---
 
-## Release Scope (`0.1.0-dev.7`)
+## Release Scope (`0.1.0-dev.8`)
 
 For contributors working on local development builds, see the [opt-in incremental build command](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
 
-`0.1.0-dev.7` keeps the `7`-crate architecture, `#![forbid(unsafe_code)]`, `329` external locked pins, and **`179` active catalog terms**, adding:
-- **Complete input support:** inline 10-finger `TouchTracker` (`6 px` scroll slop, auto-scroll across scrollable widgets and menus, two-finger `Pinch`/`Rotate`/`Pan`), trackpad gestures (`TouchGesture`), extra `MouseButton` variants (`Middle`/`Back`/`Forward`/`Other`), calibrated stylus `Input::Pen` bridge, `HoveredFile` drop highlight, and unified `Ui::scroll_at`.
-- **Input/editing dispatch fixes:** exact-once `DataGrid`/`HexView` `Ui::dispatch`, focus-aware `Key::{Undo, Redo}` + `Ui::take_shortcut()` + `map_primary_shortcut()`, and guarded double-click inline cell edit.
-- **Window Chrome Batch 1 & `dev.6` compatibility:** compact `WindowState` (`focused`/`maximized`/`fullscreen`), titlebar double-click maximize, per-window `WindowAction::Close`, defensive rounded-chrome transparency fallback, and `run_cpu_windows_with_decorations` / `run_gpu_windows_with_decorations` preserving `0.1.0-dev.6` struct literals.
-- **Windows DX12 CI fix & downstream qualification:** fixed `lutara-render-gpu/src/offscreen.rs` DX12 helper imports and `phase4ed/mod.rs` formatting, split oversized modules below `1,500` LOC, and passed `kiviTuner` Phase 6B-4 matched Linux Xvfb qualification.
+`0.1.0-dev.8` keeps the `7`-crate architecture, `#![forbid(unsafe_code)]`, `329` external locked pins, and **`179` active catalog terms**, adding:
+- **Typography & overlay ergonomics (`FB-1`):** `DataGrid::font_family(&'static str)` and `HexView::font_family(&'static str)` preserving `0.1.0-dev.7` `GridStyle`/`HexStyle` struct literals, plus `Overlay::{hide_chevron, min_width}`.
+- **Window placement & recovery (`FB-2`):** `Ui::window_position()`, `MonitorWorkArea`, overflow-safe `sanitize_window_position`, `WindowPlacement::sanitize_for_monitors`, and `run_cpu_windows_with_placement` / `run_gpu_windows_with_placement` (preserving `dev.6`/`dev.7` `CpuWindow`/`GpuWindow` struct literals; Wayland intentionally ignores absolute client positioning).
+- **Unified global shortcuts (`FB-3`):** compact `3 B` `ShortcutChord`, `ShortcutMap`, focus/IME/modal priority, window isolation, disabled-command suppression, exact-once `Key::Undo`/`Key::Redo`, zero `Input::Paste` double-fire, and `map_shortcut_chord`.
+- **X11 lifecycle hardening:** resolved `winit 0.30.13` close-path `GetGeometry` `BadDrawable` (`EXIT=101`) via extracted `presenter.rs`, cached `inner_size`/`scale_factor`, `closing` guards, idempotent `close_live`, and `draw_sized` (`5/5` & `8s` `xdotool windowclose` exit `0`).
+- **GPU residency reconciliation & Clippy closure:** paired 5-trial Intel UHD 630 runs confirm `drm=15,241,216 B` (`14.54 MiB`, `0 B` drift across `dev.6`/`dev.7`/`dev.8`), and all 3 Rust `1.100` Clippy `-D warnings` profiles pass with `0` warnings.
+
+On `0.1.0-dev.7` (prior baseline), Lutara added complete platform-neutral input support (`TouchTracker`, `TouchGesture`, extra `MouseButton` variants, calibrated stylus `Input::Pen` bridge, `HoveredFile` drop highlight, `Ui::scroll_at`), Window Chrome Batch 1, exact-once `DataGrid`/`HexView` dispatch, Windows DX12 offscreen CI fix, and `kiviTuner` Phase 6B-4 matched qualification.
 
 On `0.1.0-dev.6` (prior baseline), the [component catalog](docs/component-catalog.md) reached **179 active indexed terms**
 (promoting all `23` post-`0.1.0-dev.5` entries including `RichTextEditor`, nested menu branches,
