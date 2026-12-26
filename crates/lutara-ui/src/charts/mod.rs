@@ -296,6 +296,7 @@ pub(super) mod sdf {
     }
 
     /// Emit a tight-cropped single-channel alpha mask at native device scale if non-empty.
+    #[allow(clippy::too_many_arguments)] // Internal chart alpha-mask raster emitter.
     pub fn emit_tight_mask(
         scene: &mut Scene,
         clip: Rect,

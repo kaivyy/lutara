@@ -220,6 +220,7 @@ impl VectorIcon {
         })
     }
 
+    #[allow(clippy::too_many_arguments)] // Preserves SVG arc command signature.
     pub fn arc_to(
         self,
         rx: f32,

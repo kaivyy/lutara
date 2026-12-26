@@ -284,7 +284,7 @@ pub(super) fn reduce(data: &[u8], width: u32, c: Crop, out: &mut [Pixel]) {
             let n = rows * cols;
             for row in y..y + rows {
                 let at = 4 * ((c.origin[1] + row) * width + c.origin[0] + x) as usize;
-                for pixel in data[at..at + cols as usize * 4].chunks_exact(4) {
+                for pixel in data[at..at + cols as usize * 4].as_chunks::<4>().0 {
                     for k in 0..4 {
                         sum[k] += u32::from(pixel[k]);
                     }

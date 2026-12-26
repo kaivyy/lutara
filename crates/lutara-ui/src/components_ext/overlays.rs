@@ -788,7 +788,7 @@ impl Drawer {
             ov = ov.backdrop(blur);
         }
         if let Some(build) = self.content {
-            ov = ov.content(move || build());
+            ov = ov.content(build);
         }
         ov
     }
@@ -873,7 +873,7 @@ impl Sheet {
             ov = ov.backdrop(blur);
         }
         if let Some(build) = self.content {
-            ov = ov.content(move || build());
+            ov = ov.content(build);
         }
         ov
     }
@@ -926,7 +926,7 @@ impl HoverCard {
             ov = ov.backdrop(blur);
         }
         if let Some(build) = self.content {
-            ov = ov.content(move || build());
+            ov = ov.content(build);
         }
         ov
     }

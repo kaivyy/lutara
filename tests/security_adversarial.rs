@@ -245,7 +245,7 @@ fn password_and_sensitive_custom_secrets_are_redacted() {
         pw_node
             .value
             .as_deref()
-            .map_or(true, |s| !s.contains(secret_pw)),
+            .is_none_or(|s| !s.contains(secret_pw)),
         "PasswordInput hierarchy node leaked cleartext value"
     );
 
@@ -258,7 +258,7 @@ fn password_and_sensitive_custom_secrets_are_redacted() {
         vault_node
             .value
             .as_deref()
-            .map_or(true, |s| !s.contains(secret_custom)),
+            .is_none_or(|s| !s.contains(secret_custom)),
         "sensitive Custom hierarchy node leaked cleartext value"
     );
 

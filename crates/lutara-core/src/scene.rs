@@ -357,14 +357,12 @@ impl Color {
             .and_then(|t| t.strip_suffix(')'))
         {
             (true, inner)
-        } else if let Some(inner) = s
-            .strip_prefix("rgb(")
-            .or_else(|| s.strip_prefix("RGB("))
-            .and_then(|t| t.strip_suffix(')'))
-        {
-            (false, inner)
         } else {
-            return None;
+            let inner = s
+                .strip_prefix("rgb(")
+                .or_else(|| s.strip_prefix("RGB("))
+                .and_then(|t| t.strip_suffix(')'))?;
+            (false, inner)
         };
         let mut parts = body.split(',').map(str::trim);
         let r: u8 = parts.next()?.parse().ok()?;

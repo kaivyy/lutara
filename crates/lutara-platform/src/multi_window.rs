@@ -13,6 +13,9 @@ pub enum WindowRequest {
     Focus(u64),
 }
 
+type ActivateRequestFn<'a> = Box<dyn FnMut(ElementId, &mut Ui) -> Option<WindowRequest> + 'a>;
+type PointerFn<'a> = &'a mut dyn FnMut(Input<'_>, &mut Ui);
+
 /// Application window descriptor for `run_cpu_windows`.
 #[cfg(feature = "desktop-cpu")]
 pub struct CpuWindow<'a> {
@@ -22,10 +25,10 @@ pub struct CpuWindow<'a> {
     pub ui: Ui,
     pub open: bool,
     pub resize: &'a mut dyn FnMut(Rect, &mut Ui),
-    pub activate: Box<dyn FnMut(ElementId, &mut Ui) -> Option<WindowRequest> + 'a>,
+    pub activate: ActivateRequestFn<'a>,
     /// Observe pointer events for application-drawn areas only. Check the
     /// viewport before reacting. Return to idle by invalidating only on change.
-    pub pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
+    pub pointer: Option<PointerFn<'a>>,
     pub paint: Paint<'a>,
 }
 
@@ -38,8 +41,8 @@ pub struct GpuWindow<'a> {
     pub ui: Ui,
     pub open: bool,
     pub resize: &'a mut dyn FnMut(Rect, &mut Ui),
-    pub activate: Box<dyn FnMut(ElementId, &mut Ui) -> Option<WindowRequest> + 'a>,
-    pub pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
+    pub activate: ActivateRequestFn<'a>,
+    pub pointer: Option<PointerFn<'a>>,
     pub paint: Paint<'a>,
 }
 
@@ -327,8 +330,8 @@ struct WindowEntry<'a> {
     ui: Ui,
     open: bool,
     resize: &'a mut dyn FnMut(Rect, &mut Ui),
-    activate: Box<dyn FnMut(ElementId, &mut Ui) -> Option<WindowRequest> + 'a>,
-    pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
+    activate: ActivateRequestFn<'a>,
+    pointer: Option<PointerFn<'a>>,
     paint: Paint<'a>,
 }
 

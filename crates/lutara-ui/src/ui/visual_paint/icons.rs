@@ -668,8 +668,7 @@ fn icon_sdf(kind: IconKind, p: (f32, f32)) -> f32 {
             let ax = (p.0 - 12.0).abs();
             let ay = (p.1 - 12.0).abs();
             let r = 9.0;
-            let star = (r - (ax - r).hypot(ay - r)).max(ax - r).max(ay - r) - 0.35;
-            star
+            (r - (ax - r).hypot(ay - r)).max(ax - r).max(ay - r) - 0.35
         }
         IconKind::Grid => {
             let mut d = f32::INFINITY;

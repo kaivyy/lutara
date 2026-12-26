@@ -30,7 +30,7 @@ impl HexSource for LazyRomImage {
     }
 
     fn highlight(&self, offset: u64) -> HexHighlight {
-        if offset % 64 == 0 {
+        if offset.is_multiple_of(64) {
             HexHighlight::Accent
         } else {
             HexHighlight::None

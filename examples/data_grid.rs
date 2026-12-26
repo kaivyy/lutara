@@ -48,7 +48,7 @@ impl DataGridSource for TelemetryMatrix {
                 out.set_fmt(format_args!("CH-{:04}", row % 1024));
             }
             2 => {
-                let ok = row % 7 != 0;
+                let ok = !row.is_multiple_of(7);
                 out.set_text(if ok { "OK" } else { "WARN" });
                 out.badge(if ok {
                     BadgeVariant::Success

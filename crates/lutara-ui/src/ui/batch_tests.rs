@@ -854,7 +854,7 @@ fn oversized_scrollable_menu_and_rich_popover_dismissal() {
 
     // Not all 24 items are visible simultaneously.
     let visible_items = ui.semantics().filter(|n| n.role == Role::MenuItem).count();
-    assert!(visible_items < 24 && visible_items >= 2);
+    assert!((2..24).contains(&visible_items));
 
     // End jumps to item 24 and scrolls to bottom; Home returns to top.
     key(&mut ui, Key::End);

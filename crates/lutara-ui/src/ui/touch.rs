@@ -318,9 +318,7 @@ impl Ui {
                 None
             }
             TouchPhase::Move => {
-                let Some((start_x, start_y, dx, dy)) = self.touch.move_point(id, x, y) else {
-                    return None;
-                };
+                let (start_x, start_y, dx, dy) = self.touch.move_point(id, x, y)?;
                 let count = self.touch.active_count();
                 if count == 2
                     && let Some(cur) = self.touch.pair_metrics()
@@ -391,9 +389,7 @@ impl Ui {
             }
             TouchPhase::End => {
                 let prev_count = self.touch.active_count();
-                if self.touch.remove(id).is_none() {
-                    return None;
-                }
+                self.touch.remove(id)?;
                 if prev_count == 2 {
                     self.touch.prev_pair = None;
                     self.gesture = Some(TouchGesture::Pinch {

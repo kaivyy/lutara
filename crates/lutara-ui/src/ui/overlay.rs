@@ -887,12 +887,11 @@ impl Ui {
     }
 
     pub(super) fn tooltip(&mut self, input: Input<'_>) {
-        if !matches!(input, Input::PointerMove { .. }) {
-            self.motion.tooltip = None;
-        } else if self
-            .motion
-            .tooltip
-            .is_some_and(|(id, _)| Some(id) != self.hover)
+        if !matches!(input, Input::PointerMove { .. })
+            || self
+                .motion
+                .tooltip
+                .is_some_and(|(id, _)| Some(id) != self.hover)
         {
             self.motion.tooltip = None;
         }
@@ -998,10 +997,7 @@ impl Ui {
                 if open.max_scroll > 0 && open.panel.contains(x, y) {
                     self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(delta));
                 }
-                if open.rich && open.panel.contains(x, y) {
-                    return false;
-                }
-                true
+                !(open.rich && open.panel.contains(x, y))
             }
             Input::Pan {
                 x,
@@ -1013,10 +1009,7 @@ impl Ui {
                 if open.max_scroll > 0 && open.panel.contains(x, y) && dy != 0 {
                     self.apply_menu_scroll(stack_idx, open.scroll.saturating_add(-dy));
                 }
-                if open.rich && open.panel.contains(x, y) {
-                    return false;
-                }
-                true
+                !(open.rich && open.panel.contains(x, y))
             }
             Input::Context { .. } => true,
             Input::Key(key, KeyState::Down | KeyState::Repeat) => {

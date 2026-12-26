@@ -226,6 +226,7 @@ impl CustomCache {
         }
     }
 
+    #[allow(clippy::too_many_arguments)] // Internal GPU custom pass helper.
     pub fn draw(
         &mut self,
         device: &w::Device,
@@ -453,6 +454,7 @@ impl ExternalCompositor {
         );
     }
 
+    #[allow(clippy::too_many_arguments)] // Preserves existing public texture registration API.
     pub fn register_rgba(
         &mut self,
         device: &w::Device,
@@ -559,6 +561,7 @@ impl ExternalCompositor {
         }
     }
 
+    #[allow(clippy::too_many_arguments)] // Internal GPU external-surface pass helper.
     pub fn draw(
         &mut self,
         device: &w::Device,

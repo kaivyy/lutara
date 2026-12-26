@@ -428,7 +428,7 @@ impl Renderer {
             self.stats.resizes += 1;
         }
         let mut bytes = [0u8; 96];
-        for (slot, n) in bytes.chunks_exact_mut(4).zip(
+        for (slot, n) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(
             v.uniforms(width as f32 / height as f32)
                 .into_iter()
                 .flatten(),

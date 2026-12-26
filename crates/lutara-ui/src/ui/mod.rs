@@ -854,19 +854,19 @@ impl Ui {
                 ),
             };
         }
-        if let Some(id) = self.hover {
-            if let Some(node) = self.layout.nodes.iter().find(|n| n.leaf.id == id) {
-                return match &node.leaf.appearance {
-                    components::Appearance::Custom(c) => c.cursor,
-                    components::Appearance::Split(_) => CursorIcon::EwResize,
-                    components::Appearance::Slider { .. } => CursorIcon::Grab,
-                    components::Appearance::TextInput(_) => CursorIcon::Text,
-                    components::Appearance::DataGrid(_) | components::Appearance::HexView(_) => {
-                        CursorIcon::Default
-                    }
-                    _ => CursorIcon::Pointer,
-                };
-            }
+        if let Some(id) = self.hover
+            && let Some(node) = self.layout.nodes.iter().find(|n| n.leaf.id == id)
+        {
+            return match &node.leaf.appearance {
+                components::Appearance::Custom(c) => c.cursor,
+                components::Appearance::Split(_) => CursorIcon::EwResize,
+                components::Appearance::Slider { .. } => CursorIcon::Grab,
+                components::Appearance::TextInput(_) => CursorIcon::Text,
+                components::Appearance::DataGrid(_) | components::Appearance::HexView(_) => {
+                    CursorIcon::Default
+                }
+                _ => CursorIcon::Pointer,
+            };
         }
         if let Some((x, y)) = self.cursor {
             let first = self.blocking_overlay().map_or(0, |open| open.first);

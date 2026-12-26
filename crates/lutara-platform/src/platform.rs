@@ -76,6 +76,7 @@ pub fn run_responsive_window(
 
 /// Open one desktop GPU window with explicit native, borderless, or custom client-side chrome.
 #[cfg(feature = "desktop-gpu")]
+#[allow(clippy::too_many_arguments)] // Public single-window convenience entry point.
 pub fn run_window_with_chrome(
     title: &str,
     size: [u32; 2],
@@ -170,6 +171,7 @@ pub fn run_responsive_cpu_window(
 
 /// Open one desktop CPU window with explicit native, borderless, or custom client-side chrome.
 #[cfg(feature = "desktop-cpu")]
+#[allow(clippy::too_many_arguments)] // Public single-window convenience entry point.
 pub fn run_cpu_window_with_chrome(
     title: &str,
     size: [u32; 2],
@@ -273,10 +275,12 @@ fn run_desktop_concrete(
         .map_or(Ok(()), |error| Err(io::Error::other(error)))
 }
 
+type PointerObserver<'a> = &'a mut dyn FnMut(Input<'_>, &mut Ui);
+
 struct Desktop<'a> {
     presenter: PresenterKind,
     resize: &'a mut dyn FnMut(Rect, &mut Ui),
-    pointer: Option<&'a mut dyn FnMut(Input<'_>, &mut Ui)>,
+    pointer: Option<PointerObserver<'a>>,
     bounds: Option<Rect>,
     title: &'a str,
     size: [u32; 2],

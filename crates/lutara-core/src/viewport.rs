@@ -412,7 +412,7 @@ impl Viewport {
                 }
             }
         } else {
-            for (i, tri) in self.mesh.indices.chunks_exact(3).enumerate() {
+            for (i, tri) in self.mesh.indices.as_chunks::<3>().0.iter().enumerate() {
                 let [a, b, c] = [tri[0], tri[1], tri[2]].map(project);
                 let (u, v, w) = (edge(b, c), edge(c, a), edge(a, b));
                 if (u < 0. || v < 0. || w < 0.) && (u > 0. || v > 0. || w > 0.) {

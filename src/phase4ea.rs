@@ -220,7 +220,7 @@ impl HexSource for LazyFirmwareSource {
             let row_off = (addr & 0x1F) as usize;
             *slot = if (addr & 0xFF) < BANNER.len() as u64 {
                 BANNER[(addr & 0xFF) as usize]
-            } else if row_off >= 24 && row_off < 30 {
+            } else if (24..30).contains(&row_off) {
                 b'A' + ((addr / 16 + i as u64) % 26) as u8
             } else {
                 ((addr.wrapping_mul(37) ^ (addr >> 9)) & 0xFF) as u8
@@ -250,6 +250,7 @@ fn fill_bg(scene: &mut Scene, color: Color) {
     scene.rect(FRAME, FRAME, color);
 }
 
+#[allow(clippy::too_many_arguments)] // Internal visual qualification scene builder.
 fn grid_workspace_scene(
     text: &mut TextEngine,
     dark: bool,

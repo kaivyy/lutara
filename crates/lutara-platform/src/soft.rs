@@ -153,7 +153,7 @@ impl SoftPresenter {
 
 /// Convert premultiplied opaque RGBA8 pixels from [`CpuSurface`] into softbuffer `0x00RRGGBB`.
 pub(crate) fn convert_rgba_to_xrgb(rgba: &[u8], dst: &mut [u32]) {
-    for (out, px) in dst.iter_mut().zip(rgba.chunks_exact(4)) {
+    for (out, px) in dst.iter_mut().zip(rgba.as_chunks::<4>().0) {
         *out = (u32::from(px[0]) << 16) | (u32::from(px[1]) << 8) | u32::from(px[2]);
     }
 }

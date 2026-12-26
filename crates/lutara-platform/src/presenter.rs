@@ -126,9 +126,14 @@ impl ActivePresenter {
     }
 }
 
+type ActivateRef<'a> = &'a mut dyn FnMut(ElementId, &mut Ui);
+type ActivateBox<'a> = Box<dyn FnMut(ElementId, &mut Ui) + 'a>;
+type PaintRef<'a> = &'a mut dyn FnMut(&Ui) -> io::Result<Scene>;
+type PaintBox<'a> = Box<dyn FnMut(&Ui) -> io::Result<Scene> + 'a>;
+
 pub(super) enum ActivateCb<'a> {
-    Borrowed(&'a mut dyn FnMut(ElementId, &mut Ui)),
-    Boxed(Box<dyn FnMut(ElementId, &mut Ui) + 'a>),
+    Borrowed(ActivateRef<'a>),
+    Boxed(ActivateBox<'a>),
 }
 
 impl ActivateCb<'_> {
@@ -141,8 +146,8 @@ impl ActivateCb<'_> {
 }
 
 pub(super) enum PaintCb<'a> {
-    Borrowed(&'a mut dyn FnMut(&Ui) -> io::Result<Scene>),
-    Boxed(Box<dyn FnMut(&Ui) -> io::Result<Scene> + 'a>),
+    Borrowed(PaintRef<'a>),
+    Boxed(PaintBox<'a>),
 }
 
 impl PaintCb<'_> {

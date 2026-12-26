@@ -737,13 +737,13 @@ impl Fnv {
     fn write_bytes(&mut self, bytes: &[u8]) {
         // Fold 8-byte words in safe Rust so large image/mask ABA hashing avoids byte-at-a-time
         // loops while still hashing every single byte.
-        let mut chunks = bytes.chunks_exact(8);
-        for chunk in &mut chunks {
-            let word = u64::from_le_bytes(chunk.try_into().unwrap());
+        let chunks = bytes.as_chunks::<8>().0;
+        for chunk in chunks {
+            let word = u64::from_le_bytes(*chunk);
             self.0 ^= word;
             self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3).rotate_left(23);
         }
-        for &b in chunks.remainder() {
+        for &b in bytes.as_chunks::<8>().1 {
             self.0 ^= u64::from(b);
             self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
         }

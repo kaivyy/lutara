@@ -598,14 +598,12 @@ impl Ui {
                 }
                 let modal_open = self.blocking_overlay().is_some();
                 let editing_any = editing || self.is_editing_grid();
-                let Some(cmd_id) = self.shortcuts.resolve(
+                let cmd_id = self.shortcuts.resolve(
                     chord,
                     modal_open,
                     editing_any,
                     state == KeyState::Repeat,
-                ) else {
-                    return None;
-                };
+                )?;
                 let first = self.blocking_overlay().map_or(0, |open| open.first);
                 let target = self
                     .focus

@@ -1,5 +1,6 @@
 use super::*;
 
+#[allow(clippy::module_inception)] // Test file convention matching sibling modules.
 mod tests {
     use super::*;
 

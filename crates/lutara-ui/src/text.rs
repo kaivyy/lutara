@@ -33,6 +33,8 @@ struct Masks {
     evictions: u64,
 }
 
+type VectorIconKey = (u64, u16, u16, u16, u16);
+
 /// Shared shaping and grayscale rasterization for explicitly loaded fonts.
 pub struct TextEngine {
     pub(crate) identity: Arc<()>,
@@ -43,7 +45,7 @@ pub struct TextEngine {
     masks: Masks,
     pub(crate) checkmark: Option<Arc<[u8]>>,
     pub(crate) icons: HashMap<(crate::IconKind, u16), Arc<[u8]>>,
-    pub(crate) vector_icons: HashMap<(u64, u16, u16, u16, u16), Arc<[u8]>>,
+    pub(crate) vector_icons: HashMap<VectorIconKey, Arc<[u8]>>,
     pub(crate) vector_icon_bytes: usize,
 }
 

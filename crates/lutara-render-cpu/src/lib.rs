@@ -767,7 +767,7 @@ impl CpuSurface {
                                 let count = (ar - al) as usize;
                                 for (pixel, rgba) in pixels[dst..dst + count]
                                     .iter_mut()
-                                    .zip(img_data[start * 4..].chunks_exact(4))
+                                    .zip(img_data[start * 4..].as_chunks::<4>().0)
                                 {
                                     *pixel = over(
                                         *pixel,
@@ -971,7 +971,12 @@ impl CpuSurface {
         )?;
         let mut row = vec![0; self.pixels.width() as usize * 3];
         for pixels in self.rgba().chunks_exact(self.pixels.width() as usize * 4) {
-            for (rgb, rgba) in row.chunks_exact_mut(3).zip(pixels.chunks_exact(4)) {
+            for (rgb, rgba) in row
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip(pixels.as_chunks::<4>().0)
+            {
                 rgb.copy_from_slice(&rgba[..3]);
             }
             output.write_all(&row)?;
