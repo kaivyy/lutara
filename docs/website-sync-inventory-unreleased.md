@@ -10,14 +10,15 @@ Status: **UNEXECUTED INVENTORY ONLY.** The independent `kaivyy/lutara-web` repos
 2. **Component & API Docs (`/docs/`):**
    - Document `DataGrid::font_family(&'static str)` and `HexView::font_family(&'static str)` builder methods (noting struct-literal compatibility of `GridStyle` and `HexStyle`).
    - Document `Overlay::hide_chevron(bool)` and `Overlay::min_width(u16)`.
-   - Document `Ui::window_position(&self) -> Option<[i32; 2]>`, `WindowPlacement`, and `run_cpu_windows_with_placement` (with honest Wayland absolute-positioning caveat).
+   - Document `Ui::window_position(&self) -> Option<[i32; 2]>`, `WindowPlacement`, `MonitorWorkArea`, `sanitize_window_position`, `run_cpu_windows_with_placement`, and `run_gpu_windows_with_placement` (with honest Wayland absolute-positioning caveat).
+   - Document `ShortcutChord` (`3 B`), `ShortcutMap`, focus/IME/modal priority, window isolation, and `map_shortcut_chord` (`FB-3`).
 3. **Consumer Case Study / Benchmarks (`/benchmarks/`, `/roadmap/`):**
-   - Record verified `kiviTuner` Full Native Migration qualification figures on published `=0.1.0-dev.7` (`64/64` pilot tests, `1,395/3/6` 9-crate domain tests with external fixture note, `14.19 MiB` stripped, `5` `ldd` libs, `17,368 KiB` RSS / `15,347 KiB` PSS 3-run median, `0` Xvfb idle redraws, `Phase 6B-6A` simulator only with physical HW/flashing blocked).
+   - Record verified `kiviTuner` Full Native Migration Closure qualification figures on published `=0.1.0-dev.7` (`72/72` pilot tests, `1,395/0/9` portable 9-crate domain tests on `fix/kivi-scanner-portable-tests`, `flat_cache_b=0` reducing `64 MiB` ROM RSS to `~95.4 MiB`, `0` Xvfb idle redraws, `Phase 6B-6A` simulator only with physical HW/flashing blocked).
    - Keep physical desktop (`EXP-6` Windows Session `1+`, macOS Metal, physical touch/stylus/OS drop, Linux DRI3/Wayland/Orca/IME) clearly labeled open.
 4. **Agent DX (`/llms.txt`, `/llms-full.txt`, `/agent/`):**
-   - Export updated public builder signatures (`font_family`, `hide_chevron`, `min_width`, `run_cpu_windows_with_placement`) derived strictly from tagged public manifests and rustdoc (never include internal `AGENTS.md`, private reports, or host paths).
+   - Export updated public builder signatures (`font_family`, `hide_chevron`, `min_width`, `run_cpu_windows_with_placement`, `run_gpu_windows_with_placement`, `ShortcutChord`, `ShortcutMap`) derived strictly from tagged public manifests and rustdoc (never include internal `AGENTS.md`, private reports, or host paths).
 
 ## Guardrails
 
-- Do NOT advertise `28b7f6a` or `a7472ce` as published `0.1.0-dev.7` APIs.
+- Do NOT advertise `28b7f6a`, `a7472ce`, or `7f4c13f` as published `0.1.0-dev.7` APIs.
 - Do NOT claim `kiviTuner` supports live ECU flashing or physical J2534/CAN connections.
