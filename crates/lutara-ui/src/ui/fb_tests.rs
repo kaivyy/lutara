@@ -114,4 +114,97 @@ mod fb1_typography_tests {
         assert_eq!(scene1.command_count(), scene2.command_count());
         assert_eq!(scene1.image_bytes(), scene2.image_bytes());
     }
+
+    #[test]
+    fn fb1_unicode_missing_glyph_and_monospace_alignment_stay_deterministic() {
+        struct MonoGrid;
+        impl DataGridSource for MonoGrid {
+            fn row_count(&self) -> usize {
+                2
+            }
+            fn col_count(&self) -> usize {
+                2
+            }
+            fn column(&self, col: usize) -> GridColumn {
+                GridColumn::new(if col == 0 { "Hex" } else { "Unicode" }, 110)
+            }
+            fn cell(&self, row: usize, col: usize, out: &mut CellContent<'_>) {
+                match (row, col) {
+                    (0, 0) => {
+                        out.set_text("00 0F FF");
+                    }
+                    (0, 1) => {
+                        out.set_text("Ω · 100%");
+                    }
+                    (1, 0) => {
+                        out.set_text("11 22 33");
+                    }
+                    _ => {
+                        out.set_text("μs · ok");
+                    }
+                }
+            }
+        }
+
+        let mut engine = TextEngine::new(TEST_FONT, "IBM Plex Sans").expect("load test font");
+        let bounds = Rect::new(0, 0, 360, 220);
+        let mut ui = Ui::default();
+        ui.set_measured_view(
+            Column::new("fb1_u", bounds)
+                .data_grid(
+                    DataGrid::new("mg", "Mono", Arc::new(MonoGrid))
+                        .font_family("MissingMonoFamily")
+                        .height(100),
+                )
+                .hex_view(
+                    HexView::new(
+                        "mh",
+                        "MonoHex",
+                        Arc::new(BytesHexSource::new([0x00, 0x41, 0x7E, 0xFF].repeat(8))),
+                    )
+                    .font_family("MissingMonoFamily")
+                    .height(100),
+                ),
+            &mut engine,
+        );
+        let mut s1 = Scene::default();
+        engine.append_ui_sync(&mut s1, &mut ui).expect("frame 1");
+        let (e1, bytes1, r1, _) = engine.mask_stats();
+        let mut s2 = Scene::default();
+        engine.append_ui_sync(&mut s2, &mut ui).expect("frame 2");
+        let (e2, bytes2, r2, _) = engine.mask_stats();
+        assert_eq!((e1, bytes1, r1), (e2, bytes2, r2));
+        assert_eq!(s1.command_count(), s2.command_count());
+
+        // Missing glyph (Private Use Area U+E000) reports a structured InvalidData error cleanly.
+        struct MissingGlyphGrid;
+        impl DataGridSource for MissingGlyphGrid {
+            fn row_count(&self) -> usize {
+                1
+            }
+            fn col_count(&self) -> usize {
+                1
+            }
+            fn column(&self, _col: usize) -> GridColumn {
+                GridColumn::new("Bad", 80)
+            }
+            fn cell(&self, _row: usize, _col: usize, out: &mut CellContent<'_>) {
+                out.set_text("\u{E000}");
+            }
+        }
+        let mut bad_ui = Ui::default();
+        bad_ui.set_measured_view(
+            Column::new("fb1_bad", bounds).data_grid(
+                DataGrid::new("bg", "BadGrid", Arc::new(MissingGlyphGrid))
+                    .font_family("MissingMonoFamily")
+                    .height(80),
+            ),
+            &mut engine,
+        );
+        let mut s_bad = Scene::default();
+        let err = engine
+            .append_ui_sync(&mut s_bad, &mut bad_ui)
+            .expect_err("missing glyph must surface structured error");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    }
 }

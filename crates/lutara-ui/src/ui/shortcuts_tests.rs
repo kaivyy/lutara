@@ -91,7 +91,7 @@ fn chord_labels_format_cross_platform_for_discovery() {
     assert_eq!(map.label_for("settings", false).as_deref(), Some("Ctrl+,"));
     assert_eq!(map.label_for("help", false).as_deref(), Some("F1"));
     assert_eq!(map.label_for("escape", true).as_deref(), Some("Esc"));
-    assert_eq!(ShortcutKey::char(' ').is_none(), true);
+    assert!(ShortcutKey::char(' ').is_none());
 }
 
 #[test]
@@ -308,4 +308,60 @@ fn key_undo_redo_routes_exact_once_to_bound_command_or_falls_back_to_shortcut() 
     assert!(ui.has_escape_shortcut());
     ui.set_shortcuts(ShortcutMap::new());
     assert!(!ui.has_escape_shortcut());
+}
+
+#[test]
+fn paste_and_inline_grid_hex_focus_do_not_duplicate_or_steal_shortcuts() {
+    use std::sync::Arc;
+    struct EditableGrid;
+    impl crate::DataGridSource for EditableGrid {
+        fn row_count(&self) -> usize {
+            2
+        }
+        fn col_count(&self) -> usize {
+            1
+        }
+        fn column(&self, _col: usize) -> crate::GridColumn {
+            crate::GridColumn::new("Val", 100).editable()
+        }
+        fn cell(&self, _row: usize, _col: usize, out: &mut crate::CellContent<'_>) {
+            out.set_text("12.0");
+        }
+    }
+
+    let mut ui = Ui::default();
+    ui.set_shortcuts(standard_app_shortcuts());
+    ui.set_view(
+        Column::new("root", Rect::new(0, 0, 320, 260))
+            .text_input(TextInput::new("ti", "Input", "abc"))
+            .data_grid(crate::DataGrid::new("g", "Grid", Arc::new(EditableGrid)).height(100)),
+    );
+
+    // Focus TextInput and paste: arrives through Input::Paste without triggering ShortcutMap paste.
+    let _ = ui.dispatch(Input::Key(Key::Tab, KeyState::Down));
+    let _ = ui.dispatch(Input::Paste("XYZ"));
+    assert_eq!(ui.take_command_shortcut(), None);
+    let _ = ui.dispatch(Input::chord(
+        ShortcutChord::primary('v').unwrap(),
+        KeyState::Down,
+    ));
+    assert_eq!(
+        ui.take_command_shortcut(),
+        None,
+        "focused editor must prevent global Ctrl+V double execution"
+    );
+
+    // Focus cancel (simulated window focus loss) preserves command map and emits nothing spurious.
+    let _ = ui.dispatch(Input::Cancel);
+    assert_eq!(ui.take_command_shortcut(), None);
+    assert_eq!(ui.take_shortcut(), None);
+
+    // After leaving text focus, global shortcut dispatches cleanly exact-once.
+    let _ = ui.dispatch(Input::Key(Key::Tab, KeyState::Down));
+    let _ = ui.dispatch(Input::chord(
+        ShortcutChord::primary('o').unwrap(),
+        KeyState::Down,
+    ));
+    assert_eq!(ui.take_command_shortcut(), Some("open"));
+    assert_eq!(ui.take_command_shortcut(), None);
 }
