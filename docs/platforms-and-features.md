@@ -104,8 +104,11 @@ Calendar and search compositions use the default logic profile. Their child role
 Development-only attributed notes use the default logic profile and existing
 text-enabled renderer profiles. Linux and Windows share the multiline AccessKit
 mapping. Physical IME, screen readers and window-specific file drops require live
-testing. Windows qualification is suspended pending confirmed credential rotation,
-verified SSH authentication and, for interactive presentation, a matching session.
+testing. Windows Session `0` downstream `kiviTuner` (`=0.1.0-dev.8` `desktop-cpu` + `visualization`)
+GNU and native MSVC qualification passed (`WorkingSetPrivate` idle `3.99/4.01 MiB`, `GPU = 0 B`,
+`12/12` `max_rgb_delta=0` parity, `85/85` pilot + `534/534` core domain tests). Interactive
+Windows Console Session `1+` presentation remains `BLOCKED` where SSH runs in Session `0`
+under a different account SID from the active Console session (`SID_MATCH=False`).
 
 ## Platform Strategy Note (2026-12-22 Rune Re-Audit)
 
