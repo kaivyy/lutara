@@ -80,13 +80,16 @@ pub(super) fn map_primary_shortcut(
     shift: bool,
     is_macos: bool,
 ) -> Option<Key> {
-    match ch.to_ascii_lowercase().as_str() {
-        "a" if editing => Some(Key::SelectAll),
-        "c" if editing => Some(Key::Copy),
-        "x" if editing => Some(Key::Cut),
-        "z" if shift => Some(Key::Redo),
-        "z" => Some(Key::Undo),
-        "y" if !is_macos => Some(Key::Redo),
+    if ch.len() != 1 {
+        return None;
+    }
+    match ch.as_bytes()[0].to_ascii_lowercase() {
+        b'a' if editing => Some(Key::SelectAll),
+        b'c' if editing => Some(Key::Copy),
+        b'x' if editing => Some(Key::Cut),
+        b'z' if shift => Some(Key::Redo),
+        b'z' => Some(Key::Undo),
+        b'y' if !is_macos => Some(Key::Redo),
         _ => None,
     }
 }

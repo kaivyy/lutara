@@ -336,7 +336,8 @@ impl LineChart {
                 &baseline
             };
             let bot_alpha = if self.stacked { (fa / 3).max(16) } else { 4 };
-            sdf::draw_smooth_area(
+            sdf::draw_smooth_area_cached(
+                ctx.text,
                 ctx.scene,
                 ctx.clip,
                 plot,
@@ -351,7 +352,15 @@ impl LineChart {
         // Paint silky anti-aliased strokes and optional data dots.
         for (si, s) in self.series.iter().enumerate() {
             let sw = s.stroke_width.unwrap_or(self.stroke_width);
-            sdf::draw_smooth_polyline(ctx.scene, ctx.clip, plot, &curves[si], sw, s.color);
+            sdf::draw_smooth_polyline_cached(
+                ctx.text,
+                ctx.scene,
+                ctx.clip,
+                plot,
+                &curves[si],
+                sw,
+                s.color,
+            );
             if self.show_dots {
                 for &(px, py) in &raw_pts[si] {
                     let ix = px.round() as i32;

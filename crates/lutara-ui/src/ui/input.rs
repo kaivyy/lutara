@@ -765,7 +765,13 @@ impl Ui {
             Input::PointerDown { x, y } => return self.handle_pointer_down(x, y),
             Input::PointerUp { x, y } => return self.handle_pointer_up(x, y),
             Input::Key(key @ (Key::Tab | Key::BackTab), KeyState::Down) => {
-                let mut controls: Vec<ElementId> = Vec::new();
+                let has_collections = self
+                    .layout
+                    .groups
+                    .iter()
+                    .any(|g| g.collection_row.is_some());
+                let mut controls: Vec<ElementId> =
+                    Vec::with_capacity(self.layout.nodes.len().min(64));
                 for node in self.layout.nodes.iter().filter(|node| node.available()) {
                     if matches!(
                         &node.leaf.appearance,
@@ -785,7 +791,8 @@ impl Ui {
                     {
                         continue;
                     }
-                    if node.leaf.id.is_collection()
+                    if has_collections
+                        && node.leaf.id.is_collection()
                         && self.collection_entry_row(node.group).is_some()
                     {
                         continue;
@@ -793,25 +800,27 @@ impl Ui {
                     // Keep ordinary Tab traversal O(1) per collection: only the active
                     // row (and its nested controls) participates in the Tab sequence.
                     let mut excluded = false;
-                    let mut cursor = Some(node.group);
-                    let mut row_group = None;
-                    while let Some(g_idx) = cursor {
-                        let g = &self.layout.groups[g_idx];
-                        if row_group.is_none() && g.collection_row.is_some() {
-                            row_group = Some(g_idx);
-                        }
-                        if let Some(owner_idx) = g.owner
-                            && self.layout.nodes[owner_idx].leaf.id.is_collection()
-                        {
-                            if let Some(rg) = row_group
-                                && self.collection_entry_row(g_idx) != Some(rg)
-                            {
-                                excluded = true;
-                                break;
+                    if has_collections {
+                        let mut cursor = Some(node.group);
+                        let mut row_group = None;
+                        while let Some(g_idx) = cursor {
+                            let g = &self.layout.groups[g_idx];
+                            if row_group.is_none() && g.collection_row.is_some() {
+                                row_group = Some(g_idx);
                             }
-                            row_group = None;
+                            if let Some(owner_idx) = g.owner
+                                && self.layout.nodes[owner_idx].leaf.id.is_collection()
+                            {
+                                if let Some(rg) = row_group
+                                    && self.collection_entry_row(g_idx) != Some(rg)
+                                {
+                                    excluded = true;
+                                    break;
+                                }
+                                row_group = None;
+                            }
+                            cursor = g.parent;
                         }
-                        cursor = g.parent;
                     }
                     if !excluded {
                         controls.push(node.leaf.id);

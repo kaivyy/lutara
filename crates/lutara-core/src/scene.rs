@@ -537,6 +537,58 @@ impl Scene {
     /// Maximum number of local analytic accents admitted per scene.
     pub const MAX_ACCENTS: usize = 64;
 
+    /// Clear all recorded commands while retaining allocated capacity for warm-frame reuse.
+    pub fn clear(&mut self) {
+        #[cfg(feature = "viewport-3d")]
+        self.viewports.clear();
+        self.accents = 0;
+        self.custom_shaders = 0;
+        self.external_surfaces = 0;
+        self.active_spatial = 0;
+        self.motion.clear();
+        self.image_bytes = 0;
+        self.blur_layer_open = false;
+        if let Some(d) = &mut self.diagnostics {
+            d.clear();
+        }
+        if let Some(g) = &mut self.spatial_groups {
+            g.clear();
+        }
+        if let Some(ids) = &mut self.paint_spatial {
+            ids.clear();
+        }
+        self.paint.clear();
+    }
+
+    /// Release excess retained capacity after transient scene spikes.
+    pub fn trim_to_fit(&mut self) {
+        #[cfg(feature = "viewport-3d")]
+        self.viewports.shrink_to_fit();
+        self.motion.shrink_to_fit();
+        if let Some(d) = &mut self.diagnostics {
+            if d.is_empty() {
+                self.diagnostics = None;
+            } else {
+                d.shrink_to_fit();
+            }
+        }
+        if let Some(g) = &mut self.spatial_groups {
+            if g.is_empty() {
+                self.spatial_groups = None;
+            } else {
+                g.shrink_to_fit();
+            }
+        }
+        if let Some(ids) = &mut self.paint_spatial {
+            if ids.is_empty() {
+                self.paint_spatial = None;
+            } else {
+                ids.shrink_to_fit();
+            }
+        }
+        self.paint.shrink_to_fit();
+    }
+
     pub(crate) fn push_paint(&mut self, cmd: Paint) {
         if self.active_spatial != 0 {
             let ids = self

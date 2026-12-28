@@ -506,7 +506,10 @@ impl Desktop<'_> {
                 &mut self.ui,
             )
         }
-        if let Some(id) = self.ui.dispatch(input) {
+        let is_pointer_move = matches!(input, Input::PointerMove { .. });
+        let activated = self.ui.dispatch(input);
+        let ui_changed = activated.is_some() || self.ui.needs_redraw();
+        if let Some(id) = activated {
             self.activate.call(id, &mut self.ui);
             if self.trace {
                 eprintln!("activation {id:?}");
@@ -514,7 +517,9 @@ impl Desktop<'_> {
         }
         self.sync_ime();
         self.sync_cursor();
-        self.sync_accessibility();
+        if !is_pointer_move || ui_changed {
+            self.sync_accessibility();
+        }
     }
 
     fn stop(&mut self, event_loop: &ActiveEventLoop, error: String) {
@@ -853,7 +858,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 live.viewport_changed = true;
                 self.sync_window_state(None);
                 #[cfg(feature = "accessibility")]
-                if let Some(live) = &mut self.live {
+                if let Some(live) = &mut self.live
+                    && live.a11y.is_active()
+                {
                     let (outer, inner) =
                         window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
                     live.a11y.set_bounds(outer, inner);
@@ -871,7 +878,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 live.viewport_changed = true;
                 self.sync_window_state(None);
                 #[cfg(feature = "accessibility")]
-                if let Some(live) = &mut self.live {
+                if let Some(live) = &mut self.live
+                    && live.a11y.is_active()
+                {
                     let (outer, inner) =
                         window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
                     live.a11y.set_bounds(outer, inner);
@@ -892,7 +901,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     Some([lp.x.round() as i32, lp.y.round() as i32]),
                 );
                 #[cfg(feature = "accessibility")]
-                {
+                if live.a11y.is_active() {
                     let (outer, inner) =
                         window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
                     live.a11y.set_bounds(outer, inner);
