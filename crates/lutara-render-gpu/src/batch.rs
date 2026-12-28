@@ -20,6 +20,7 @@ pub(crate) struct Batch {
     pub(crate) paint_count: usize,
     pub(crate) unique_masks: usize,
     pub(crate) image_bytes: usize,
+    pub(crate) clear_color: Option<Color>,
     pub(crate) accents: Vec<std::ops::Range<u32>>,
     pub(crate) customs: Vec<custom::CustomDrawSlot>,
     pub(crate) externals: Vec<custom::ExternalDrawSlot>,
@@ -85,6 +86,7 @@ impl Batch {
         self.paint_count = 0;
         self.unique_masks = 0;
         self.image_bytes = 0;
+        self.clear_color = None;
         self.trim_diff_caches();
     }
 
@@ -145,6 +147,7 @@ impl Batch {
         self.customs.clear();
         self.externals.clear();
         self.unique_masks = 0;
+        self.clear_color = None;
 
         let cmds = scene_paint(scene);
         self.paint_count = cmds.len();
@@ -208,7 +211,7 @@ impl Batch {
                             [size[0] as f32, size[1] as f32],
                         ));
                     }
-                    ([0.0; 4], Color(0, 0, 0, 0), [0.0; 4], [0; 3], [0.0; 3])
+                    continue;
                 }
                 Paint::Effect {
                     effect: Effect::LayerEnd,
@@ -218,9 +221,35 @@ impl Batch {
                     if let Some((job_idx, _, _)) = active_layer.take() {
                         self.plan.close_layer(job_idx, index);
                     }
-                    ([0.0; 4], Color(0, 0, 0, 0), [0.0; 4], [0; 3], [0.0; 3])
+                    continue;
                 }
                 Paint::Solid(bounds, color) => {
+                    let is_motion = self.motion_indices.binary_search(&slot).is_ok();
+                    #[cfg(feature = "viewport-3d")]
+                    let is_port = scene.placements().iter().any(|p| p.index == slot);
+                    #[cfg(not(feature = "viewport-3d"))]
+                    let is_port = false;
+                    if !is_port && !is_motion && active_layer.is_none() {
+                        if color.3 == 0 {
+                            continue;
+                        }
+                        if sid == 0 {
+                            let [l, t, r, b] = bounds.edges().map(physical);
+                            if r <= 0.0 || b <= 0.0 || l >= width as f32 || t >= height as f32 {
+                                continue;
+                            }
+                            if slot == 0
+                                && color.3 == 255
+                                && l <= 0.0
+                                && t <= 0.0
+                                && r >= width as f32
+                                && b >= height as f32
+                            {
+                                self.clear_color = Some(*color);
+                                continue;
+                            }
+                        }
+                    }
                     (logical_screen(*bounds), *color, [0.0; 4], [0; 3], [0.0; 3])
                 }
                 Paint::Effect {
@@ -236,6 +265,31 @@ impl Batch {
                     radius,
                     color,
                 } => {
+                    let is_motion = self.motion_indices.binary_search(&slot).is_ok();
+                    if !is_motion && active_layer.is_none() && sid == 0 {
+                        let [vl, vt, vr, vb] = visible.edges().map(physical);
+                        if vr <= 0.0 || vb <= 0.0 || vl >= width as f32 || vt >= height as f32 {
+                            match cmd {
+                                Paint::Effect {
+                                    effect: Effect::Backdrop(_, _),
+                                    ..
+                                } => {}
+                                _ => continue,
+                            }
+                        }
+                    }
+                    if !is_motion && matches!(cmd, Paint::Rounded { .. }) && color.3 == 0 {
+                        continue;
+                    }
+                    if !is_motion
+                        && let Paint::Effect {
+                            effect: Effect::Shadow(_) | Effect::Border(_),
+                            ..
+                        } = cmd
+                        && color.3 == 0
+                    {
+                        continue;
+                    }
                     let [l, t, r, b] = bounds.edges().map(physical);
                     let [vl, vt, vr, vb] = visible.edges().map(physical);
                     let hx = (r - l) * 0.5;
@@ -419,15 +473,16 @@ impl Batch {
                         }
                         let g_idx = (self.compact_glyphs.len() / COMPACT_GLYPH_BYTES) as u32;
                         let before_quad = (self.quads.len() / QUAD_BYTES) as u32;
-                        for value in screen {
-                            self.compact_glyphs.extend_from_slice(&value.to_le_bytes());
+                        let mut gbuf = [0u8; COMPACT_GLYPH_BYTES];
+                        for (i, value) in screen.into_iter().enumerate() {
+                            gbuf[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
                         }
-                        self.compact_glyphs.extend_from_slice(&offset.to_le_bytes());
+                        gbuf[16..20].copy_from_slice(&offset.to_le_bytes());
                         let wh = (mw & 0xFFFF) | ((mh & 0xFFFF) << 16);
-                        self.compact_glyphs.extend_from_slice(&wh.to_le_bytes());
+                        gbuf[20..24].copy_from_slice(&wh.to_le_bytes());
                         let style_spatial = (style_idx & 63) | (u32::from(sid) << 8);
-                        self.compact_glyphs
-                            .extend_from_slice(&style_spatial.to_le_bytes());
+                        gbuf[24..28].copy_from_slice(&style_spatial.to_le_bytes());
+                        self.compact_glyphs.extend_from_slice(&gbuf);
                         if let Some(last) = self.glyph_runs.last_mut()
                             && last.before_quad == before_quad
                             && last.end == g_idx
@@ -483,17 +538,19 @@ impl Batch {
             if let Some(slot_ref) = self.quad_index_map.get_mut(slot) {
                 *slot_ref = quad_idx;
             }
-            for value in screen.into_iter().chain(uv) {
-                self.quads.extend_from_slice(&value.to_le_bytes());
+            let mut qbuf = [0u8; QUAD_BYTES];
+            for (i, value) in screen.into_iter().chain(uv).enumerate() {
+                qbuf[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
             }
             let Color(r, g, b, a) = color;
-            self.quads.extend_from_slice(&[r, g, b, a]);
-            for value in mask {
-                self.quads.extend_from_slice(&value.to_le_bytes());
+            qbuf[32..36].copy_from_slice(&[r, g, b, a]);
+            for (i, value) in mask.into_iter().enumerate() {
+                qbuf[36 + i * 4..40 + i * 4].copy_from_slice(&value.to_le_bytes());
             }
-            for value in corner {
-                self.quads.extend_from_slice(&value.to_le_bytes());
+            for (i, value) in corner.into_iter().enumerate() {
+                qbuf[48 + i * 4..52 + i * 4].copy_from_slice(&value.to_le_bytes());
             }
+            self.quads.extend_from_slice(&qbuf);
         }
         self.image_bytes = image_offset;
         Ok(reusable)

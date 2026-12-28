@@ -292,6 +292,8 @@ struct GlyphRun {
 struct SceneRenderer {
     #[cfg(feature = "viewport-3d")]
     ports: Vec<viewport::Renderer>,
+    #[cfg(feature = "viewport-3d")]
+    viewport_pipelines: Option<Arc<viewport::ViewportPipelines>>,
     device: w::Device,
     queue: w::Queue,
     policy: DevicePolicyInfo,
@@ -305,8 +307,11 @@ struct SceneRenderer {
     custom: Option<Box<custom::CustomCache>>,
     external: Option<Box<custom::ExternalCompositor>>,
     quads: Option<w::Buffer>,
+    quads_shrink: lutara_core::StagedShrink,
     compact_glyphs: Option<w::Buffer>,
+    glyphs_shrink: lutara_core::StagedShrink,
     masks: Option<w::Buffer>,
+    masks_shrink: lutara_core::StagedShrink,
     spatial_buf: w::Buffer,
     spatial_cache: [u8; SPATIAL_TABLE_BYTES],
     style_buf: Option<w::Buffer>,
@@ -499,6 +504,7 @@ impl Renderer {
     }
     pub fn motion_changed(&mut self, scene: &Scene) {
         self.scene.update_colors(scene);
+        let _ = self.scene.update_spatial_offsets(scene);
     }
 
     pub fn update_spatial_offsets(&mut self, scene: &Scene) -> usize {

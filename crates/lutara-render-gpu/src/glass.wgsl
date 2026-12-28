@@ -204,11 +204,14 @@ fn eval_liquid(
     let rim_lip=select(0.,gauss1(depth_in-0.32,0.38)*0.09,rim_w>0.001);
     let rim_spec=rim_core*(0.52*pow(facing,2.6)+0.22*pow(away,3.0))*spec_mul;
     // Outward ambient color pickup along curved rim (zero extra textures).
-    let look=min(p1*0.65,14.);
-    let seen=backdrop(local+way*look,size,stride).rgb;
-    let seen_max=max(max(seen.r,seen.g),seen.b);
-    let bounce=mix(vec3f(1.),seen/max(seen_max,0.001),smoothstep(0.12,0.55,seen_max)*0.65);
-    let rim_tint=mix(vec3f(1.),bounce,clamp(down*0.55+right*0.35,0.,0.75));
+    var rim_tint=vec3f(1.);
+    if rim_w>0.001 && p5>0. {
+        let look=min(p1*0.65,14.);
+        let seen=backdrop(local+way*look,size,stride).rgb;
+        let seen_max=max(max(seen.r,seen.g),seen.b);
+        let bounce=mix(vec3f(1.),seen/max(seen_max,0.001),smoothstep(0.12,0.55,seen_max)*0.65);
+        rim_tint=mix(vec3f(1.),bounce,clamp(down*0.55+right*0.35,0.,0.75));
+    }
     // Warm lower-edge caustic gathering inside the bottom bevel.
     let depth_norm=clamp(1.-height_val,0.,1.);
     let caustic=vec3f(1.,0.92,0.85)*(smoothstep(0.68,0.98,depth_norm)*down*0.16*spec_mul*p5);

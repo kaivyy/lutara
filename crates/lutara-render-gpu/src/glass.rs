@@ -383,15 +383,45 @@ impl Compositor {
         }
     }
     fn prepare(&mut self, device: &w::Device, masks: &w::Buffer, need: Sizes) {
-        if let Some(p) = self.pool.as_ref()
-            && p.masks == *masks
+        if let Some(p) = self.pool.as_mut()
             && p.sizes.fits(need)
         {
             match self
                 .shrink
                 .evaluate(p.sizes.bytes() as usize, need.bytes() as usize)
             {
-                ShrinkAction::Keep => return,
+                ShrinkAction::Keep => {
+                    if p.masks == *masks {
+                        return;
+                    }
+                    // Textures still fit; rebind only the storage buffer without reallocating textures.
+                    let entries = [
+                        w::BindGroupEntry {
+                            binding: 0,
+                            resource: masks.as_entire_binding(),
+                        },
+                        w::BindGroupEntry {
+                            binding: 1,
+                            resource: w::BindingResource::TextureView(&p.capture_view),
+                        },
+                        w::BindGroupEntry {
+                            binding: 2,
+                            resource: w::BindingResource::TextureView(&p.reduced),
+                        },
+                    ];
+                    let bind = |pipe: &w::RenderPipeline, count| {
+                        device.create_bind_group(&w::BindGroupDescriptor {
+                            label: Some("Lutara backdrop inputs"),
+                            layout: &pipe.get_bind_group_layout(0),
+                            entries: &entries[..count],
+                        })
+                    };
+                    p.down = bind(&self.down, 2);
+                    p.glass = bind(&self.glass, 3);
+                    p.fg_blur = bind(&self.fg_blur, 3);
+                    p.masks = masks.clone();
+                    return;
+                }
                 ShrinkAction::Grow | ShrinkAction::Shrink => {}
             }
         } else {
@@ -559,14 +589,10 @@ impl Compositor {
                         base(encoder, start..l_start, None);
                         passes += 1;
                     }
-                    start = (l_end + 1).min(count);
+                    start = l_end.min(count);
                     let c = job.crop;
                     // 1) Render isolated foreground commands into pool.capture (cleared transparent).
-                    base(
-                        encoder,
-                        (l_start + 1)..l_end,
-                        Some((&pool.capture_view, c.size)),
-                    );
+                    base(encoder, l_start..l_end, Some((&pool.capture_view, c.size)));
                     passes += 1;
                     // 2) Box-reduce pool.capture into pool.reduced.
                     {

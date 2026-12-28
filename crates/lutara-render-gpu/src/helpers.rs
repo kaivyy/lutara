@@ -324,38 +324,65 @@ pub(crate) fn upload(
 /// Upload only the minimal 4-byte-aligned changed byte span `[lo..hi]` when the GPU
 /// buffer capacity already fits `data`, falling back to full upload on buffer growth.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) fn upload_partial(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn upload_partial_with_prefix(
     device: &w::Device,
     queue: &w::Queue,
     slot: &mut Option<w::Buffer>,
     data: &[u8],
     prev: &mut Vec<u8>,
     usage: w::BufferUsages,
+    reusable_prefix: usize,
+    shrink: Option<&mut lutara_core::StagedShrink>,
 ) -> (bool, usize, usize) {
     let bytes = data.len() as u64;
-    let grow = slot.as_ref().is_none_or(|buffer| buffer.size() < bytes);
-    if grow {
+    let target_cap = bytes.max(4).next_power_of_two();
+    let cur_cap = slot.as_ref().map_or(0, w::Buffer::size);
+    let action = shrink.map_or(lutara_core::ShrinkAction::Keep, |s| {
+        if cur_cap == 0 {
+            s.reset();
+            lutara_core::ShrinkAction::Grow
+        } else {
+            s.evaluate(cur_cap as usize, bytes.max(4) as usize)
+        }
+    });
+    let reallocate = slot.is_none()
+        || cur_cap < bytes
+        || (action == lutara_core::ShrinkAction::Shrink && target_cap < cur_cap);
+    if reallocate {
         *slot = Some(device.create_buffer(&w::BufferDescriptor {
             label: Some("Lutara frame data"),
-            size: bytes.max(4).next_power_of_two(),
+            size: target_cap,
             usage: usage | w::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
         queue.write_buffer(slot.as_ref().expect("allocated frame buffer"), 0, data);
         prev.clear();
         prev.extend_from_slice(data);
+        if target_cap < cur_cap && prev.capacity() > target_cap as usize * 2 {
+            prev.shrink_to(target_cap as usize);
+        }
         return (true, data.len(), 0);
     }
-    let (lo, hi) = diff_aligned_range(prev, data);
+    let skip = reusable_prefix.min(prev.len()).min(data.len()) & !3;
+    let (rel_lo, rel_hi) = diff_aligned_range(&prev[skip..], &data[skip..]);
+    let lo = skip + rel_lo;
+    let hi = skip + rel_hi;
     if lo < hi {
         queue.write_buffer(
             slot.as_ref().expect("allocated frame buffer"),
             lo as u64,
             &data[lo..hi],
         );
+        if prev.len() == data.len() {
+            prev[lo..hi].copy_from_slice(&data[lo..hi]);
+        } else {
+            prev.truncate(lo);
+            prev.extend_from_slice(&data[lo..]);
+        }
+    } else if prev.len() != data.len() {
+        prev.truncate(data.len());
     }
-    prev.clear();
-    prev.extend_from_slice(data);
     (false, hi.saturating_sub(lo), lo)
 }
 
@@ -366,6 +393,14 @@ pub(crate) fn diff_aligned_range(prev: &[u8], next: &[u8]) -> (usize, usize) {
     }
     let common = prev.len().min(next.len());
     let mut lo = 0usize;
+    let p_chunks = prev[..common].as_chunks::<8>().0;
+    let n_chunks = next[..common].as_chunks::<8>().0;
+    for (pc, nc) in p_chunks.iter().zip(n_chunks.iter()) {
+        if pc != nc {
+            break;
+        }
+        lo += 8;
+    }
     while lo < common && prev[lo] == next[lo] {
         lo += 1;
     }
@@ -374,6 +409,9 @@ pub(crate) fn diff_aligned_range(prev: &[u8], next: &[u8]) -> (usize, usize) {
             return (next.len(), next.len());
         }
         let mut hi = next.len();
+        while hi - lo >= 8 && prev[hi - 8..hi] == next[hi - 8..hi] {
+            hi -= 8;
+        }
         while hi > lo && prev[hi - 1] == next[hi - 1] {
             hi -= 1;
         }

@@ -61,34 +61,14 @@ struct Targets {
     bind: w::BindGroup,
 }
 
-pub(super) struct Renderer {
+pub(super) struct ViewportPipelines {
     pipeline: w::RenderPipeline,
     wire_pipeline: w::RenderPipeline,
     select_pipeline: w::RenderPipeline,
     overlay: w::RenderPipeline,
-    vertices: Option<w::Buffer>,
-    indices: Option<w::Buffer>,
-    params: w::Buffer,
-    tint_buf: w::Buffer,
-    select_tint_buf: w::Buffer,
-    bind: w::BindGroup,
-    wire_bind: Option<w::BindGroup>,
-    select_bind: w::BindGroup,
-    targets: Option<Targets>,
-    current: Option<Viewport>,
-    pub stats: Stats,
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Stats {
-    pub bytes: u64,
-    pub mesh_upload: u64,
-    pub uniform_upload: u64,
-    pub renders: u64,
-    pub resizes: u64,
-}
-
-impl Renderer {
+impl ViewportPipelines {
     pub fn new(device: &w::Device, format: w::TextureFormat) -> Self {
         let module = device.create_shader_module(w::ShaderModuleDescriptor {
             label: Some("Lutara surface"),
@@ -183,6 +163,57 @@ impl Renderer {
         let select_pipeline = make_overlay_pipe("Lutara triangle pick", false);
         drop(wire_mod);
 
+        let overlay = quad_pipeline(
+            device,
+            format,
+            concat!(
+                include_str!("vertex.wgsl"),
+                r#"
+            @group(0) @binding(1) var surface_texture: texture_2d<f32>;
+            @fragment fn viewport_composite(v: Vertex) -> @location(0) vec4f {
+                return textureLoad(surface_texture,vec2i(v.mask_position),0);
+            }"#
+            ),
+            "viewport_composite",
+        );
+        Self {
+            pipeline,
+            wire_pipeline,
+            select_pipeline,
+            overlay,
+        }
+    }
+}
+
+pub(super) struct Renderer {
+    shared: Arc<ViewportPipelines>,
+    vertices: Option<w::Buffer>,
+    indices: Option<w::Buffer>,
+    mesh_scratch: Vec<u8>,
+    vb_shrink: lutara_core::StagedShrink,
+    ib_shrink: lutara_core::StagedShrink,
+    params: w::Buffer,
+    tint_buf: w::Buffer,
+    select_tint_buf: w::Buffer,
+    bind: w::BindGroup,
+    wire_bind: Option<w::BindGroup>,
+    select_bind: w::BindGroup,
+    targets: Option<Targets>,
+    current: Option<Viewport>,
+    pub stats: Stats,
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Stats {
+    pub bytes: u64,
+    pub mesh_upload: u64,
+    pub uniform_upload: u64,
+    pub renders: u64,
+    pub resizes: u64,
+}
+
+impl Renderer {
+    pub fn new(device: &w::Device, shared: Arc<ViewportPipelines>) -> Self {
         let params = device.create_buffer(&w::BufferDescriptor {
             label: Some("Viewport transform"),
             size: 96,
@@ -203,7 +234,7 @@ impl Renderer {
         });
         let bind = device.create_bind_group(&w::BindGroupDescriptor {
             label: Some("Viewport transform bind"),
-            layout: &pipeline.get_bind_group_layout(0),
+            layout: &shared.pipeline.get_bind_group_layout(0),
             entries: &[w::BindGroupEntry {
                 binding: 0,
                 resource: params.as_entire_binding(),
@@ -226,28 +257,14 @@ impl Renderer {
             })
         };
         let wire_bind = None;
-        let select_bind = make_tint_bind(&select_pipeline, &select_tint_buf);
-
-        let overlay = quad_pipeline(
-            device,
-            format,
-            concat!(
-                include_str!("vertex.wgsl"),
-                r#"
-            @group(0) @binding(1) var surface_texture: texture_2d<f32>;
-            @fragment fn viewport_composite(v: Vertex) -> @location(0) vec4f {
-                return textureLoad(surface_texture,vec2i(v.mask_position),0);
-            }"#
-            ),
-            "viewport_composite",
-        );
+        let select_bind = make_tint_bind(&shared.select_pipeline, &select_tint_buf);
         Self {
-            pipeline,
-            wire_pipeline,
-            select_pipeline,
-            overlay,
+            shared,
             vertices: None,
             indices: None,
+            mesh_scratch: Vec::new(),
+            vb_shrink: lutara_core::StagedShrink::default(),
+            ib_shrink: lutara_core::StagedShrink::default(),
             params,
             tint_buf,
             select_tint_buf,
@@ -261,36 +278,41 @@ impl Renderer {
     }
 
     fn mesh(&mut self, device: &w::Device, queue: &w::Queue, geo: &Geometry) {
-        let mut bytes = Vec::with_capacity(Self::packing_bytes(geo));
+        self.mesh_scratch.clear();
+        self.mesh_scratch.reserve(Self::packing_bytes(geo));
         for v in geo.vertices() {
             for n in v.position.into_iter().chain(v.normal) {
-                bytes.extend(n.to_le_bytes())
+                self.mesh_scratch.extend(n.to_le_bytes())
             }
             let lutara_core::Color(r, g, b, a) = v.color;
-            bytes.extend([r, g, b, a])
+            self.mesh_scratch.extend([r, g, b, a])
         }
         upload(
             device,
             queue,
             &mut self.vertices,
-            &bytes,
+            &self.mesh_scratch,
             w::BufferUsages::VERTEX | w::BufferUsages::STORAGE,
             0,
         );
-        self.stats.mesh_upload += bytes.len() as u64;
-        bytes.clear();
+        self.stats.mesh_upload += self.mesh_scratch.len() as u64;
+        self.mesh_scratch.clear();
         for i in geo.indices() {
-            bytes.extend(i.to_le_bytes())
+            self.mesh_scratch.extend(i.to_le_bytes())
         }
         upload(
             device,
             queue,
             &mut self.indices,
-            &bytes,
+            &self.mesh_scratch,
             w::BufferUsages::INDEX | w::BufferUsages::STORAGE,
             0,
         );
-        self.stats.mesh_upload += bytes.len() as u64;
+        self.stats.mesh_upload += self.mesh_scratch.len() as u64;
+        if self.mesh_scratch.capacity() > Self::packing_bytes(geo).saturating_mul(4).max(16 * 1024)
+        {
+            self.mesh_scratch.shrink_to(Self::packing_bytes(geo));
+        }
         self.wire_bind = None;
     }
 
@@ -304,7 +326,7 @@ impl Renderer {
             ];
             self.wire_bind = Some(device.create_bind_group(&w::BindGroupDescriptor {
                 label: Some("Viewport wire positions"),
-                layout: &self.wire_pipeline.get_bind_group_layout(0),
+                layout: &self.shared.wire_pipeline.get_bind_group_layout(0),
                 entries: &std::array::from_fn::<_, 4, _>(|i| w::BindGroupEntry {
                     binding: i as u32,
                     resource: buffers[i].as_entire_binding(),
@@ -336,13 +358,27 @@ impl Renderer {
             self.targets = None;
         }
         let (vb, ib) = Self::capacities(geo);
-        if self.vertices.as_ref().is_some_and(|b| b.size() > vb)
-            || self.indices.as_ref().is_some_and(|b| b.size() > ib)
-        {
+        let shrink_vb = self
+            .vertices
+            .as_ref()
+            .is_some_and(|b| {
+                self.vb_shrink.evaluate(b.size() as usize, vb as usize)
+                    == lutara_core::ShrinkAction::Shrink
+            });
+        let shrink_ib = self
+            .indices
+            .as_ref()
+            .is_some_and(|b| {
+                self.ib_shrink.evaluate(b.size() as usize, ib as usize)
+                    == lutara_core::ShrinkAction::Shrink
+            });
+        if shrink_vb || shrink_ib {
             self.wire_bind = None;
             self.vertices = None;
             self.indices = None;
             self.current = None;
+            self.vb_shrink.reset();
+            self.ib_shrink.reset();
         }
     }
 
@@ -407,7 +443,7 @@ impl Renderer {
             let depth = attachment(DEPTH, w::TextureUsages::empty());
             let bind = d.create_bind_group(&w::BindGroupDescriptor {
                 label: Some("Surface color"),
-                layout: &self.overlay.get_bind_group_layout(0),
+                layout: &self.shared.overlay.get_bind_group_layout(0),
                 entries: &[
                     w::BindGroupEntry {
                         binding: 1,
@@ -487,7 +523,7 @@ impl Renderer {
         let ib = self.indices.as_ref().unwrap();
 
         self.stats.bytes = width as u64 * height as u64 * 8 + vb.size() + ib.size() + 128;
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(&self.shared.pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, vb.slice(..));
         pass.set_index_buffer(ib.slice(..), w::IndexFormat::Uint32);
@@ -496,7 +532,7 @@ impl Renderer {
         if v.wireframe
             && let Some(bind) = &self.wire_bind
         {
-            pass.set_pipeline(&self.wire_pipeline);
+            pass.set_pipeline(&self.shared.wire_pipeline);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..v.mesh.indices().len() as u32, 0..1);
         }
@@ -504,7 +540,7 @@ impl Renderer {
         if let Some(tri) = v.selected_triangle {
             let start = u32::try_from(tri.saturating_mul(3)).unwrap_or(u32::MAX);
             if start.saturating_add(3) <= v.mesh.indices().len() as u32 {
-                pass.set_pipeline(&self.select_pipeline);
+                pass.set_pipeline(&self.shared.select_pipeline);
                 pass.set_bind_group(0, &self.select_bind, &[]);
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), w::IndexFormat::Uint32);
@@ -515,7 +551,7 @@ impl Renderer {
     }
 
     pub fn composite(&self, pass: &mut w::RenderPass<'_>, index: u32) {
-        pass.set_pipeline(&self.overlay);
+        pass.set_pipeline(&self.shared.overlay);
         pass.set_bind_group(0, &self.targets.as_ref().unwrap().bind, &[]);
         pass.draw(0..6, index..index + 1);
     }

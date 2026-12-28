@@ -161,6 +161,10 @@ impl CustomCache {
             .count()
     }
 
+    pub fn bytes(&self) -> u64 {
+        self.uniform_buf.size()
+    }
+
     pub fn ensure_pipeline(
         &mut self,
         device: &w::Device,
@@ -305,6 +309,7 @@ impl CustomCache {
 
 struct RegisteredSurface {
     revision: u64,
+    size: Option<[u32; 2]>,
     _texture: Option<w::Texture>,
     view: Arc<w::TextureView>,
     bind_group: w::BindGroup,
@@ -414,6 +419,16 @@ impl ExternalCompositor {
         }
     }
 
+    pub fn bytes(&self) -> u64 {
+        let tex_bytes: u64 = self
+            .entries
+            .values()
+            .filter_map(|e| e.size)
+            .map(|[w, h]| u64::from(w) * u64::from(h) * 4)
+            .sum();
+        self.uniform_buf.size() + tex_bytes
+    }
+
     pub fn register_texture_view(
         &mut self,
         device: &w::Device,
@@ -455,6 +470,7 @@ impl ExternalCompositor {
             id,
             RegisteredSurface {
                 revision,
+                size: None,
                 _texture: None,
                 view,
                 bind_group,
@@ -483,12 +499,32 @@ impl ExternalCompositor {
         {
             return Err("invalid external RGBA dimensions or byte length".into());
         }
-        if self
-            .entries
-            .get(&id)
-            .is_some_and(|e| e.revision == revision && !e.zero_copy)
+        if let Some(existing) = self.entries.get_mut(&id)
+            && !existing.zero_copy
         {
-            return Ok(());
+            if existing.revision == revision && existing.size == Some([width, height]) {
+                return Ok(());
+            }
+            if existing.size == Some([width, height])
+                && let Some(tex) = existing._texture.as_ref()
+            {
+                queue.write_texture(
+                    tex.as_image_copy(),
+                    rgba,
+                    w::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(width * 4),
+                        rows_per_image: Some(height),
+                    },
+                    w::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                existing.revision = revision;
+                return Ok(());
+            }
         }
         self.evict_if_needed(id);
         let tex = device.create_texture(&w::TextureDescriptor {
@@ -547,6 +583,7 @@ impl ExternalCompositor {
             id,
             RegisteredSurface {
                 revision,
+                size: Some([width, height]),
                 _texture: Some(tex),
                 view,
                 bind_group,
@@ -598,13 +635,18 @@ impl ExternalCompositor {
         if self
             .entries
             .get(&slot.surface.id)
-            .is_some_and(|e| e.revision != slot.surface.revision)
+            .is_some_and(|e| {
+                e.revision != slot.surface.revision
+                    && (e.zero_copy || slot.surface.fallback.is_none())
+            })
         {
             self.unregister(slot.surface.id);
         }
-        if !self.entries.contains_key(&slot.surface.id)
-            && let Some(img) = &slot.surface.fallback
-        {
+        let needs_rgba_upload = match self.entries.get(&slot.surface.id) {
+            None => true,
+            Some(e) => !e.zero_copy && e.revision != slot.surface.revision,
+        };
+        if needs_rgba_upload && let Some(img) = &slot.surface.fallback {
             let (iw, ih) = img.dimensions();
             let _ = self.register_rgba(
                 device,
