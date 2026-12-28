@@ -40,6 +40,8 @@ const LINE_CACHE_CAP: usize = 512;
 const CHART_MASK_CAP: usize = 64;
 const CHART_MASK_MAX_BYTES: usize = 1024 * 1024;
 
+pub(crate) type ChartMask = (i32, i32, i32, i32, Arc<[u8]>);
+
 struct CachedChartMask {
     ox: i32,
     oy: i32,
@@ -146,7 +148,7 @@ impl TextEngine {
         }
     }
 
-    pub(crate) fn get_chart_mask(&self, key: u64) -> Option<(i32, i32, i32, i32, Arc<[u8]>)> {
+    pub(crate) fn get_chart_mask(&self, key: u64) -> Option<ChartMask> {
         self.chart_masks
             .get(&key)
             .map(|c| (c.ox, c.oy, c.w, c.h, Arc::clone(&c.cov)))

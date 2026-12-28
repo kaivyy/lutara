@@ -316,7 +316,7 @@ pub(super) mod sdf {
         w: usize,
         h: usize,
         cov: Vec<u8>,
-    ) -> Option<(i32, i32, i32, i32, Arc<[u8]>)> {
+    ) -> Option<crate::text::ChartMask> {
         if w == 0 || h == 0 {
             return None;
         }

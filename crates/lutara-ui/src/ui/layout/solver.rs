@@ -359,7 +359,9 @@ fn is_decorative_leaf(leaf: &Leaf) -> bool {
 
 type ScopeKey = (&'static str, Option<u64>, u64);
 
+#[allow(clippy::large_enum_variant)]
 enum ScopeSet {
+    // Stack-only local inside Mount; inline array avoids a HashSet allocation for <= 16 groups.
     Small { items: [ScopeKey; 16], len: usize },
     Large(HashSet<ScopeKey>),
 }

@@ -161,13 +161,15 @@ pub(crate) fn next_device_generation() -> u64 {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+type LossCallback = Mutex<Box<dyn Fn(String) + Send + 'static>>;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn attach_device_error_handlers(
     device: &w::Device,
     lost: Arc<AtomicBool>,
     report_loss: impl Fn(String) + Send + 'static,
 ) {
-    let cb: Arc<Mutex<Box<dyn Fn(String) + Send + 'static>>> =
-        Arc::new(Mutex::new(Box::new(report_loss)));
+    let cb: Arc<LossCallback> = Arc::new(Mutex::new(Box::new(report_loss)));
     let lost_cb = Arc::clone(&lost);
     let cb_lost = Arc::clone(&cb);
     device.set_device_lost_callback(move |reason, detail| {

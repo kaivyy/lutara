@@ -1149,16 +1149,15 @@ fn over_premul(dst: PremultipliedColorU8, sr: u8, sg: u8, sb: u8, sa: u8) -> Pre
 
 impl CpuSurface {
     fn take_layer_pixmap(&mut self, width: u32, height: u32) -> Option<Pixmap> {
-        if let Some(pm) = self.layer_pixmap.take() {
-            if pm.width() >= width
-                && pm.height() >= height
-                && (pm.width() as usize)
-                    .saturating_mul(pm.height() as usize)
-                    .saturating_mul(4)
-                    <= CPU_FX_CAP_BYTES
-            {
-                return Some(pm);
-            }
+        if let Some(pm) = self.layer_pixmap.take()
+            && pm.width() >= width
+            && pm.height() >= height
+            && (pm.width() as usize)
+                .saturating_mul(pm.height() as usize)
+                .saturating_mul(4)
+                <= CPU_FX_CAP_BYTES
+        {
+            return Some(pm);
         }
         Pixmap::new(width, height)
     }
