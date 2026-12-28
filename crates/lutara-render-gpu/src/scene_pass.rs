@@ -1,6 +1,6 @@
 use super::helpers::{
-    begin_pass, bind, bind_glyphs, device_loss_diagnostic, glyph_pipeline, quad_pipeline,
-    sample_os_memory_domains, upload_partial,
+    begin_pass, bind, bind_glyphs, glyph_pipeline, quad_pipeline, sample_os_memory_domains,
+    upload_partial,
 };
 use super::*;
 
@@ -24,19 +24,29 @@ impl SceneRenderer {
         let descriptor = device_descriptor_for_policy(label, &policy);
         let (device, queue) = wait_for(adapter.request_device(&descriptor))?
             .map_err(|e| format!("request {BACKEND_NAME} device: {e}"))?;
-        device.set_device_lost_callback(move |reason, detail| {
-            if let Some(message) = device_loss_diagnostic(reason, &detail) {
-                report_loss(message);
-            }
-        });
-        Self::from_device(adapter, device, queue, policy, target, trace)
+        let device_generation = next_device_generation();
+        let device_lost = Arc::new(AtomicBool::new(false));
+        attach_device_error_handlers(&device, Arc::clone(&device_lost), report_loss);
+        Self::from_device(
+            adapter,
+            device,
+            queue,
+            policy,
+            device_generation,
+            device_lost,
+            target,
+            trace,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_device(
         adapter: &w::Adapter,
         device: w::Device,
         queue: w::Queue,
         policy: DevicePolicyInfo,
+        device_generation: u64,
+        device_lost: Arc<AtomicBool>,
         target: w::TextureFormat,
         trace: bool,
     ) -> Result<Self, String> {
@@ -69,6 +79,8 @@ impl SceneRenderer {
             device,
             queue,
             policy,
+            device_generation,
+            device_lost,
             pipeline,
             format: target,
             #[cfg(feature = "viewport-3d")]
@@ -226,6 +238,14 @@ impl SceneRenderer {
         lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
     }
 
+    pub(crate) fn device_generation(&self) -> u64 {
+        self.device_generation
+    }
+
+    pub(crate) fn is_device_lost(&self) -> bool {
+        self.device_lost.load(Ordering::Acquire)
+    }
+
     pub(crate) fn allocator_report_summary(&self) -> Option<AllocatorReportSummary> {
         allocator_report_summary(&self.device)
     }
@@ -239,7 +259,11 @@ impl SceneRenderer {
         rgba: &[u8],
     ) -> Result<(), String> {
         let ext = self.external.get_or_insert_with(|| {
-            Box::new(custom::ExternalCompositor::new(&self.device, self.format))
+            Box::new(custom::ExternalCompositor::new(
+                &self.device,
+                self.format,
+                self.device_generation,
+            ))
         });
         ext.register_rgba(&self.device, &self.queue, id, revision, width, height, rgba)
     }
@@ -257,10 +281,38 @@ impl SceneRenderer {
         revision: u64,
         view: Arc<w::TextureView>,
     ) {
+        let _ = self.register_external_texture_view_for_generation(
+            self.device_generation,
+            id,
+            revision,
+            view,
+        );
+    }
+
+    pub(crate) fn register_external_texture_view_for_generation(
+        &mut self,
+        device_generation: u64,
+        id: u64,
+        revision: u64,
+        view: Arc<w::TextureView>,
+    ) -> Result<(), String> {
+        if self.is_device_lost() {
+            return Err("cannot register external texture view on lost GPU device".into());
+        }
+        if device_generation != self.device_generation {
+            return Err(format!(
+                "stale external texture device generation {device_generation} (active {})",
+                self.device_generation
+            ));
+        }
         let ext = self.external.get_or_insert_with(|| {
-            Box::new(custom::ExternalCompositor::new(&self.device, self.format))
+            Box::new(custom::ExternalCompositor::new(
+                &self.device,
+                self.format,
+                self.device_generation,
+            ))
         });
-        ext.register_texture_view(&self.device, id, revision, view);
+        ext.register_texture_view(&self.device, device_generation, id, revision, view)
     }
 
     /// One packed quad per admitted command. Patch colors and accent records in place.
@@ -579,6 +631,7 @@ impl SceneRenderer {
                 self.external = Some(Box::new(custom::ExternalCompositor::new(
                     &self.device,
                     self.format,
+                    self.device_generation,
                 )));
             }
             self.uploaded_viewport = Some(viewport);

@@ -16,7 +16,7 @@ use super::input_bridge::{drawable_size, sanitized_scale_factor};
 use super::multi_window;
 
 pub(super) enum Wake {
-    Error(String),
+    Error(u64, String),
     #[cfg(feature = "accessibility")]
     Accessibility,
 }
@@ -167,10 +167,13 @@ pub(super) struct Live {
     pub(super) renderer: Option<ActivePresenter>,
     pub(super) lifecycle: ResourceLifecycle,
     pub(super) active_generation: u64,
+    pub(super) scene: Option<Scene>,
+    // Declare `a11y` before `window` so Drop unsubclasses Windows HWND before destroying it.
+    #[cfg(feature = "accessibility")]
+    pub(super) a11y: crate::accessibility::PlatformAccessibility,
     pub(super) window: Arc<Window>,
     pub(super) inner_size: PhysicalSize<u32>,
     pub(super) scale_factor: f64,
-    pub(super) scene: Option<Scene>,
     pub(super) cursor: Option<PhysicalPosition<f64>>,
     pub(super) pending_hover: Option<PhysicalPosition<f64>>,
     pub(super) last_dispatched_cursor: Option<(i32, i32)>,
@@ -186,8 +189,6 @@ pub(super) struct Live {
     pub(super) ime_area: Option<Rect>,
     #[cfg(feature = "native-clipboard")]
     pub(super) clipboard: crate::clipboard::LazyClipboard,
-    #[cfg(feature = "accessibility")]
-    pub(super) a11y: crate::accessibility::PlatformAccessibility,
 }
 
 impl Live {

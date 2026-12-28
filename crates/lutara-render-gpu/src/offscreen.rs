@@ -221,6 +221,35 @@ impl OffscreenRenderer {
         self.0.custom.as_ref().map_or(0, |c| c.pipeline_count())
     }
 
+    pub fn device_generation(&self) -> u64 {
+        self.0.device_generation()
+    }
+
+    pub fn is_device_lost(&self) -> bool {
+        self.0.is_device_lost()
+    }
+
+    pub fn check_external_texture_generation(&mut self, generation: u64) -> Result<(), String> {
+        let tex = self.0.device.create_texture(&super::w::TextureDescriptor {
+            label: Some("Generation check"),
+            size: super::w::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: super::w::TextureDimension::D2,
+            texture_binding_view_dimension: None,
+            format: super::w::TextureFormat::Rgba8Unorm,
+            usage: super::w::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = std::sync::Arc::new(tex.create_view(&Default::default()));
+        self.0
+            .register_external_texture_view_for_generation(generation, 999, 1, view)
+    }
+
     #[doc(hidden)]
     pub fn device_policy(&self) -> super::DevicePolicyInfo {
         self.0.policy

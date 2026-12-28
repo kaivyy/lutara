@@ -312,6 +312,7 @@ struct RegisteredSurface {
 }
 
 pub(super) struct ExternalCompositor {
+    device_generation: u64,
     pipeline: w::RenderPipeline,
     bind_layout: w::BindGroupLayout,
     sampler: w::Sampler,
@@ -322,7 +323,7 @@ pub(super) struct ExternalCompositor {
 }
 
 impl ExternalCompositor {
-    pub fn new(device: &w::Device, format: w::TextureFormat) -> Self {
+    pub fn new(device: &w::Device, format: w::TextureFormat, device_generation: u64) -> Self {
         let bind_layout = device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
             label: Some("Lutara external surface layout"),
             entries: &[
@@ -402,6 +403,7 @@ impl ExternalCompositor {
             mapped_at_creation: false,
         });
         Self {
+            device_generation,
             pipeline,
             bind_layout,
             sampler,
@@ -415,10 +417,17 @@ impl ExternalCompositor {
     pub fn register_texture_view(
         &mut self,
         device: &w::Device,
+        device_generation: u64,
         id: u64,
         revision: u64,
         view: Arc<w::TextureView>,
-    ) {
+    ) -> Result<(), String> {
+        if device_generation != self.device_generation {
+            return Err(format!(
+                "stale external texture device generation {device_generation} (active {})",
+                self.device_generation
+            ));
+        }
         self.evict_if_needed(id);
         let bind_group = device.create_bind_group(&w::BindGroupDescriptor {
             label: Some("Lutara external texture bind"),
@@ -452,6 +461,7 @@ impl ExternalCompositor {
                 zero_copy: true,
             },
         );
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)] // Preserves existing public texture registration API.

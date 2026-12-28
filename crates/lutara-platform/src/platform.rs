@@ -551,6 +551,9 @@ impl Desktop<'_> {
             && let Some(renderer) = &mut live.renderer
         {
             renderer.apply_rest_tier(tier);
+            if tier >= lutara_core::RestTier::GiveBackAll {
+                live.scene = None;
+            }
             if self.trace {
                 eprintln!(
                     "lifecycle trim_tier={tier:?} generation={}",
@@ -582,10 +585,11 @@ impl Desktop<'_> {
         }
         if live.renderer.is_none() {
             let proxy = self.proxy.clone();
+            let generation = live.active_generation;
             let restored = self.presenter.create(
                 Arc::clone(&live.window),
                 Box::new(move |detail| {
-                    let _ = proxy.send_event(Wake::Error(detail));
+                    let _ = proxy.send_event(Wake::Error(generation, detail));
                 }),
                 self.trace,
             )?;
@@ -724,11 +728,14 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             a11y.update_focus(window.has_focus());
             a11y
         };
+        let now = Instant::now();
+        let lifecycle = ResourceLifecycle::new(self.lifecycle_policy, now);
+        let active_generation = lifecycle.generation();
         let proxy = self.proxy.clone();
         let renderer = match self.presenter.create(
             Arc::clone(&window),
             Box::new(move |detail| {
-                let _ = proxy.send_event(Wake::Error(detail));
+                let _ = proxy.send_event(Wake::Error(active_generation, detail));
             }),
             self.trace,
         ) {
@@ -737,9 +744,6 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
         };
         #[cfg(all(target_os = "windows", feature = "accessibility"))]
         window.set_visible(true);
-        let now = Instant::now();
-        let lifecycle = ResourceLifecycle::new(self.lifecycle_policy, now);
-        let active_generation = lifecycle.generation();
         self.closing = false;
         self.live = Some(Live {
             motion_clock: None,
@@ -772,8 +776,8 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        self.dispatch(Input::Cancel);
-        self.live = None;
+        self.close_live(true);
+        self.closing = false;
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, message: Wake) {
@@ -781,7 +785,15 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             return;
         }
         match message {
-            Wake::Error(error) => self.stop(event_loop, error),
+            Wake::Error(generation, error) => {
+                if self
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.active_generation == generation)
+                {
+                    self.stop(event_loop, error);
+                }
+            }
             #[cfg(feature = "accessibility")]
             Wake::Accessibility => {
                 if let Some(live) = &mut self.live {
@@ -893,7 +905,8 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                     live.pending_hover = None;
                     let action = live.lifecycle.on_minimized(now);
                     self.apply_lifecycle_action(action);
-                } else {
+                } else if input_bridge::drawable_size(live.inner_size.width, live.inner_size.height)
+                {
                     let _ = live.lifecycle.on_restored(now);
                     live.active_generation = live.lifecycle.generation();
                     live.viewport_changed = true;

@@ -56,11 +56,20 @@ pub(super) mod shared_gpu {
     }
 
     pub(super) struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
+    impl Guard {
+        pub(super) fn clear() {
             CTX.with(|c| {
                 *c.borrow_mut() = None;
             });
+        }
+
+        pub(super) fn is_device_lost() -> bool {
+            CTX.with(|c| c.borrow().as_ref().is_some_and(|ctx| ctx.is_device_lost()))
+        }
+    }
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            Self::clear();
         }
     }
 
@@ -74,13 +83,16 @@ pub(super) mod shared_gpu {
         ) -> Result<Self, String> {
             CTX.with(|slot| {
                 let mut guard = slot.borrow_mut();
-                if let Some(ctx) = guard.as_ref() {
+                if let Some(ctx) = guard.as_ref()
+                    && !ctx.is_device_lost()
+                {
                     let renderer = lutara_render_gpu::Renderer::from_shared(ctx, window, trace)?;
                     if trace {
                         eprintln!("shared_gpu_window reused_device=true");
                     }
                     Ok(Self(renderer))
                 } else {
+                    *guard = None;
                     let (ctx, renderer) =
                         lutara_render_gpu::SharedGpuContext::new(window, report_loss, trace)?;
                     *guard = Some(ctx);
@@ -166,6 +178,8 @@ impl Windows<'_> {
             }
         }
         if !self.children.iter().any(|c| c.1) {
+            #[cfg(feature = "desktop-gpu")]
+            shared_gpu::Guard::clear();
             el.exit();
         }
     }
@@ -211,6 +225,8 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 d.close_live(false);
                 *open = false;
                 if !self.children.iter().any(|c| c.1) {
+                    #[cfg(feature = "desktop-gpu")]
+                    shared_gpu::Guard::clear();
                     el.exit();
                 }
             } else if escape || matches!(event, WindowEvent::CloseRequested) {
@@ -232,9 +248,24 @@ impl ApplicationHandler<Wake> for Windows<'_> {
     }
     fn user_event(&mut self, el: &ActiveEventLoop, event: Wake) {
         match event {
-            Wake::Error(message) => {
-                self.error = Some(message);
-                el.exit();
+            Wake::Error(generation, message) => {
+                #[cfg(feature = "desktop-gpu")]
+                let shared_lost = shared_gpu::Guard::is_device_lost();
+                #[cfg(not(feature = "desktop-gpu"))]
+                let shared_lost = false;
+                if shared_lost
+                    || self.children.iter().any(|(_, open, d)| {
+                        *open
+                            && d.live
+                                .as_ref()
+                                .is_some_and(|l| l.active_generation == generation)
+                    })
+                {
+                    #[cfg(feature = "desktop-gpu")]
+                    shared_gpu::Guard::clear();
+                    self.error = Some(message);
+                    el.exit();
+                }
             }
             #[cfg(feature = "accessibility")]
             Wake::Accessibility => {
@@ -339,6 +370,7 @@ struct WindowEntry<'a> {
 fn run_windows_concrete<'a>(
     presenter: PresenterKind,
     entries: Vec<WindowEntry<'a>>,
+    lifecycle_policy: LifecyclePolicy,
     trace: bool,
 ) -> io::Result<()> {
     if entries.len() > 16
@@ -370,7 +402,7 @@ fn run_windows_concrete<'a>(
             size: w.size,
             initial_position: w.initial_position,
             decorations: w.decorations,
-            lifecycle_policy: LifecyclePolicy::default(),
+            lifecycle_policy,
             single_window: false,
             close_requested: false,
             closing: false,
@@ -442,6 +474,17 @@ pub fn run_cpu_windows_with_placement(
     windows: Vec<(CpuWindow<'_>, WindowPlacement)>,
     trace: bool,
 ) -> io::Result<()> {
+    run_cpu_windows_with_policy(windows, LifecyclePolicy::default(), trace)
+}
+
+/// Source-compatible companion to [`run_cpu_windows_with_placement`] with an explicit
+/// [`LifecyclePolicy`].
+#[cfg(feature = "desktop-cpu")]
+pub fn run_cpu_windows_with_policy(
+    windows: Vec<(CpuWindow<'_>, WindowPlacement)>,
+    lifecycle_policy: LifecyclePolicy,
+    trace: bool,
+) -> io::Result<()> {
     let entries = windows
         .into_iter()
         .map(|(w, placement)| WindowEntry {
@@ -458,7 +501,7 @@ pub fn run_cpu_windows_with_placement(
             paint: w.paint,
         })
         .collect();
-    run_windows_concrete(PresenterKind::Cpu, entries, trace)
+    run_windows_concrete(PresenterKind::Cpu, entries, lifecycle_policy, trace)
 }
 
 /// Up to 16 native Linux Vulkan windows sharing one compatible GPU device and queue
@@ -504,6 +547,17 @@ pub fn run_gpu_windows_with_placement(
     windows: Vec<(GpuWindow<'_>, WindowPlacement)>,
     trace: bool,
 ) -> io::Result<()> {
+    run_gpu_windows_with_policy(windows, LifecyclePolicy::default(), trace)
+}
+
+/// Source-compatible companion to [`run_gpu_windows_with_placement`] with an explicit
+/// [`LifecyclePolicy`].
+#[cfg(feature = "desktop-gpu")]
+pub fn run_gpu_windows_with_policy(
+    windows: Vec<(GpuWindow<'_>, WindowPlacement)>,
+    lifecycle_policy: LifecyclePolicy,
+    trace: bool,
+) -> io::Result<()> {
     let _guard = shared_gpu::Guard;
     let entries = windows
         .into_iter()
@@ -521,5 +575,5 @@ pub fn run_gpu_windows_with_placement(
             paint: w.paint,
         })
         .collect();
-    run_windows_concrete(PresenterKind::SharedGpu, entries, trace)
+    run_windows_concrete(PresenterKind::SharedGpu, entries, lifecycle_policy, trace)
 }
