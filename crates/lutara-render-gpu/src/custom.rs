@@ -632,14 +632,9 @@ impl ExternalCompositor {
         if ex <= sx || ey <= sy {
             return InteropStatus::Unsupported;
         }
-        if self
-            .entries
-            .get(&slot.surface.id)
-            .is_some_and(|e| {
-                e.revision != slot.surface.revision
-                    && (e.zero_copy || slot.surface.fallback.is_none())
-            })
-        {
+        if self.entries.get(&slot.surface.id).is_some_and(|e| {
+            e.revision != slot.surface.revision && (e.zero_copy || slot.surface.fallback.is_none())
+        }) {
             self.unregister(slot.surface.id);
         }
         let needs_rgba_upload = match self.entries.get(&slot.surface.id) {

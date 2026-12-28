@@ -223,15 +223,21 @@ impl SceneRenderer {
                 run_start.get_or_insert(base);
             } else if let Some(start) = run_start.take() {
                 let len = base - start;
-                self.queue
-                    .write_buffer(&self.spatial_buf, start as u64, &self.spatial_cache[start..base]);
+                self.queue.write_buffer(
+                    &self.spatial_buf,
+                    start as u64,
+                    &self.spatial_cache[start..base],
+                );
                 uploaded += len;
             }
         }
         if let Some(start) = run_start {
             let end = MAX_SPATIAL_GROUPS * 32;
-            self.queue
-                .write_buffer(&self.spatial_buf, start as u64, &self.spatial_cache[start..end]);
+            self.queue.write_buffer(
+                &self.spatial_buf,
+                start as u64,
+                &self.spatial_cache[start..end],
+            );
             uploaded += end - start;
         }
         uploaded
@@ -625,7 +631,8 @@ impl SceneRenderer {
                         let shared = Arc::clone(self.viewport_pipelines.get_or_insert_with(|| {
                             Arc::new(viewport::ViewportPipelines::new(&self.device, self.format))
                         }));
-                        self.ports.push(viewport::Renderer::new(&self.device, shared));
+                        self.ports
+                            .push(viewport::Renderer::new(&self.device, shared));
                     }
                     for (slot_idx, &(_, placement_idx, size)) in self.batch.ports.iter().enumerate()
                     {

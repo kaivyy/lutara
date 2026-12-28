@@ -358,20 +358,14 @@ impl Renderer {
             self.targets = None;
         }
         let (vb, ib) = Self::capacities(geo);
-        let shrink_vb = self
-            .vertices
-            .as_ref()
-            .is_some_and(|b| {
-                self.vb_shrink.evaluate(b.size() as usize, vb as usize)
-                    == lutara_core::ShrinkAction::Shrink
-            });
-        let shrink_ib = self
-            .indices
-            .as_ref()
-            .is_some_and(|b| {
-                self.ib_shrink.evaluate(b.size() as usize, ib as usize)
-                    == lutara_core::ShrinkAction::Shrink
-            });
+        let shrink_vb = self.vertices.as_ref().is_some_and(|b| {
+            self.vb_shrink.evaluate(b.size() as usize, vb as usize)
+                == lutara_core::ShrinkAction::Shrink
+        });
+        let shrink_ib = self.indices.as_ref().is_some_and(|b| {
+            self.ib_shrink.evaluate(b.size() as usize, ib as usize)
+                == lutara_core::ShrinkAction::Shrink
+        });
         if shrink_vb || shrink_ib {
             self.wire_bind = None;
             self.vertices = None;
