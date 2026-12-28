@@ -306,3 +306,24 @@ The read-only audit of `anomalyco/rune@6d6ee55d6` reinforces three strict measur
 | `dev.8` candidate (`f61c5ea`) | `237,928` | `2,859,048` (`2.73 MiB`) | `12,582,912` (`12.00 MiB`) | **`15,241,216` (`14.54 MiB`, `0 B` drift)** | `36,143,104` | `32,783,360` | `237,928` / `2,859,048` |
 
 Root cause of earlier `40.65 MiB` (`42,622,976 B`) figure: reproduced 1:1 on `f61c5ea` by running all 5 GPU tests concurrently in one process (`5/5 PASS` in `5.13s`), aggregating `/proc/self/fdinfo` across 5 simultaneous Vulkan contexts. Lavapipe isolated run (`f61c5ea`): `alloc=2,793,216 B`, `reserved=8,388,608 B`, `drm=None`, `alloc_flat=2,793,216 B` (`0 B` drift).
+
+### Phase 5 Selective Optimization & Windows 11 Console Session `1` DX12 `EXP-6` (`8deed72` vs `7e822d4`/`5042a73`)
+
+Measured locally on `perf/phase5-rune-blood-optimization` (`8deed72`, `Cargo.lock` SHA-256 unchanged `351349ce93c1d53ecd364a3aad2bfde2c2952f1474f75fc68cec372bbb7fc674`, `0` unsafe):
+
+| Surface / Workload | Baseline (`5042a73` / `7e822d4`) | Candidate (`8deed72`) | Delta / Notes |
+| --- | --- | --- | --- |
+| Linux CPU `GlobalAlloc` probe (`charts_5x_paint`) | `6,330.45 us` (`682` allocs / `864,611 B`) | `93.79 us` (`65` allocs / `34,715 B`) | `67.50x` faster (SDF mask cache) |
+| Linux CPU probe (`grid_row_at_500_overrides_x1000`) | `554.89 us` | `52.11 us` | `10.65x` faster (`O(log K)` binary search) |
+| Linux CPU probe (`hexview_1g_paint` / `datagrid_100k_paint`) | `3,175.49` / `2,353.65 us` (`10,523` / `3,792` allocs) | `400.10` / `612.40 us` (`11` / `12` allocs) | `7.94x` / `3.84x` faster |
+| Linux CPU probe (`spinner_append_paint` / `warm_set_view_and_paint`) | `140.28` / `253.74 us` (`263` / `549` allocs) | `38.66` / `143.95 us` (`10` / `293` allocs) | `3.63x` / `1.76x` faster |
+| `exp4_cpu_1280x800` (Linux / Windows MSVC) | `6,091 -> 9 us` / `5,794 -> 10 us` (`579.40x`) | `5,944 -> 6 us` (`990.67x`) / `5,828 -> 6 us` (`971.33x`) | `0 B` delta across 17 hazard classes |
+| Intel UHD 630 Vulkan `5x` isolated `exp1` | `logical=237,928 B`, `alloc=2,859,048 B`, `drm=15,241,216 B` | `logical=237,412 B`, `alloc=2,859,048 B`, `drm=15,241,216 B` | `-516 B` logical, `0 B` DRM drift; `exp3_datagrid` `25,368 B` (`60.1%`), `grid100k` `47,644 B` (`68.5%`) |
+| Linux Xvfb `cpu_window_counter` live `Partial` | `render_us=21..25` (full-buffer XRGB copy) | `render_us=14..20`, `convert_us=2..3`, `present_us=3..6` | `buffer.age() == 1` + `present_with_damage`; `5/5` `windowclose` |
+| Windows Session `0` DX12 (`31.0.101.2145`, `5/5` PASS) | `logical=237,928 B`, `alloc_flat=3,473,408 B`, `exp3_datagrid=25,428 B` | `logical=237,412 B`, `alloc_flat=3,473,408 B`, `exp3_datagrid=25,368 B` | `DIFF=True` across `7/7` EXEs (`+0.34%..+0.64%`), deltas `2/1/0` |
+| Windows Session `1` `cpu_window_counter` / `cpu_window_gallery` | `WorkingSetPrivate` `3.09` / `7.57 MiB` (`render_us` `1,745/2,032`) | `3.11` / `7.59 MiB` (`render_us` `1,153/1,148`) | `GPU=0 B`, `0 ms` 5s idle, `-34%..-43%` gallery render |
+| Windows Session `1` DX12 `native_counter` cold / warm | `28.80` / `25.58 MiB` (`gpu_shared` `24.53` / `24.00 MiB`) | `28.58` / `25.52 MiB` (`gpu_shared` `24.53` / `24.00 MiB`) | Cold `ws_peak ~75 MB` vs warm `~62 MB`; warm `cpu5s` `46.87 -> 15.63 ms` |
+| Windows Session `1` DX12 `native_gallery` / `glass` / `gpu_windows` | `29.40` / `30.96` / `30.48 MiB` (`gpu_shared` `31.15` / `28.05` / `29.79 MiB`) | `29.52` / `30.89` / `29.99 MiB` (`gpu_shared` `31.15` / `28.05` / `29.79 MiB`) | `0 ms` 5s idle on `p5`; PNG visual check clean |
+| Paired `kiviTuner` `53252b0` (3-trial medians, Linux CPU) | `=0.1.0-dev.8`, `14,347,016 B` stripped, `VmRSS=16,480 KiB`, `Pss=14,370 KiB` | Patch `8deed72`, `14,381,896 B` (`+0.24%`), `VmRSS=17,160 KiB` (`+4.1%`), `Pss=15,001 KiB` (`+4.4%`) | `explorer` `scroll_p95` `-48.2%..-49.4%`, `sync_layout` `-38.3%`, `heatmap_scroll` p50 `-29.8%`, `resize` p50 `-28.5%`, `split_wave` `-25.9%`, `split_3d` `-22.4%`, `telemetry_20hz` `17,873 -> 13,915 us` (`-22.1%`) |
+
+All Windows memory domains above use `Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate` and `\GPU Process Memory(*)\{Shared Usage,Dedicated Usage,Total Committed}` separately from Linux `VmRSS`/`PSS`, `AllocatorReport`, and DRM residency. Matched Rune `W0/W1` Session `1` comparison remains open under `P5-H`.
