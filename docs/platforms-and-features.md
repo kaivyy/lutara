@@ -104,11 +104,14 @@ Calendar and search compositions use the default logic profile. Their child role
 Development-only attributed notes use the default logic profile and existing
 text-enabled renderer profiles. Linux and Windows share the multiline AccessKit
 mapping. Physical IME, screen readers and window-specific file drops require live
-testing. Windows Session `0` downstream `kiviTuner` (`=0.1.0-dev.8` `desktop-cpu` + `visualization`)
-GNU and native MSVC qualification passed (`WorkingSetPrivate` idle `3.99/4.01 MiB`, `GPU = 0 B`,
-`12/12` `max_rgb_delta=0` parity, `85/85` pilot + `534/534` core domain tests). Interactive
-Windows Console Session `1+` presentation remains `BLOCKED` where SSH runs in Session `0`
-under a different account SID from the active Console session (`SID_MATCH=False`).
+testing. Windows Session `0` and live interactive Console Session `1` downstream `kiviTuner`
+(`=0.1.0-dev.8` `desktop-cpu` + `visualization`, frameless fix `722e987`) GNU and
+native MSVC qualification passed (Session `0` pre-`722e987` `WorkingSetPrivate` idle
+`3.99/4.01 MiB`, `12/12` `max_rgb_delta=0` parity, `534/534` core domain tests;
+Session `1` `sidMatch: true`, `86/86` pilot tests, empty idle `12.18/12.25 MiB`,
+`0.00 ms` 10s idle CPU, `GPU = 0 B`, byte-identical `1280x800` idle PNGs, resize/max/min/restore,
+shortcuts, modals, populated `Pop Out` multi-window, `ExitCode = 0`, `0` residual tasks/procs).
+Interactive Windows DX12 GPU (`desktop-gpu` / `EXP-6`) remains open separately.
 
 ## Platform Strategy Note (2026-12-22 Rune Re-Audit)
 
