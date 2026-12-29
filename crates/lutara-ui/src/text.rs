@@ -1434,7 +1434,10 @@ mod tests {
 
     #[test]
     fn text_caches_distinguish_line_height_enforce_caps_and_verify_chart_masks() {
-        let mut text = TextEngine::new(FONT, "IBM Plex Sans").unwrap();
+        let font = include_bytes!(
+            "../../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+        );
+        let mut text = TextEngine::new(font, "IBM Plex Sans").unwrap();
         let s14 = TextStyle::new(14, Color::rgb(255, 255, 255)).line_height_px(14);
         let s28 = TextStyle::new(14, Color::rgb(255, 255, 255)).line_height_px(28);
         assert_ne!(
@@ -1445,8 +1448,8 @@ mod tests {
             text.measure("Hello", s14, None).1,
             text.measure("Hello", s14, None).1
         );
-        let long_family = "F".repeat(120);
-        let long_style = TextStyle::new(12, Color::rgb(255, 255, 255)).family(long_family);
+        const LONG_FAMILY: &str = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+        let long_style = TextStyle::new(12, Color::rgb(255, 255, 255)).family(LONG_FAMILY);
         let before_bytes = text.measure_cache_bytes;
         let _ = text.measure("skip-cache", long_style, None);
         assert_eq!(text.measure_cache_bytes, before_bytes);
@@ -1466,7 +1469,7 @@ mod tests {
             .unwrap();
             assert!(text.line_cache_bytes <= LINE_CACHE_MAX_BYTES);
         }
-        text.insert_chart_mask((1, 2), 4, 4, (0, 0, 2, 2, Arc::from([255u8; 4])));
+        text.insert_chart_mask((1, 2), 4, 4, 0, 0, 2, 2, Arc::from([255u8; 4]));
         assert!(text.get_chart_mask((1, 2), 4, 4).is_some());
         assert!(text.get_chart_mask((1, 2), 4, 5).is_none());
         assert!(text.get_chart_mask((1, 3), 4, 4).is_none());
