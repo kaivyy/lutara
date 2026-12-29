@@ -518,3 +518,73 @@ pub(crate) fn sample_os_memory_domains() -> (Option<u64>, Option<u64>, Option<u6
         (None, None, None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::diff_aligned_range;
+    use lutara_core::{ShrinkAction, StagedShrink};
+
+    #[test]
+    fn diff_aligned_range_detects_trailing_bytes_and_length_changes() {
+        // Identical slice returns empty span.
+        let same = vec![0xAAu8; 19];
+        assert_eq!(diff_aligned_range(&same, &same), (19, 19));
+
+        // Differing at each of the last 1..=7 trailing bytes (non-8-byte aligned tail).
+        for tail in 1..=7 {
+            let len = 16 + tail;
+            let prev = vec![0x11u8; len];
+            let mut next = prev.clone();
+            next[len - 1] = 0x22;
+            let (lo, hi) = diff_aligned_range(&prev, &next);
+            assert!(lo < len && hi == len, "tail={tail} got ({lo}, {hi})");
+            assert_eq!(lo % 4, 0);
+            assert_eq!(hi, hi.next_multiple_of(4).min(len));
+        }
+
+        // Grow and shrink preserve changed tail span with 4-byte aligned start.
+        let short = vec![1u8; 13];
+        let mut long = vec![1u8; 19];
+        long[17] = 9;
+        let (glo, ghi) = diff_aligned_range(&short, &long);
+        assert!(glo <= 13 && ghi == 19, "grow got ({glo}, {ghi})");
+        assert_eq!(glo % 4, 0);
+
+        let (slo, shi) = diff_aligned_range(&long, &short);
+        assert!(slo <= 13 && shi == 13, "shrink got ({slo}, {shi})");
+        assert_eq!(slo % 4, 0);
+    }
+
+    #[test]
+    fn staged_shrink_with_po2_target_cap_avoids_alternating_thrash() {
+        let mut shrink = StagedShrink::default();
+        let cur_cap = 4096usize;
+        // Raw 2040 bytes has 4096 > 2040 * 2 (would thrash with raw size), but its Po2
+        // target_cap is 2048 (4096 == 2048 * 2), so passing target_cap prevents thrashing.
+        let raw_small = 2040usize;
+        assert!(cur_cap > raw_small * 2);
+        let target_cap_small = raw_small.next_power_of_two();
+        assert_eq!(target_cap_small, 2048);
+        for _ in 0..32 {
+            assert_eq!(
+                shrink.evaluate(cur_cap, target_cap_small),
+                ShrinkAction::Keep
+            );
+            assert_eq!(shrink.evaluate(cur_cap, 4096), ShrinkAction::Keep);
+        }
+        // Strictly smaller Po2 target (1024 vs 4096 -> 4096 > 2048) shrinks after sparse_streak.
+        let small_cap = 513usize.next_power_of_two();
+        assert_eq!(small_cap, 1024);
+        let mut saw_shrink = false;
+        for _ in 0..16 {
+            if shrink.evaluate(cur_cap, small_cap) == ShrinkAction::Shrink {
+                saw_shrink = true;
+                break;
+            }
+        }
+        assert!(
+            saw_shrink,
+            "sustained smaller Po2 target (1024 vs 4096) should shrink"
+        );
+    }
+}

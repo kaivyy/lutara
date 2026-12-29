@@ -22,6 +22,10 @@ pub(super) fn next_presenter_token() -> u64 {
     NEXT_PRESENTER_TOKEN.fetch_add(1, Ordering::Relaxed)
 }
 
+pub(super) fn error_token_matches(active: Option<u64>, incoming: u64) -> bool {
+    active == Some(incoming)
+}
+
 pub(super) enum Wake {
     Error(u64, String),
     #[cfg(feature = "accessibility")]
@@ -204,7 +208,7 @@ pub(super) struct Live {
 
 impl Live {
     pub(super) fn matches_error_token(&self, token: u64) -> bool {
-        self.renderer_token == Some(token)
+        error_token_matches(self.renderer_token, token)
     }
 
     pub(super) fn drawable(&self) -> bool {

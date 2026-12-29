@@ -692,4 +692,30 @@ mod tests {
         plan.reset();
         assert!(!plan.active());
     }
+
+    #[test]
+    fn close_layer_discards_empty_layer_and_preserves_non_empty() {
+        let mut plan = Plan::default();
+        let mut data = Vec::new();
+        let rect = Rect::new(0, 0, 200, 120);
+        let (job_empty, _, _) = plan
+            .push_layer(0, &mut data, (rect, rect, 8), 4, (640, 480, 1.0))
+            .unwrap()
+            .expect("empty layer candidate admitted");
+        assert!(plan.active());
+        plan.close_layer(job_empty, 0);
+        assert!(
+            !plan.active(),
+            "empty layer (start == end) must be discarded cleanly"
+        );
+        assert_eq!(plan.sizes.bytes(), 0);
+
+        let (job_real, _, _) = plan
+            .push_layer(0, &mut data, (rect, rect, 8), 4, (640, 480, 1.0))
+            .unwrap()
+            .expect("real layer admitted");
+        plan.close_layer(job_real, 3);
+        assert!(plan.active());
+        assert_eq!(plan.jobs.len(), 1);
+    }
 }

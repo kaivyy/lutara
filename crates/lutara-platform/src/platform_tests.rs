@@ -294,3 +294,40 @@ fn platform_lifecycle_fields_preserve_reopen_invariants() {
     let recovered = p.sanitize_for_monitors([800, 600], &[mon], Some(mon));
     assert_eq!(recovered, Some([240, 60]));
 }
+
+#[test]
+fn presenter_tokens_are_monotonic_and_fence_stale_errors() {
+    let t1 = presenter::next_presenter_token();
+    let t2 = presenter::next_presenter_token();
+    let t3 = presenter::next_presenter_token();
+    assert!(t1 > 0 && t2 > t1 && t3 > t2);
+
+    // Active renderer matches its own token and rejects stale ones.
+    assert!(presenter::error_token_matches(Some(t1), t1));
+    assert!(!presenter::error_token_matches(Some(t1), t2));
+    // Released renderer (None) rejects every token until restored.
+    assert!(!presenter::error_token_matches(None, t1));
+    // Restored renderer (t2) rejects old t1 and accepts only t2.
+    assert!(!presenter::error_token_matches(Some(t2), t1));
+    assert!(presenter::error_token_matches(Some(t2), t2));
+}
+
+#[cfg(feature = "desktop-cpu")]
+#[test]
+fn soft_presenter_partial_blit_gate_rejects_unsafe_conditions() {
+    use crate::soft::can_use_partial_blit;
+    assert!(can_use_partial_blit(true, true, 1, 100, 100, true, 4));
+    assert!(can_use_partial_blit(true, true, 1, 100, 100, true, 8));
+    // Previous present failed or scale changed (prev_ok = false).
+    assert!(!can_use_partial_blit(false, true, 1, 100, 100, true, 1));
+    // Not re-rendered.
+    assert!(!can_use_partial_blit(true, false, 1, 100, 100, true, 1));
+    // Buffer age != 1 (0 uninitialized or 2+ double/triple buffered stale frame).
+    assert!(!can_use_partial_blit(true, true, 0, 100, 100, true, 1));
+    assert!(!can_use_partial_blit(true, true, 2, 100, 100, true, 1));
+    // Buffer length mismatch.
+    assert!(!can_use_partial_blit(true, true, 1, 96, 100, true, 1));
+    // Non-partial redraw or > 8 dirty rects.
+    assert!(!can_use_partial_blit(true, true, 1, 100, 100, false, 1));
+    assert!(!can_use_partial_blit(true, true, 1, 100, 100, true, 9));
+}

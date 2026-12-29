@@ -648,7 +648,7 @@ impl SceneRenderer {
                     for (slot_idx, &(_, i, size)) in self.batch.ports.iter().enumerate() {
                         projected += self.ports.get(slot_idx).map_or_else(
                             || viewport::Renderer::required(&placements[i].view.mesh, size),
-                            viewport::Renderer::retained_bytes,
+                            |port| port.projected_bytes(&placements[i].view.mesh, size),
                         );
                     }
                     if projected > VIEWPORT_CAP_BYTES {

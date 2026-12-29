@@ -10,6 +10,18 @@ use winit::window::Window;
 use lutara_core::{RestTier, Scene};
 use lutara_render_cpu::CpuSurface;
 
+pub(crate) fn can_use_partial_blit(
+    prev_ok: bool,
+    rendered: bool,
+    age: u8,
+    buf_len: usize,
+    expected_len: usize,
+    is_partial: bool,
+    dirty_count: usize,
+) -> bool {
+    prev_ok && rendered && age == 1 && buf_len == expected_len && is_partial && dirty_count <= 8
+}
+
 pub(crate) struct SoftPresenter {
     _context: Context<Arc<Window>>,
     surface: Surface<Arc<Window>, Arc<Window>>,
@@ -131,13 +143,15 @@ impl SoftPresenter {
             .buffer_mut()
             .map_err(|e| format!("softbuffer buffer_mut: {e}"))?;
         let expected_len = (size.0 as usize).saturating_mul(size.1 as usize);
-        let partial_rects = if prev_ok
-            && rendered
-            && buffer.age() == 1
-            && buffer.len() == expected_len
-            && stats.is_some_and(|s| s.mode == lutara_render_cpu::RedrawMode::Partial)
-            && cpu.last_dirty_rects().len() <= 8
-        {
+        let partial_rects = if can_use_partial_blit(
+            prev_ok,
+            rendered,
+            buffer.age(),
+            buffer.len(),
+            expected_len,
+            stats.is_some_and(|s| s.mode == lutara_render_cpu::RedrawMode::Partial),
+            cpu.last_dirty_rects().len(),
+        ) {
             cpu.last_dirty_rects()
         } else {
             &[]

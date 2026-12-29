@@ -229,6 +229,14 @@ impl OffscreenRenderer {
         self.0.is_device_lost()
     }
 
+    pub fn external_texture_bytes(&self) -> u64 {
+        self.0.external.as_ref().map_or(0, |e| e.texture_bytes())
+    }
+
+    pub fn clear_color_collapsed(&self) -> Option<lutara_core::Color> {
+        self.0.batch.clear_color
+    }
+
     pub fn check_external_texture_generation(&mut self, generation: u64) -> Result<(), String> {
         let tex = self.0.device.create_texture(&super::w::TextureDescriptor {
             label: Some("Generation check"),

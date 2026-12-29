@@ -353,13 +353,15 @@ impl Renderer {
         )
     }
 
-    pub fn retained_bytes(&self) -> u64 {
-        let target_bytes = self
-            .targets
+    pub fn projected_bytes(&self, geo: &Geometry, size: [u32; 2]) -> u64 {
+        let (req_vb, req_ib) = Self::capacities(geo);
+        let target_bytes = u64::from(size[0]) * u64::from(size[1]) * 8;
+        let vb = self
+            .vertices
             .as_ref()
-            .map_or(0, |t| u64::from(t.size[0]) * u64::from(t.size[1]) * 8);
-        let vb = self.vertices.as_ref().map_or(0, w::Buffer::size);
-        let ib = self.indices.as_ref().map_or(0, w::Buffer::size);
+            .map_or(0, w::Buffer::size)
+            .max(req_vb);
+        let ib = self.indices.as_ref().map_or(0, w::Buffer::size).max(req_ib);
         target_bytes + vb + ib + 128
     }
 

@@ -1431,4 +1431,48 @@ mod tests {
                 .all(|n| n.value.as_deref() != Some("hunter2"))
         );
     }
+
+    #[test]
+    fn text_caches_distinguish_line_height_enforce_caps_and_verify_chart_masks() {
+        let mut text = TextEngine::new(FONT, "IBM Plex Sans").unwrap();
+        let s14 = TextStyle::new(14, Color::rgb(255, 255, 255)).line_height_px(14);
+        let s28 = TextStyle::new(14, Color::rgb(255, 255, 255)).line_height_px(28);
+        assert_ne!(
+            text.measure("Hello", s14, None).1,
+            text.measure("Hello", s28, None).1
+        );
+        assert_eq!(
+            text.measure("Hello", s14, None).1,
+            text.measure("Hello", s14, None).1
+        );
+        let long_family = "F".repeat(120);
+        let long_style = TextStyle::new(12, Color::rgb(255, 255, 255)).family(long_family);
+        let before_bytes = text.measure_cache_bytes;
+        let _ = text.measure("skip-cache", long_style, None);
+        assert_eq!(text.measure_cache_bytes, before_bytes);
+        for i in 0..200 {
+            let s = format!("unique-measure-entry-{i}-{}", "x".repeat(400));
+            let _ = text.measure(&s, s14, None);
+            assert!(text.measure_cache_bytes <= MEASURE_CACHE_MAX_BYTES);
+            let mut sc = Scene::default();
+            text.append_line(
+                &mut sc,
+                &s,
+                s14,
+                Rect::new(0, 0, 400, 24),
+                Rect::new(0, 0, 400, 24),
+                LineKind::Readout,
+            )
+            .unwrap();
+            assert!(text.line_cache_bytes <= LINE_CACHE_MAX_BYTES);
+        }
+        text.insert_chart_mask((1, 2), 4, 4, (0, 0, 2, 2, Arc::from([255u8; 4])));
+        assert!(text.get_chart_mask((1, 2), 4, 4).is_some());
+        assert!(text.get_chart_mask((1, 2), 4, 5).is_none());
+        assert!(text.get_chart_mask((1, 3), 4, 4).is_none());
+        text.set_scale(2.0);
+        assert_eq!(text.line_cache_bytes, 0);
+        text.trim_idle(lutara_core::RestTier::GiveBackUnused);
+        assert_eq!((text.measure_cache_bytes, text.line_cache_bytes), (0, 0));
+    }
 }
