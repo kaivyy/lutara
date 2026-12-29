@@ -345,3 +345,13 @@ Measured on `perf/phase5-rune-blood-optimization` (`4dfcb23` rendering/runtime c
 | `kiviTuner` `53252b0` Windows vs `4dfcb23` | `86/86` tests, release exe `14,874,624 B`, headless `RC=0` (`inc_tab_us=5,115`, `single_edit_us=706`, `undo_256_rss_delta_kib=0`), GUI `START 1080 ms` (`WorkingSet64` `27.86 MiB`, `29,208,576 B`; `PrivateMemorySize64` `13.27 MiB`, `13,914,112 B`; `RC=0`) | Disposable workspace removed; `kiviTuner` repo untouched |
 
 Note: Session `1`/`1B` stability rows above report `.NET` `Process.WorkingSet64` and `Process.PrivateMemorySize64` alongside `\GPU Process Memory(*)\Shared Usage`; they are distinct from `Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate`, Linux `VmRSS`/`PSS`, `AllocatorReport`, and DRM residency.
+
+### `0.1.0-dev.9` Deterministic `gpu_windows` Reopen Check (`2026-12-30`, Windows 11 Session `1`)
+
+| Cycle | `INIT` -> `AFTER_CLOSE` -> `AFTER_REOPEN` | `NEW_HWND` / `REUSED_CNT` / `LIVE1` | `WorkingSet64` | `PrivateMemorySize64` | `GPU Shared` | `RC` |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `1` | `2 -> 1 -> 2` | `True` / `2` / `True` | `72.89 MiB` (`76,435,456 B`) | `43.96 MiB` (`46,100,480 B`) | `31.77 MiB` (`33,316,864 B`) | `0` |
+| `2` | `2 -> 1 -> 2` | `True` / `2` / `True` | `63.07 MiB` (`66,134,016 B`) | `42.42 MiB` (`44,478,464 B`) | `31.77 MiB` (`33,308,672 B`) | `0` |
+| `3` | `2 -> 1 -> 2` | `True` / `2` / `True` | `63.18 MiB` (`66,248,704 B`) | `42.64 MiB` (`44,711,936 B`) | `31.77 MiB` (`33,308,672 B`) | `0` |
+
+Note: `RELEASED_CNT=3`, `ERR=False`, `FG_MATCH=True`, `EXITED=True` on all `3` cycles. DX12 cold `glass.exe` compile (`~13 s`, unchanged from `0.1.0-dev.8`) remains an optimization backlog item.
