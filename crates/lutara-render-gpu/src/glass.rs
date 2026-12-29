@@ -302,12 +302,23 @@ impl Plan {
     }
 
     pub fn close_layer(&mut self, job_idx: usize, end: u32) {
+        let mut discard = false;
         if let Some(Job {
-            kind: JobKind::Layer { end: slot, .. },
+            kind: JobKind::Layer { start, end: slot },
             ..
         }) = self.jobs.get_mut(job_idx)
         {
-            *slot = end;
+            if end <= *start {
+                discard = true;
+            } else {
+                *slot = end;
+            }
+        }
+        if discard {
+            self.jobs.remove(job_idx);
+            if self.jobs.is_empty() {
+                self.sizes = Sizes::default();
+            }
         }
     }
 }
@@ -585,6 +596,9 @@ impl Compositor {
                     start: l_start,
                     end: l_end,
                 } => {
+                    if l_start >= l_end {
+                        continue;
+                    }
                     if start == 0 || start <= l_start {
                         base(encoder, start..l_start, None);
                         passes += 1;

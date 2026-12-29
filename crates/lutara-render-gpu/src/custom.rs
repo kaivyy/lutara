@@ -8,6 +8,7 @@ use super::{w, wait_for};
 
 const MAX_CUSTOM_PIPELINES: usize = 16;
 const MAX_EXTERNAL_ENTRIES: usize = 8;
+const MAX_EXTERNAL_BYTES: u64 = 32 * 1024 * 1024;
 const CUSTOM_UNIFORM_BYTES: usize = 288; // 2 * vec4f header + 16 * vec4f user
 const CUSTOM_SLOT_STRIDE: u32 = 512; // >= 288 and aligned to 256
 const MAX_CUSTOM_SLOTS: usize = lutara_core::MAX_CUSTOM_SHADERS_PER_SCENE;
@@ -420,13 +421,15 @@ impl ExternalCompositor {
     }
 
     pub fn bytes(&self) -> u64 {
-        let tex_bytes: u64 = self
-            .entries
+        self.uniform_buf.size() + self.texture_bytes()
+    }
+
+    pub fn texture_bytes(&self) -> u64 {
+        self.entries
             .values()
             .filter_map(|e| e.size)
             .map(|[w, h]| u64::from(w) * u64::from(h) * 4)
-            .sum();
-        self.uniform_buf.size() + tex_bytes
+            .sum()
     }
 
     pub fn register_texture_view(
@@ -443,7 +446,7 @@ impl ExternalCompositor {
                 self.device_generation
             ));
         }
-        self.evict_if_needed(id);
+        self.evict_if_needed(id, 0);
         let bind_group = device.create_bind_group(&w::BindGroupDescriptor {
             label: Some("Lutara external texture bind"),
             layout: &self.bind_layout,
@@ -526,7 +529,8 @@ impl ExternalCompositor {
                 return Ok(());
             }
         }
-        self.evict_if_needed(id);
+        let incoming_bytes = u64::from(width) * u64::from(height) * 4;
+        self.evict_if_needed(id, incoming_bytes);
         let tex = device.create_texture(&w::TextureDescriptor {
             label: Some("Lutara external uploaded texture"),
             size: w::Extent3d {
@@ -598,12 +602,33 @@ impl ExternalCompositor {
         self.order.retain(|&x| x != id);
     }
 
-    fn evict_if_needed(&mut self, id: u64) {
-        if !self.entries.contains_key(&id) {
-            if self.order.len() >= MAX_EXTERNAL_ENTRIES {
-                let oldest = self.order.remove(0);
-                self.entries.remove(&oldest);
+    fn evict_if_needed(&mut self, id: u64, incoming_bytes: u64) {
+        let is_new = !self.entries.contains_key(&id);
+        let mut tex_bytes = self
+            .entries
+            .iter()
+            .filter(|(k, _)| **k != id)
+            .filter_map(|(_, e)| e.size)
+            .map(|[w, h]| u64::from(w) * u64::from(h) * 4)
+            .sum::<u64>();
+        let mut idx = 0;
+        while idx < self.order.len()
+            && ((is_new && self.order.len() >= MAX_EXTERNAL_ENTRIES)
+                || tex_bytes.saturating_add(incoming_bytes) > MAX_EXTERNAL_BYTES)
+        {
+            let candidate = self.order[idx];
+            if candidate == id {
+                idx += 1;
+                continue;
             }
+            self.order.remove(idx);
+            if let Some(evicted) = self.entries.remove(&candidate)
+                && let Some([w, h]) = evicted.size
+            {
+                tex_bytes = tex_bytes.saturating_sub(u64::from(w) * u64::from(h) * 4);
+            }
+        }
+        if is_new {
             self.order.push(id);
         }
     }
@@ -643,15 +668,21 @@ impl ExternalCompositor {
         };
         if needs_rgba_upload && let Some(img) = &slot.surface.fallback {
             let (iw, ih) = img.dimensions();
-            let _ = self.register_rgba(
-                device,
-                queue,
-                slot.surface.id,
-                slot.surface.revision,
-                iw,
-                ih,
-                lutara_core::internal::image_pixels(img),
-            );
+            if self
+                .register_rgba(
+                    device,
+                    queue,
+                    slot.surface.id,
+                    slot.surface.revision,
+                    iw,
+                    ih,
+                    lutara_core::internal::image_pixels(img),
+                )
+                .is_err()
+            {
+                self.unregister(slot.surface.id);
+                return InteropStatus::Unsupported;
+            }
         }
         let Some(entry) = self.entries.get(&slot.surface.id) else {
             return InteropStatus::Unsupported;

@@ -86,6 +86,7 @@ impl CpuSurface {
         match tier {
             RestTier::Active => {}
             RestTier::TrimUnused => {
+                self.layer_pixmap = None;
                 if let Some(d) = &mut self.damage {
                     d.trim_to_fit();
                 }
@@ -167,7 +168,7 @@ impl CpuSurface {
         let spatial_ids = scene_paint_spatial_ids(scene);
         let start_cmd =
             clear_or_collapse_first(&mut self.pixels, cmds, spatial_ids, viewport, scale);
-        let mut had_backdrop = false;
+        let mut fx_used = (false, false);
         self.render_commands(
             &cmds[start_cmd..],
             spatial_groups,
@@ -175,11 +176,14 @@ impl CpuSurface {
             (0, 0),
             viewport,
             scale,
-            &mut had_backdrop,
+            &mut fx_used,
             None,
         );
-        if !had_backdrop && !self.scratch.is_empty() {
+        if !fx_used.0 && !self.scratch.is_empty() {
             self.trim_effects();
+        }
+        if !fx_used.1 {
+            self.layer_pixmap = None;
         }
     }
 
@@ -230,7 +234,7 @@ impl CpuSurface {
                 self.last_dirty.1 = 1;
                 let start_cmd =
                     clear_or_collapse_first(&mut self.pixels, cmds, spatial_ids, viewport, scale);
-                let mut had_backdrop = false;
+                let mut fx_used = (false, false);
                 self.render_commands(
                     &cmds[start_cmd..],
                     spatial_groups,
@@ -238,11 +242,14 @@ impl CpuSurface {
                     (0, 0),
                     viewport,
                     scale,
-                    &mut had_backdrop,
+                    &mut fx_used,
                     None,
                 );
-                if !had_backdrop && !self.scratch.is_empty() {
+                if !fx_used.0 && !self.scratch.is_empty() {
                     self.trim_effects();
+                }
+                if !fx_used.1 {
+                    self.layer_pixmap = None;
                 }
                 PartialRedrawStats {
                     mode: RedrawMode::Full,
@@ -264,7 +271,7 @@ impl CpuSurface {
                 let mut replayed = 0usize;
                 for &dirty_rect in &rects[..rect_count] {
                     clear_rect(&mut self.pixels, dirty_rect);
-                    let mut had_backdrop = false;
+                    let mut fx_used = (false, false);
                     let count = self.render_commands(
                         cmds,
                         spatial_groups,
@@ -272,7 +279,7 @@ impl CpuSurface {
                         (0, 0),
                         dirty_rect,
                         scale,
-                        &mut had_backdrop,
+                        &mut fx_used,
                         Some(dirty_rect),
                     );
                     replayed += count;
@@ -299,7 +306,7 @@ impl CpuSurface {
         origin_shift: (i32, i32),
         viewport: Rect,
         scale: f32,
-        had_backdrop: &mut bool,
+        fx_used: &mut (bool, bool),
         partial_clip: Option<Rect>,
     ) -> usize {
         let unit = (scale - 1.0).abs() <= f32::EPSILON;
@@ -458,8 +465,8 @@ impl CpuSurface {
                                     &mut layer.pixels,
                                     Rect::new(0, 0, cw as i32, ch as i32),
                                 );
-                                *had_backdrop = true;
-                                let mut nested_backdrop = false;
+                                *fx_used = (true, true);
+                                let mut nested_fx = (false, false);
                                 let layer_vp = Rect::new(0, 0, cw as i32, ch as i32);
                                 layer.render_commands(
                                     &cmds[start..end],
@@ -469,7 +476,7 @@ impl CpuSurface {
                                     (crop.origin[0] as i32, crop.origin[1] as i32),
                                     layer_vp,
                                     scale,
-                                    &mut nested_backdrop,
+                                    &mut nested_fx,
                                     None,
                                 );
                                 self.ensure_scratch(grid_count);
@@ -539,7 +546,7 @@ impl CpuSurface {
                         continue;
                     };
                     if let Effect::Backdrop(blur, optics) = effect {
-                        *had_backdrop = true;
+                        fx_used.0 = true;
                         let r_px = (f32::from(*radius) * scale).round().min(255.0) as u8;
                         self.glass(bounds, area, r_px, *blur, *optics, scale);
                         continue;
@@ -1150,8 +1157,8 @@ fn over_premul(dst: PremultipliedColorU8, sr: u8, sg: u8, sb: u8, sa: u8) -> Pre
 impl CpuSurface {
     fn take_layer_pixmap(&mut self, width: u32, height: u32) -> Option<Pixmap> {
         if let Some(pm) = self.layer_pixmap.take()
-            && pm.width() >= width
-            && pm.height() >= height
+            && pm.width() == width
+            && pm.height() == height
             && (pm.width() as usize)
                 .saturating_mul(pm.height() as usize)
                 .saturating_mul(4)

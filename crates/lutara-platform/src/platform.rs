@@ -392,6 +392,7 @@ impl Desktop<'_> {
         // Deterministic destruction order: release presenter/surface, then scene, then window.
         live.pending_hover = None;
         live.motion_clock = None;
+        live.renderer_token = None;
         drop(live.renderer.take());
         drop(live.scene.take());
         drop(live);
@@ -567,6 +568,7 @@ impl Desktop<'_> {
             }
         }
         if action.release_gpu && live.renderer.take().is_some() {
+            live.renderer_token = None;
             live.scene = None;
             self.gpu_releases += 1;
             if self.trace {
@@ -590,22 +592,24 @@ impl Desktop<'_> {
         }
         if live.renderer.is_none() {
             let proxy = self.proxy.clone();
-            let generation = live.active_generation;
+            let token = presenter::next_presenter_token();
             let restored = self.presenter.create(
                 Arc::clone(&live.window),
+                token,
                 Box::new(move |detail| {
-                    let _ = proxy.send_event(Wake::Error(generation, detail));
+                    let _ = proxy.send_event(Wake::Error(token, detail));
                 }),
                 self.trace,
             )?;
             live.renderer = Some(restored);
+            live.renderer_token = Some(token);
             live.scene = None;
             live.viewport_changed = true;
             self.gpu_restores += 1;
             if self.trace {
                 eprintln!(
-                    "lifecycle gpu_restored=true generation={} gpu_restores={}",
-                    live.active_generation, self.gpu_restores
+                    "lifecycle gpu_restored=true token={token} gpu_restores={}",
+                    self.gpu_restores
                 );
             }
         }
@@ -735,12 +739,13 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
         };
         let now = Instant::now();
         let lifecycle = ResourceLifecycle::new(self.lifecycle_policy, now);
-        let active_generation = lifecycle.generation();
+        let token = presenter::next_presenter_token();
         let proxy = self.proxy.clone();
         let renderer = match self.presenter.create(
             Arc::clone(&window),
+            token,
             Box::new(move |detail| {
-                let _ = proxy.send_event(Wake::Error(active_generation, detail));
+                let _ = proxy.send_event(Wake::Error(token, detail));
             }),
             self.trace,
         ) {
@@ -754,7 +759,7 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             motion_clock: None,
             renderer: Some(renderer),
             lifecycle,
-            active_generation,
+            renderer_token: Some(token),
             window,
             inner_size: initial_inner_size,
             scale_factor: initial_scale,
@@ -790,11 +795,11 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             return;
         }
         match message {
-            Wake::Error(generation, error) => {
+            Wake::Error(token, error) => {
                 if self
                     .live
                     .as_ref()
-                    .is_some_and(|l| l.active_generation == generation)
+                    .is_some_and(|l| l.matches_error_token(token))
                 {
                     self.stop(event_loop, error);
                 }
@@ -802,6 +807,9 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
             #[cfg(feature = "accessibility")]
             Wake::Accessibility => {
                 if let Some(live) = &mut self.live {
+                    let (outer, inner) =
+                        window_logical_bounds(&live.window, live.inner_size, live.scale_factor());
+                    live.a11y.set_bounds(outer, inner);
                     let activate = &mut self.activate;
                     let ui = &mut self.ui;
                     let trace = self.trace;
@@ -851,7 +859,6 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 let now = Instant::now();
                 if live.lifecycle.is_minimized() && !live.occluded {
                     let _ = live.lifecycle.on_restored(now);
-                    live.active_generation = live.lifecycle.generation();
                 } else {
                     live.lifecycle.record_activity(ActivityKind::UserInput, now);
                 }
@@ -871,7 +878,6 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 let now = Instant::now();
                 if live.lifecycle.is_minimized() && !live.occluded {
                     let _ = live.lifecycle.on_restored(now);
-                    live.active_generation = live.lifecycle.generation();
                 } else {
                     live.lifecycle.record_activity(ActivityKind::UserInput, now);
                 }
@@ -917,7 +923,6 @@ impl ApplicationHandler<Wake> for Desktop<'_> {
                 } else if input_bridge::drawable_size(live.inner_size.width, live.inner_size.height)
                 {
                     let _ = live.lifecycle.on_restored(now);
-                    live.active_generation = live.lifecycle.generation();
                     live.viewport_changed = true;
                 }
             }

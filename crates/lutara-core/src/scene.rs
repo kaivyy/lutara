@@ -598,7 +598,9 @@ impl Scene {
                 ids.resize(self.paint.len(), 0);
             }
             ids.push(self.active_spatial);
-        } else if let Some(ids) = &mut self.paint_spatial {
+        } else if let Some(ids) = &mut self.paint_spatial
+            && !ids.is_empty()
+        {
             if ids.len() < self.paint.len() {
                 ids.resize(self.paint.len(), 0);
             }
@@ -614,6 +616,9 @@ impl Scene {
         let groups = self
             .spatial_groups
             .get_or_insert_with(|| vec![SpatialGroup::default()]);
+        if groups.is_empty() {
+            groups.push(SpatialGroup::default());
+        }
         if groups.len() >= MAX_SPATIAL_GROUPS {
             // Reset active_spatial so overflowed primitives fall back to the root group.
             self.active_spatial = 0;

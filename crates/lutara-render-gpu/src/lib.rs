@@ -296,6 +296,8 @@ struct SceneRenderer {
     ports: Vec<viewport::Renderer>,
     #[cfg(feature = "viewport-3d")]
     viewport_pipelines: Option<Arc<viewport::ViewportPipelines>>,
+    #[cfg(feature = "viewport-3d")]
+    mesh_scratch: Vec<u8>,
     device: w::Device,
     queue: w::Queue,
     policy: DevicePolicyInfo,

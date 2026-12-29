@@ -66,9 +66,11 @@ pub(super) fn patch(
     queue: &w::Queue,
     buffer: &w::Buffer,
     data: &mut [u8],
+    prev: &mut [u8],
     base: usize,
     f: &Field,
 ) -> usize {
+    let mirror_prev = prev.len() == data.len();
     let mut uploaded = 0;
     let dyn_words = dynamic(f);
     let mut first = usize::MAX;
@@ -84,6 +86,9 @@ pub(super) fn patch(
     }
     if first < end {
         queue.write_buffer(buffer, first as u64, &data[first..end]);
+        if mirror_prev {
+            prev[first..end].copy_from_slice(&data[first..end]);
+        }
         uploaded += end - first;
     }
 
@@ -101,6 +106,9 @@ pub(super) fn patch(
     }
     if first < end {
         queue.write_buffer(buffer, first as u64, &data[first..end]);
+        if mirror_prev {
+            prev[first..end].copy_from_slice(&data[first..end]);
+        }
         uploaded += end - first;
     }
     uploaded

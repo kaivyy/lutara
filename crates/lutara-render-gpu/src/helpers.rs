@@ -343,7 +343,7 @@ pub(crate) fn upload_partial_with_prefix(
             s.reset();
             lutara_core::ShrinkAction::Grow
         } else {
-            s.evaluate(cur_cap as usize, bytes.max(4) as usize)
+            s.evaluate(cur_cap as usize, target_cap as usize)
         }
     });
     let reallocate = slot.is_none()

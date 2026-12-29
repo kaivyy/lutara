@@ -1,4 +1,4 @@
-//! Multi-window Linux Vulkan example sharing one compatible GPU device/queue.
+//! Multi-window native GPU example (Vulkan on Linux, DX12 on Windows) sharing one device/queue.
 //! Exercises two live windows, independent resize/invalidation, focus, and reopen.
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,10 +20,17 @@ fn main() -> std::io::Result<()> {
     let count = Rc::new(RefCell::new(0_u32));
 
     let view_main = |bounds: Rect, n: u32| {
+        let title_text = if cfg!(target_os = "windows") {
+            "Shared DX12 Main Window"
+        } else if cfg!(target_os = "linux") {
+            "Shared Vulkan Main Window"
+        } else {
+            "Shared GPU Main Window"
+        };
         Column::new("main", bounds)
             .theme(Theme::studio())
             .spacing(20, 12)
-            .label(Label::themed("title", "Shared Vulkan Main Window").tone(LabelTone::Subheading))
+            .label(Label::themed("title", title_text).tone(LabelTone::Subheading))
             .label(Label::themed("count", format!("Synced clicks: {n}")))
             .button(Button::themed("inc", "Increment + Refresh Inspector").icon(IconKind::Plus))
             .button(

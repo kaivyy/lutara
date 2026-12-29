@@ -189,7 +189,6 @@ pub(super) struct Renderer {
     shared: Arc<ViewportPipelines>,
     vertices: Option<w::Buffer>,
     indices: Option<w::Buffer>,
-    mesh_scratch: Vec<u8>,
     vb_shrink: lutara_core::StagedShrink,
     ib_shrink: lutara_core::StagedShrink,
     params: w::Buffer,
@@ -262,7 +261,6 @@ impl Renderer {
             shared,
             vertices: None,
             indices: None,
-            mesh_scratch: Vec::new(),
             vb_shrink: lutara_core::StagedShrink::default(),
             ib_shrink: lutara_core::StagedShrink::default(),
             params,
@@ -277,42 +275,45 @@ impl Renderer {
         }
     }
 
-    fn mesh(&mut self, device: &w::Device, queue: &w::Queue, geo: &Geometry) {
-        self.mesh_scratch.clear();
-        self.mesh_scratch.reserve(Self::packing_bytes(geo));
+    fn mesh(
+        &mut self,
+        device: &w::Device,
+        queue: &w::Queue,
+        scratch: &mut Vec<u8>,
+        geo: &Geometry,
+    ) {
+        scratch.clear();
+        scratch.reserve(Self::packing_bytes(geo));
         for v in geo.vertices() {
             for n in v.position.into_iter().chain(v.normal) {
-                self.mesh_scratch.extend(n.to_le_bytes())
+                scratch.extend(n.to_le_bytes())
             }
             let lutara_core::Color(r, g, b, a) = v.color;
-            self.mesh_scratch.extend([r, g, b, a])
+            scratch.extend([r, g, b, a])
         }
         upload(
             device,
             queue,
             &mut self.vertices,
-            &self.mesh_scratch,
+            scratch,
             w::BufferUsages::VERTEX | w::BufferUsages::STORAGE,
             0,
         );
-        self.stats.mesh_upload += self.mesh_scratch.len() as u64;
-        self.mesh_scratch.clear();
+        self.stats.mesh_upload += scratch.len() as u64;
+        scratch.clear();
         for i in geo.indices() {
-            self.mesh_scratch.extend(i.to_le_bytes())
+            scratch.extend(i.to_le_bytes())
         }
         upload(
             device,
             queue,
             &mut self.indices,
-            &self.mesh_scratch,
+            scratch,
             w::BufferUsages::INDEX | w::BufferUsages::STORAGE,
             0,
         );
-        self.stats.mesh_upload += self.mesh_scratch.len() as u64;
-        if self.mesh_scratch.capacity() > Self::packing_bytes(geo).saturating_mul(4).max(16 * 1024)
-        {
-            self.mesh_scratch.shrink_to(Self::packing_bytes(geo));
-        }
+        self.stats.mesh_upload += scratch.len() as u64;
+        scratch.clear();
         self.wire_bind = None;
     }
 
@@ -352,6 +353,30 @@ impl Renderer {
         )
     }
 
+    pub fn retained_bytes(&self) -> u64 {
+        let target_bytes = self
+            .targets
+            .as_ref()
+            .map_or(0, |t| u64::from(t.size[0]) * u64::from(t.size[1]) * 8);
+        let vb = self.vertices.as_ref().map_or(0, w::Buffer::size);
+        let ib = self.indices.as_ref().map_or(0, w::Buffer::size);
+        target_bytes + vb + ib + 128
+    }
+
+    pub fn force_trim(&mut self, geo: &Geometry) {
+        let (vb, ib) = Self::capacities(geo);
+        let over_vb = self.vertices.as_ref().is_some_and(|b| b.size() > vb);
+        let over_ib = self.indices.as_ref().is_some_and(|b| b.size() > ib);
+        if over_vb || over_ib {
+            self.wire_bind = None;
+            self.vertices = None;
+            self.indices = None;
+            self.current = None;
+            self.vb_shrink.reset();
+            self.ib_shrink.reset();
+        }
+    }
+
     /// Release shrinking slots before another viewport grows into the budget.
     pub fn trim(&mut self, geo: &Geometry, size: [u32; 2]) {
         if self.targets.as_ref().is_some_and(|t| t.size != size) {
@@ -376,12 +401,14 @@ impl Renderer {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         d: &w::Device,
         q: &w::Queue,
         spatial: &w::Buffer,
         encoder: &mut w::CommandEncoder,
+        mesh_scratch: &mut Vec<u8>,
         v: &Viewport,
         size: [u32; 2],
     ) {
@@ -407,7 +434,7 @@ impl Renderer {
             return;
         }
         if same.is_none() {
-            self.mesh(d, q, &v.mesh)
+            self.mesh(d, q, mesh_scratch, &v.mesh)
         }
         if v.wireframe {
             self.ensure_wireframe(d);

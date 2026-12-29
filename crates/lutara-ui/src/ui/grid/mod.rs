@@ -373,18 +373,19 @@ impl GridRowHeights {
         if self.overrides.is_empty() {
             return default_height;
         }
+        let def = default_height.max(16);
         match self.overrides.binary_search_by_key(&row, |e| e.0) {
             Ok(idx) => self.overrides[idx].1,
-            Err(_) => default_height,
+            Err(_) => def,
         }
     }
 
     /// Logical Y coordinate of the top edge of `row` in pixels (`u64` overflow-safe).
     pub fn top_of(&self, row: usize, default_height: u16) -> u64 {
-        let base = (row as u64).saturating_mul(u64::from(default_height));
         if self.overrides.is_empty() {
-            return base;
+            return (row as u64).saturating_mul(u64::from(default_height));
         }
+        let base = (row as u64).saturating_mul(u64::from(default_height.max(16)));
         let idx = self.overrides.partition_point(|e| e.0 < row);
         if idx == 0 {
             base
@@ -407,10 +408,11 @@ impl GridRowHeights {
         if rows == 0 {
             return 0;
         }
-        let dh = u64::from(default_height.max(1));
         if self.overrides.is_empty() {
+            let dh = u64::from(default_height.max(1));
             return (y / dh).min((rows - 1) as u64) as usize;
         }
+        let dh = u64::from(default_height.max(16));
         let apply_delta = |base: u64, delta: i64| {
             if delta >= 0 {
                 base.saturating_add(delta as u64)

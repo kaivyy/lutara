@@ -15,6 +15,7 @@ impl CpuSurface {
             self.scratch = Box::default();
             self.scratch_allocations += 1;
         }
+        self.layer_pixmap = None;
         self.scratch_shrink.reset();
     }
 

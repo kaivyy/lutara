@@ -36,13 +36,17 @@ struct Masks {
 type VectorIconKey = (u64, u16, u16, u16, u16);
 
 const MEASURE_CACHE_CAP: usize = 512;
+const MEASURE_CACHE_MAX_BYTES: usize = 64 * 1024;
 const LINE_CACHE_CAP: usize = 512;
+const LINE_CACHE_MAX_BYTES: usize = 256 * 1024;
 const CHART_MASK_CAP: usize = 64;
 const CHART_MASK_MAX_BYTES: usize = 1024 * 1024;
 
 pub(crate) type ChartMask = (i32, i32, i32, i32, Arc<[u8]>);
 
 struct CachedChartMask {
+    w_in: usize,
+    h_in: usize,
     ox: i32,
     oy: i32,
     w: i32,
@@ -62,6 +66,7 @@ struct CachedLine {
     family: Box<str>,
     text: Box<str>,
     size: u8,
+    line_height_px: Option<u8>,
     weight: u16,
     italic: bool,
     scale_bits: u32,
@@ -70,20 +75,37 @@ struct CachedLine {
     glyphs: Box<[CachedGlyph]>,
 }
 
+impl CachedLine {
+    fn approx_bytes(&self) -> usize {
+        self.family.len()
+            + self.text.len()
+            + self.glyphs.len() * std::mem::size_of::<CachedGlyph>()
+            + std::mem::size_of::<Self>()
+    }
+}
+
 struct CachedMeasure {
     family: Box<str>,
     text: Box<str>,
     size: u8,
+    line_height_px: Option<u8>,
     weight: u16,
     italic: bool,
     width: Option<i32>,
     result: (i32, i32),
 }
 
+impl CachedMeasure {
+    fn approx_bytes(&self) -> usize {
+        self.family.len() + self.text.len() + std::mem::size_of::<Self>()
+    }
+}
+
 fn text_cache_hash(
     family: &str,
     text: &str,
     size: u8,
+    line_height_px: Option<u8>,
     weight: u16,
     italic: bool,
     extra: u64,
@@ -99,7 +121,7 @@ fn text_cache_hash(
     };
     mix(family.as_bytes());
     mix(text.as_bytes());
-    mix(&[size, u8::from(italic)]);
+    mix(&[size, line_height_px.unwrap_or(0), u8::from(italic)]);
     mix(&weight.to_le_bytes());
     mix(&extra.to_le_bytes());
     h
@@ -114,8 +136,10 @@ pub struct TextEngine {
     scale: f32,
     masks: Masks,
     measure_cache: HashMap<u64, CachedMeasure>,
+    measure_cache_bytes: usize,
     line_cache: HashMap<u64, CachedLine>,
-    chart_masks: HashMap<u64, CachedChartMask>,
+    line_cache_bytes: usize,
+    chart_masks: HashMap<(u64, u64), CachedChartMask>,
     chart_mask_bytes: usize,
     pub(crate) checkmark: Option<Arc<[u8]>>,
     pub(crate) icons: HashMap<(crate::IconKind, u16), Arc<[u8]>>,
@@ -145,18 +169,31 @@ impl TextEngine {
         if next.to_bits() != self.scale.to_bits() {
             self.scale = next;
             self.line_cache.clear();
+            self.line_cache_bytes = 0;
         }
     }
 
-    pub(crate) fn get_chart_mask(&self, key: u64) -> Option<ChartMask> {
-        self.chart_masks
-            .get(&key)
-            .map(|c| (c.ox, c.oy, c.w, c.h, Arc::clone(&c.cov)))
+    pub(crate) fn get_chart_mask(
+        &self,
+        key: (u64, u64),
+        w_in: usize,
+        h_in: usize,
+    ) -> Option<ChartMask> {
+        self.chart_masks.get(&key).and_then(|c| {
+            if c.w_in == w_in && c.h_in == h_in {
+                Some((c.ox, c.oy, c.w, c.h, Arc::clone(&c.cov)))
+            } else {
+                None
+            }
+        })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn insert_chart_mask(
         &mut self,
-        key: u64,
+        key: (u64, u64),
+        w_in: usize,
+        h_in: usize,
         ox: i32,
         oy: i32,
         w: i32,
@@ -173,10 +210,18 @@ impl TextEngine {
             self.chart_masks.clear();
             self.chart_mask_bytes = 0;
         }
-        if let Some(prev) = self
-            .chart_masks
-            .insert(key, CachedChartMask { ox, oy, w, h, cov })
-        {
+        if let Some(prev) = self.chart_masks.insert(
+            key,
+            CachedChartMask {
+                w_in,
+                h_in,
+                ox,
+                oy,
+                w,
+                h,
+                cov,
+            },
+        ) {
             self.chart_mask_bytes = self.chart_mask_bytes.saturating_sub(prev.cov.len());
         }
         self.chart_mask_bytes = self.chart_mask_bytes.saturating_add(bytes);
@@ -194,8 +239,10 @@ impl TextEngine {
             lutara_core::RestTier::GiveBackUnused => {
                 self.measure_cache.clear();
                 self.measure_cache.shrink_to_fit();
+                self.measure_cache_bytes = 0;
                 self.line_cache.clear();
                 self.line_cache.shrink_to_fit();
+                self.line_cache_bytes = 0;
                 self.chart_masks.clear();
                 self.chart_masks.shrink_to_fit();
                 self.chart_mask_bytes = 0;
@@ -203,8 +250,10 @@ impl TextEngine {
             lutara_core::RestTier::GiveBackAll => {
                 self.measure_cache.clear();
                 self.measure_cache.shrink_to_fit();
+                self.measure_cache_bytes = 0;
                 self.line_cache.clear();
                 self.line_cache.shrink_to_fit();
+                self.line_cache_bytes = 0;
                 self.chart_masks.clear();
                 self.chart_masks.shrink_to_fit();
                 self.chart_mask_bytes = 0;
@@ -260,7 +309,9 @@ impl TextEngine {
             ));
         }
         self.measure_cache.clear();
+        self.measure_cache_bytes = 0;
         self.line_cache.clear();
+        self.line_cache_bytes = 0;
         let mut added = Vec::new();
         for face in db.faces().skip(before) {
             for (name, _) in &face.families {
@@ -541,17 +592,26 @@ impl TextEngine {
     }
 
     pub fn measure(&mut self, text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
-        let can_cache = text.len() <= 96;
+        let family_str = style.family.unwrap_or(&self.family);
+        let can_cache = text.len() <= 96 && family_str.len() <= 96;
         let hash = if can_cache {
-            let family = style.family.unwrap_or(&self.family);
             let extra = width.map_or(u64::MAX, |w| w as u32 as u64);
-            let h = text_cache_hash(family, text, style.size, style.weight, style.italic, extra);
+            let h = text_cache_hash(
+                family_str,
+                text,
+                style.size,
+                style.line_height_px,
+                style.weight,
+                style.italic,
+                extra,
+            );
             if let Some(hit) = self.measure_cache.get(&h)
                 && hit.size == style.size
+                && hit.line_height_px == style.line_height_px
                 && hit.weight == style.weight
                 && hit.italic == style.italic
                 && hit.width == width
-                && hit.family.as_ref() == family
+                && hit.family.as_ref() == family_str
                 && hit.text.as_ref() == text
             {
                 return hit.result;
@@ -570,22 +630,32 @@ impl TextEngine {
             }
         }
         if can_cache {
-            if self.measure_cache.len() >= MEASURE_CACHE_CAP {
-                self.measure_cache.clear();
-            }
             let family: Box<str> = style.family.unwrap_or(&self.family).into();
-            self.measure_cache.insert(
-                hash,
-                CachedMeasure {
-                    family,
-                    text: text.into(),
-                    size: style.size,
-                    weight: style.weight,
-                    italic: style.italic,
-                    width,
-                    result: size,
-                },
-            );
+            let entry = CachedMeasure {
+                family,
+                text: text.into(),
+                size: style.size,
+                line_height_px: style.line_height_px,
+                weight: style.weight,
+                italic: style.italic,
+                width,
+                result: size,
+            };
+            let entry_bytes = entry.approx_bytes();
+            if entry_bytes <= MEASURE_CACHE_MAX_BYTES {
+                if self.measure_cache.len() >= MEASURE_CACHE_CAP
+                    || self.measure_cache_bytes.saturating_add(entry_bytes)
+                        > MEASURE_CACHE_MAX_BYTES
+                {
+                    self.measure_cache.clear();
+                    self.measure_cache_bytes = 0;
+                }
+                if let Some(prev) = self.measure_cache.insert(hash, entry) {
+                    self.measure_cache_bytes =
+                        self.measure_cache_bytes.saturating_sub(prev.approx_bytes());
+                }
+                self.measure_cache_bytes = self.measure_cache_bytes.saturating_add(entry_bytes);
+            }
         }
         size
     }
@@ -623,7 +693,9 @@ impl TextEngine {
             buffer: Buffer::new_empty(Metrics::new(16.0, 24.0)),
             scale: 1.0,
             measure_cache: HashMap::new(),
+            measure_cache_bytes: 0,
             line_cache: HashMap::new(),
+            line_cache_bytes: 0,
             chart_masks: HashMap::new(),
             chart_mask_bytes: 0,
             checkmark: None,
@@ -757,20 +829,23 @@ impl TextEngine {
         let box_w = content.right().saturating_sub(content.left());
         let has_caret = matches!(kind, LineKind::Field { caret: Some(_), .. });
         let unit = (self.scale - 1.0).abs() <= f32::EPSILON;
-        let can_cache = unit && !has_caret && text.len() <= 64;
-        if can_cache {
+        let family_len = style.family.unwrap_or(&self.family).len();
+        let can_cache = unit && !has_caret && text.len() <= 64 && family_len <= 96;
+        let cached_hash = if can_cache {
             let family = style.family.unwrap_or(&self.family);
             let scale_bits = self.scale.to_bits();
             let h = text_cache_hash(
                 family,
                 text,
                 style.size,
+                style.line_height_px,
                 style.weight,
                 style.italic,
                 u64::from(scale_bits),
             );
             if let Some(hit) = self.line_cache.get(&h)
                 && hit.size == style.size
+                && hit.line_height_px == style.line_height_px
                 && hit.weight == style.weight
                 && hit.italic == style.italic
                 && hit.scale_bits == scale_bits
@@ -778,22 +853,6 @@ impl TextEngine {
                 && hit.text.as_ref() == text
             {
                 let mut origin = content.left();
-                if hit.glyphs.is_empty() {
-                    if let LineKind::Field {
-                        align: crate::TextAlign::Center,
-                        ..
-                    } = kind
-                    {
-                        origin = content.left().saturating_add(box_w.max(0) / 2);
-                    } else if let LineKind::Field {
-                        align: crate::TextAlign::End,
-                        ..
-                    } = kind
-                    {
-                        origin = content.right().saturating_sub(1).max(content.left());
-                    }
-                    return Ok(origin);
-                }
                 let line_w = hit.line_w;
                 if matches!(kind, LineKind::Readout) {
                     origin = content.right().saturating_sub(line_w);
@@ -839,7 +898,10 @@ impl TextEngine {
                 }
                 return Ok(origin);
             }
-        }
+            h
+        } else {
+            0
+        };
         self.shape(&[], text, style, None);
         // Measure the caret and draw the line from the same shaping pass.
         let caret = if let LineKind::Field {
@@ -890,14 +952,6 @@ impl TextEngine {
             if can_cache && !line.glyphs.iter().any(|g| g.color_opt.is_some()) {
                 let family = style.family.unwrap_or(&self.family);
                 let scale_bits = self.scale.to_bits();
-                let h = text_cache_hash(
-                    family,
-                    text,
-                    style.size,
-                    style.weight,
-                    style.italic,
-                    u64::from(scale_bits),
-                );
                 let mut cached = Vec::with_capacity(line.glyphs.len());
                 for g in line.glyphs {
                     let phys = g.physical((0.0, line.line_y), 1.0);
@@ -908,23 +962,32 @@ impl TextEngine {
                         glyph_id: g.glyph_id,
                     });
                 }
-                if self.line_cache.len() >= LINE_CACHE_CAP {
-                    self.line_cache.clear();
+                let entry = CachedLine {
+                    family: family.into(),
+                    text: text.into(),
+                    size: style.size,
+                    line_height_px: style.line_height_px,
+                    weight: style.weight,
+                    italic: style.italic,
+                    scale_bits,
+                    line_w,
+                    rtl: line.rtl,
+                    glyphs: cached.into_boxed_slice(),
+                };
+                let entry_bytes = entry.approx_bytes();
+                if entry_bytes <= LINE_CACHE_MAX_BYTES {
+                    if self.line_cache.len() >= LINE_CACHE_CAP
+                        || self.line_cache_bytes.saturating_add(entry_bytes) > LINE_CACHE_MAX_BYTES
+                    {
+                        self.line_cache.clear();
+                        self.line_cache_bytes = 0;
+                    }
+                    if let Some(prev) = self.line_cache.insert(cached_hash, entry) {
+                        self.line_cache_bytes =
+                            self.line_cache_bytes.saturating_sub(prev.approx_bytes());
+                    }
+                    self.line_cache_bytes = self.line_cache_bytes.saturating_add(entry_bytes);
                 }
-                self.line_cache.insert(
-                    h,
-                    CachedLine {
-                        family: family.into(),
-                        text: text.into(),
-                        size: style.size,
-                        weight: style.weight,
-                        italic: style.italic,
-                        scale_bits,
-                        line_w,
-                        rtl: line.rtl,
-                        glyphs: cached.into_boxed_slice(),
-                    },
-                );
             }
             self.masks.draw(
                 &mut self.fonts,

@@ -87,6 +87,8 @@ impl SceneRenderer {
             ports: Vec::new(),
             #[cfg(feature = "viewport-3d")]
             viewport_pipelines: None,
+            #[cfg(feature = "viewport-3d")]
+            mesh_scratch: Vec::new(),
             fx: None,
             accents: None,
             glyphs: None,
@@ -134,6 +136,8 @@ impl SceneRenderer {
                 {
                     self.ports.clear();
                     self.viewport_pipelines = None;
+                    self.mesh_scratch.clear();
+                    self.mesh_scratch.shrink_to_fit();
                 }
                 self.fx = None;
                 self.accents = None;
@@ -159,7 +163,8 @@ impl SceneRenderer {
 
     pub(crate) fn memory_domains(&self) -> MemoryDomainSnapshot {
         #[cfg(feature = "viewport-3d")]
-        let port_bytes: u64 = self.ports.iter().map(|p| p.stats.bytes).sum();
+        let port_bytes: u64 = self.ports.iter().map(|p| p.stats.bytes).sum::<u64>()
+            + self.mesh_scratch.capacity() as u64;
         #[cfg(not(feature = "viewport-3d"))]
         let port_bytes: u64 = 0;
 
@@ -281,6 +286,9 @@ impl SceneRenderer {
         height: u32,
         rgba: &[u8],
     ) -> Result<(), String> {
+        if self.is_device_lost() {
+            return Err("cannot register external RGBA texture on lost GPU device".into());
+        }
         let ext = self.external.get_or_insert_with(|| {
             Box::new(custom::ExternalCompositor::new(
                 &self.device,
@@ -341,9 +349,10 @@ impl SceneRenderer {
     /// One packed quad per admitted command. Patch colors and accent records in place.
     pub(crate) fn update_colors(&mut self, scene: &Scene) -> usize {
         let paint = scene_paint(scene);
+        let motion = scene_motion(scene);
         if self.uploaded_viewport.is_none()
             || self.batch.paint_count != paint.len()
-            || (!self.batch.compact_glyphs.is_empty() && self.batch.quad_index_map.is_empty())
+            || (!motion.is_empty() && self.batch.quad_index_map.len() != paint.len())
         {
             self.uploaded_viewport = None;
             return 0;
@@ -353,7 +362,7 @@ impl SceneRenderer {
         let mut extra = 0;
         let mut first = data.len();
         let mut end = 0;
-        for &(_, index, _) in scene_motion(scene) {
+        for &(_, index, _) in motion {
             let qidx = if index_map.is_empty() {
                 (index * QUAD_BYTES < data.len()).then_some(index)
             } else {
@@ -379,6 +388,7 @@ impl SceneRenderer {
                         &self.queue,
                         self.masks.as_ref().unwrap(),
                         &mut self.batch.masks,
+                        &mut self.batch.prev_masks,
                         offset,
                         field,
                     );
@@ -402,12 +412,17 @@ impl SceneRenderer {
                         && offset + padded <= self.batch.masks.len()
                         && let Some(masks_buf) = self.masks.as_ref()
                     {
+                        let masks_len = self.batch.masks.len();
                         let packed = &mut self.batch.masks[offset..offset + padded];
                         let (previous, padding) = packed.split_at_mut(coverage.len());
                         if previous != coverage.as_ref() {
                             previous.copy_from_slice(coverage);
                             padding.fill(0);
                             self.queue.write_buffer(masks_buf, offset as u64, packed);
+                            if self.batch.prev_masks.len() == masks_len {
+                                self.batch.prev_masks[offset..offset + padded]
+                                    .copy_from_slice(packed);
+                            }
                             extra += padded;
                         }
                         color
@@ -604,7 +619,9 @@ impl SceneRenderer {
                 let needed = self.batch.ports.len();
                 if needed == 0 {
                     self.ports.clear();
+                    self.mesh_scratch.clear();
                 } else {
+                    const VIEWPORT_CAP_BYTES: u64 = 40 * 1024 * 1024;
                     let placements = scene.placements();
                     let mut scratch = 0;
                     let bytes: u64 = self
@@ -618,7 +635,7 @@ impl SceneRenderer {
                             viewport::Renderer::required(mesh, size)
                         })
                         .sum();
-                    if bytes + scratch as u64 > 40 * 1024 * 1024 {
+                    if bytes + scratch as u64 > VIEWPORT_CAP_BYTES {
                         return Err(
                             "combined physical viewport targets and buffers exceed 40 MiB".into(),
                         );
@@ -626,6 +643,18 @@ impl SceneRenderer {
                     self.ports.truncate(needed);
                     for (port, &(_, i, size)) in self.ports.iter_mut().zip(&self.batch.ports) {
                         port.trim(&placements[i].view.mesh, size);
+                    }
+                    let mut projected = scratch as u64;
+                    for (slot_idx, &(_, i, size)) in self.batch.ports.iter().enumerate() {
+                        projected += self.ports.get(slot_idx).map_or_else(
+                            || viewport::Renderer::required(&placements[i].view.mesh, size),
+                            viewport::Renderer::retained_bytes,
+                        );
+                    }
+                    if projected > VIEWPORT_CAP_BYTES {
+                        for (port, &(_, i, _)) in self.ports.iter_mut().zip(&self.batch.ports) {
+                            port.force_trim(&placements[i].view.mesh);
+                        }
                     }
                     while self.ports.len() < needed {
                         let shared = Arc::clone(self.viewport_pipelines.get_or_insert_with(|| {
@@ -644,12 +673,16 @@ impl SceneRenderer {
                             &self.queue,
                             &self.spatial_buf,
                             encoder,
+                            &mut self.mesh_scratch,
                             &p.view,
                             size,
                         );
                         uploaded += (port.stats.mesh_upload - before.mesh_upload
                             + port.stats.uniform_upload
                             - before.uniform_upload) as usize;
+                    }
+                    if self.mesh_scratch.capacity() > scratch.saturating_mul(4).max(16 * 1024) {
+                        self.mesh_scratch.shrink_to(scratch);
                     }
                 }
             }
@@ -682,9 +715,12 @@ impl SceneRenderer {
         }
         if self.trace {
             #[cfg(feature = "viewport-3d")]
-            let port_count = self.ports.len();
+            let (port_count, viewport_pipes) = (
+                self.ports.len(),
+                usize::from(self.viewport_pipelines.is_some()) * 4,
+            );
             #[cfg(not(feature = "viewport-3d"))]
-            let port_count = 0;
+            let (port_count, viewport_pipes) = (0, 0);
             let custom_pipes = self.custom.as_ref().map_or(0, |c| c.pipeline_count());
             let ext_pipes = usize::from(self.external.is_some());
             if self.batch.plan.fallback() > 0 || (!active && self.batch.plan.active()) {
@@ -712,7 +748,7 @@ impl SceneRenderer {
                 (if active || self.fx.is_some() { 4 } else { 1 })
                     + usize::from(self.accents.is_some())
                     + usize::from(self.glyphs.is_some())
-                    + port_count * 4
+                    + viewport_pipes
                     + custom_pipes
                     + ext_pipes,
                 (if active { 2 } else { 0 }) + port_count * 2,
@@ -734,6 +770,7 @@ impl SceneRenderer {
         let batch = &self.batch;
         let trace = self.trace;
         let mut uniform_upload = 0;
+        let mut frame_cleared = false;
         let mut custom_cache = self.custom.as_deref_mut();
         let mut external_comp = self.external.as_deref_mut();
 
@@ -741,13 +778,18 @@ impl SceneRenderer {
                         range: std::ops::Range<u32>,
                         target: Option<(&w::TextureView, [u32; 2])>| {
             let has_glyphs = target.is_none() && batch.has_glyphs_in(range.start, range.end);
-            if range.is_empty() && !has_glyphs && target.is_none() && range.start > 0 {
+            if range.is_empty()
+                && !has_glyphs
+                && target.is_none()
+                && (range.start > 0 || frame_cleared)
+            {
                 return;
             }
             let (target_view, load, layer_size) = if let Some((tv, sz)) = target {
                 (tv, w::LoadOp::Clear(w::Color::TRANSPARENT), Some(sz))
             } else {
-                let load = if range.start == 0 {
+                let load = if range.start == 0 && !frame_cleared {
+                    frame_cleared = true;
                     if let Some(Color(r, g, b, _)) = batch.clear_color {
                         let is_srgb = self.format != self.format.remove_srgb_suffix();
                         let ch = |c: u8| {

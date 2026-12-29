@@ -246,8 +246,13 @@ impl OffscreenRenderer {
             view_formats: &[],
         });
         let view = std::sync::Arc::new(tex.create_view(&Default::default()));
-        self.0
-            .register_external_texture_view_for_generation(generation, 999, 1, view)
+        let res = self
+            .0
+            .register_external_texture_view_for_generation(generation, 999, 1, view);
+        if res.is_ok() {
+            self.0.unregister_external(999);
+        }
+        res
     }
 
     #[doc(hidden)]

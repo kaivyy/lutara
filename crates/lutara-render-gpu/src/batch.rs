@@ -552,6 +552,10 @@ impl Batch {
             }
             self.quads.extend_from_slice(&qbuf);
         }
+        if let Some((job_idx, _, _)) = active_layer.take() {
+            let index = (self.quads.len() / QUAD_BYTES) as u32;
+            self.plan.close_layer(job_idx, index);
+        }
         self.image_bytes = image_offset;
         Ok(reusable)
     }

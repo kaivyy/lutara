@@ -307,6 +307,9 @@ pub(super) mod sdf {
         color: Color,
         cov: Vec<u8>,
     ) {
+        if w == 0 || h == 0 || color.3 == 0 {
+            return;
+        }
         if let Some((ox, oy, tw, th, arc)) = crop_tight_mask(w, h, cov) {
             scene.mask(Rect::new(x0 + ox, y0 + oy, tw, th), clip, color, arc);
         }
@@ -359,22 +362,30 @@ pub(super) mod sdf {
         ))
     }
 
-    pub(crate) struct MaskHasher(u64);
+    pub(crate) struct MaskHasher {
+        a: u64,
+        b: u64,
+    }
     impl MaskHasher {
         pub(crate) const fn new(tag: u64) -> Self {
-            Self(0xcbf2_9ce4_8422_2325 ^ tag.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+            Self {
+                a: 0xcbf2_9ce4_8422_2325 ^ tag.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                b: 0x8422_2325_cbf2_9ce4 ^ tag.wrapping_mul(0xbf58_476d_1ce4_e5b9),
+            }
         }
         pub(crate) fn u64(&mut self, v: u64) {
-            for b in v.to_le_bytes() {
-                self.0 ^= u64::from(b);
-                self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+            for byte in v.to_le_bytes() {
+                self.a ^= u64::from(byte);
+                self.a = self.a.wrapping_mul(0x0000_0100_0000_01b3);
+                self.b = self.b.rotate_left(7) ^ u64::from(byte);
+                self.b = self.b.wrapping_mul(0x94d0_49bb_1331_11eb);
             }
         }
         pub(crate) fn f32(&mut self, v: f32) {
             self.u64(u64::from(v.to_bits()));
         }
-        pub(crate) fn finish(self) -> u64 {
-            self.0
+        pub(crate) fn finish(self) -> (u64, u64) {
+            (self.a, self.b)
         }
     }
 
@@ -388,18 +399,18 @@ pub(super) mod sdf {
         w: usize,
         h: usize,
         color: Color,
-        cache_key: u64,
+        cache_key: (u64, u64),
         raster: impl FnOnce() -> Vec<u8>,
     ) {
         if w == 0 || h == 0 || color.3 == 0 {
             return;
         }
-        if let Some((ox, oy, tw, th, arc)) = text.get_chart_mask(cache_key) {
+        if let Some((ox, oy, tw, th, arc)) = text.get_chart_mask(cache_key, w, h) {
             scene.mask(Rect::new(x0 + ox, y0 + oy, tw, th), clip, color, arc);
             return;
         }
         if let Some((ox, oy, tw, th, arc)) = crop_tight_mask(w, h, raster()) {
-            text.insert_chart_mask(cache_key, ox, oy, tw, th, Arc::clone(&arc));
+            text.insert_chart_mask(cache_key, w, h, ox, oy, tw, th, Arc::clone(&arc));
             scene.mask(Rect::new(x0 + ox, y0 + oy, tw, th), clip, color, arc);
         }
     }

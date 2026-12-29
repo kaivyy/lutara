@@ -52,7 +52,7 @@ pub(super) mod shared_gpu {
     use std::cell::RefCell;
 
     thread_local! {
-        static CTX: RefCell<Option<lutara_render_gpu::SharedGpuContext>> = const { RefCell::new(None) };
+        static CTX: RefCell<Option<(lutara_render_gpu::SharedGpuContext, u64)>> = const { RefCell::new(None) };
     }
 
     pub(super) struct Guard;
@@ -63,8 +63,12 @@ pub(super) mod shared_gpu {
             });
         }
 
-        pub(super) fn is_device_lost() -> bool {
-            CTX.with(|c| c.borrow().as_ref().is_some_and(|ctx| ctx.is_device_lost()))
+        pub(super) fn matches_token(token: u64) -> bool {
+            CTX.with(|c| {
+                c.borrow()
+                    .as_ref()
+                    .is_some_and(|(ctx, ctx_token)| *ctx_token == token && ctx.is_device_lost())
+            })
         }
     }
     impl Drop for Guard {
@@ -78,12 +82,13 @@ pub(super) mod shared_gpu {
     impl SharedGpuPresenter {
         pub(crate) fn new(
             window: Arc<Window>,
+            token: u64,
             report_loss: impl Fn(String) + Send + 'static,
             trace: bool,
         ) -> Result<Self, String> {
             CTX.with(|slot| {
                 let mut guard = slot.borrow_mut();
-                if let Some(ctx) = guard.as_ref()
+                if let Some((ctx, _)) = guard.as_ref()
                     && !ctx.is_device_lost()
                 {
                     let renderer = lutara_render_gpu::Renderer::from_shared(ctx, window, trace)?;
@@ -95,7 +100,7 @@ pub(super) mod shared_gpu {
                     *guard = None;
                     let (ctx, renderer) =
                         lutara_render_gpu::SharedGpuContext::new(window, report_loss, trace)?;
-                    *guard = Some(ctx);
+                    *guard = Some((ctx, token));
                     if trace {
                         eprintln!("shared_gpu_window created_shared_device=true");
                     }
@@ -135,6 +140,17 @@ struct Windows<'a> {
 }
 
 impl Windows<'_> {
+    #[cfg(feature = "desktop-gpu")]
+    fn clear_shared_gpu_if_all_released(&self) {
+        let any_live_renderer = self
+            .children
+            .iter()
+            .any(|(_, open, d)| *open && d.live.as_ref().is_some_and(|l| l.renderer.is_some()));
+        if !any_live_renderer {
+            shared_gpu::Guard::clear();
+        }
+    }
+
     fn apply(&mut self, el: &ActiveEventLoop, request: WindowRequest) {
         let id = match request {
             WindowRequest::Open(id)
@@ -188,6 +204,9 @@ impl Windows<'_> {
 impl ApplicationHandler<Wake> for Windows<'_> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         for (_, open, d) in &mut self.children {
+            if el.exiting() {
+                break;
+            }
             if *open {
                 d.resumed(el);
             }
@@ -197,6 +216,8 @@ impl ApplicationHandler<Wake> for Windows<'_> {
         for (_, _, d) in &mut self.children {
             d.suspended(el);
         }
+        #[cfg(feature = "desktop-gpu")]
+        shared_gpu::Guard::clear();
     }
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if el.exiting() {
@@ -240,6 +261,8 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 }
             }
         }
+        #[cfg(feature = "desktop-gpu")]
+        self.clear_shared_gpu_if_all_released();
         if !el.exiting()
             && let Some(r) = self.pending.take()
         {
@@ -248,17 +271,17 @@ impl ApplicationHandler<Wake> for Windows<'_> {
     }
     fn user_event(&mut self, el: &ActiveEventLoop, event: Wake) {
         match event {
-            Wake::Error(generation, message) => {
+            Wake::Error(token, message) => {
                 #[cfg(feature = "desktop-gpu")]
-                let shared_lost = shared_gpu::Guard::is_device_lost();
+                let shared_matches = shared_gpu::Guard::matches_token(token);
                 #[cfg(not(feature = "desktop-gpu"))]
-                let shared_lost = false;
-                if shared_lost
+                let shared_matches = false;
+                if shared_matches
                     || self.children.iter().any(|(_, open, d)| {
                         *open
                             && d.live
                                 .as_ref()
-                                .is_some_and(|l| l.active_generation == generation)
+                                .is_some_and(|l| l.matches_error_token(token))
                     })
                 {
                     #[cfg(feature = "desktop-gpu")]
@@ -284,7 +307,9 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 }
             }
         }
-        if let Some(r) = self.pending.take() {
+        if !el.exiting()
+            && let Some(r) = self.pending.take()
+        {
             self.apply(el, r);
         }
     }
@@ -308,6 +333,8 @@ impl ApplicationHandler<Wake> for Windows<'_> {
                 });
             }
         }
+        #[cfg(feature = "desktop-gpu")]
+        self.clear_shared_gpu_if_all_released();
         el.set_control_flow(wait);
     }
     fn exiting(&mut self, _el: &ActiveEventLoop) {
@@ -315,6 +342,8 @@ impl ApplicationHandler<Wake> for Windows<'_> {
             d.close_live(false);
             *open = false;
         }
+        #[cfg(feature = "desktop-gpu")]
+        shared_gpu::Guard::clear();
     }
 }
 

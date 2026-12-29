@@ -15,7 +15,9 @@ pub(crate) struct SoftPresenter {
     surface: Surface<Arc<Window>, Arc<Window>>,
     cpu: Option<CpuSurface>,
     size: (u32, u32),
+    scale_bits: u32,
     dirty: bool,
+    last_present_ok: bool,
     trace: bool,
     allocations: u64,
 }
@@ -31,7 +33,9 @@ impl SoftPresenter {
             surface,
             cpu: None,
             size: (0, 0),
+            scale_bits: (1.0f32).to_bits(),
             dirty: true,
+            last_present_ok: false,
             trace,
             allocations: 0,
         })
@@ -57,6 +61,7 @@ impl SoftPresenter {
                 self.cpu = None;
                 self.size = (0, 0);
                 self.dirty = true;
+                self.last_present_ok = false;
             }
         }
     }
@@ -85,6 +90,12 @@ impl SoftPresenter {
         let (Some(width), Some(height)) = (NonZeroU32::new(size.0), NonZeroU32::new(size.1)) else {
             return Ok(false);
         };
+        let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+            scale_factor as f32
+        } else {
+            1.0
+        };
+        let scale_bits = scale.to_bits();
         if self.size != size || self.cpu.is_none() {
             self.surface
                 .resize(width, height)
@@ -93,18 +104,19 @@ impl SoftPresenter {
                 CpuSurface::new(size.0, size.1).map_err(|e| format!("cpu window surface: {e}"))?,
             );
             self.size = size;
+            self.scale_bits = scale_bits;
             self.dirty = true;
+            self.last_present_ok = false;
             self.allocations += 1;
+        } else if self.scale_bits != scale_bits {
+            self.scale_bits = scale_bits;
+            self.dirty = true;
+            self.last_present_ok = false;
         }
         let cpu = self.cpu.as_mut().expect("allocated CpuSurface");
         let rendered = self.dirty;
         let (render_us, stats) = if rendered {
             let t0 = Instant::now();
-            let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
-                scale_factor as f32
-            } else {
-                1.0
-            };
             let stats = cpu.render_incremental(scene, scale);
             self.dirty = false;
             (t0.elapsed().as_micros(), Some(stats))
@@ -112,13 +124,19 @@ impl SoftPresenter {
             (0, None)
         };
         let t1 = Instant::now();
+        let prev_ok = self.last_present_ok;
+        self.last_present_ok = false;
         let mut buffer = self
             .surface
             .buffer_mut()
             .map_err(|e| format!("softbuffer buffer_mut: {e}"))?;
-        let partial_rects = if rendered
+        let expected_len = (size.0 as usize).saturating_mul(size.1 as usize);
+        let partial_rects = if prev_ok
+            && rendered
             && buffer.age() == 1
+            && buffer.len() == expected_len
             && stats.is_some_and(|s| s.mode == lutara_render_cpu::RedrawMode::Partial)
+            && cpu.last_dirty_rects().len() <= 8
         {
             cpu.last_dirty_rects()
         } else {
@@ -180,6 +198,7 @@ impl SoftPresenter {
         };
         let (convert_us, present_us, res) = present_res;
         res.map_err(|e| format!("softbuffer present: {e}"))?;
+        self.last_present_ok = true;
         if self.trace {
             if let Some(s) = stats {
                 eprintln!(

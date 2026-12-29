@@ -7,9 +7,8 @@
 //! byte-for-byte equivalence against [`super::CpuSurface::render_scaled`].
 
 use lutara_core::internal::{
-    BackdropOptics, Crop, Effect, Paint as Command, accent_reaches, backdrop_parts, gradient_kind,
-    gradient_stops, image_content_id, rect_from_edges, scene_paint, scene_paint_spatial_ids,
-    scene_spatial_groups,
+    BackdropOptics, Crop, Effect, Paint as Command, backdrop_parts, gradient_kind, gradient_stops,
+    image_content_id, rect_from_edges, scene_paint, scene_paint_spatial_ids, scene_spatial_groups,
 };
 use lutara_core::{Rect, Scene};
 
@@ -704,7 +703,6 @@ fn fingerprint_command(
                     for &s in field.samples() {
                         h.write_u32(s.to_bits());
                     }
-                    let _ = accent_reaches;
                 }
                 Effect::CustomShader(mat) => {
                     h.write_u8(18);
