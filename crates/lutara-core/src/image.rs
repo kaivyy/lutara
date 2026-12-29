@@ -1,5 +1,15 @@
 //! Immutable, tightly packed caller pixels. No decoder or renderer handles.
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{io, sync::Arc};
+
+static NEXT_IMAGE_ID: AtomicU64 = AtomicU64::new(1);
+
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct ImageBuffer {
+    pub(crate) content_id: u64,
+    pub(crate) pixels: Box<[u8]>,
+}
 
 /// Straight-alpha RGBA8, row-major from the top left, in the scene's color space.
 /// Each side is 1..=512 pixels. Clones share the same allocation.
@@ -7,7 +17,7 @@ use std::{io, sync::Arc};
 pub struct RgbaImage {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    pub(crate) pixels: Arc<[u8]>,
+    pub(crate) data: Arc<ImageBuffer>,
 }
 
 impl RgbaImage {
@@ -25,7 +35,10 @@ impl RgbaImage {
         Ok(Self {
             width,
             height,
-            pixels: pixels.into(),
+            data: Arc::new(ImageBuffer {
+                content_id: NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed),
+                pixels: pixels.into(),
+            }),
         })
     }
 
@@ -35,7 +48,7 @@ impl RgbaImage {
 
     /// Logical payload, excluding shared ownership metadata.
     pub fn byte_len(&self) -> usize {
-        self.pixels.len()
+        self.data.pixels.len()
     }
 }
 
@@ -88,7 +101,7 @@ impl RgbaImage {
         let mut pixels = vec![0; (w * h * 4) as usize];
         let read = |x: i32, y: i32| {
             let index = ((y.clamp(t, b - 1) * self.width as i32 + x.clamp(l, r - 1)) * 4) as usize;
-            &self.pixels[index..index + 4]
+            &self.data.pixels[index..index + 4]
         };
         for (i, out) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = (i as u32 % w) as f32 + 0.5;
@@ -130,7 +143,10 @@ impl RgbaImage {
             }
         }
         Ok(Self {
-            pixels: pixels.into(),
+            data: Arc::new(ImageBuffer {
+                content_id: NEXT_IMAGE_ID.fetch_add(1, Ordering::Relaxed),
+                pixels: pixels.into(),
+            }),
             width: w,
             height: h,
         })
@@ -147,6 +163,7 @@ mod tests {
             &*source
                 .fitted(rect, [1, 1], ImageFit::Stretch, Filter::Linear)
                 .unwrap()
+                .data
                 .pixels,
             &[255, 0, 0, 128]
         );
@@ -159,6 +176,7 @@ mod tests {
             source
                 .fitted(rect, [4, 4], ImageFit::Contain, Filter::Nearest)
                 .unwrap()
+                .data
                 .pixels[3],
             0
         );

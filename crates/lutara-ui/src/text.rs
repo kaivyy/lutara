@@ -35,6 +35,98 @@ struct Masks {
 
 type VectorIconKey = (u64, u16, u16, u16, u16);
 
+const MEASURE_CACHE_CAP: usize = 512;
+const MEASURE_CACHE_MAX_BYTES: usize = 64 * 1024;
+const LINE_CACHE_CAP: usize = 512;
+const LINE_CACHE_MAX_BYTES: usize = 256 * 1024;
+const CHART_MASK_CAP: usize = 64;
+const CHART_MASK_MAX_BYTES: usize = 1024 * 1024;
+
+pub(crate) type ChartMask = (i32, i32, i32, i32, Arc<[u8]>);
+
+struct CachedChartMask {
+    w_in: usize,
+    h_in: usize,
+    ox: i32,
+    oy: i32,
+    w: i32,
+    h: i32,
+    cov: Arc<[u8]>,
+}
+
+#[derive(Clone, Copy)]
+struct CachedGlyph {
+    key: CacheKey,
+    dx: i32,
+    dy: i32,
+    glyph_id: u16,
+}
+
+struct CachedLine {
+    family: Box<str>,
+    text: Box<str>,
+    size: u8,
+    line_height_px: Option<u8>,
+    weight: u16,
+    italic: bool,
+    scale_bits: u32,
+    line_w: i32,
+    rtl: bool,
+    glyphs: Box<[CachedGlyph]>,
+}
+
+impl CachedLine {
+    fn approx_bytes(&self) -> usize {
+        self.family.len()
+            + self.text.len()
+            + self.glyphs.len() * std::mem::size_of::<CachedGlyph>()
+            + std::mem::size_of::<Self>()
+    }
+}
+
+struct CachedMeasure {
+    family: Box<str>,
+    text: Box<str>,
+    size: u8,
+    line_height_px: Option<u8>,
+    weight: u16,
+    italic: bool,
+    width: Option<i32>,
+    result: (i32, i32),
+}
+
+impl CachedMeasure {
+    fn approx_bytes(&self) -> usize {
+        self.family.len() + self.text.len() + std::mem::size_of::<Self>()
+    }
+}
+
+fn text_cache_hash(
+    family: &str,
+    text: &str,
+    size: u8,
+    line_height_px: Option<u8>,
+    weight: u16,
+    italic: bool,
+    extra: u64,
+) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bytes: &[u8]| {
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= 0xff;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    mix(family.as_bytes());
+    mix(text.as_bytes());
+    mix(&[size, line_height_px.unwrap_or(0), u8::from(italic)]);
+    mix(&weight.to_le_bytes());
+    mix(&extra.to_le_bytes());
+    h
+}
+
 /// Shared shaping and grayscale rasterization for explicitly loaded fonts.
 pub struct TextEngine {
     pub(crate) identity: Arc<()>,
@@ -43,6 +135,12 @@ pub struct TextEngine {
     buffer: Buffer,
     scale: f32,
     masks: Masks,
+    measure_cache: HashMap<u64, CachedMeasure>,
+    measure_cache_bytes: usize,
+    line_cache: HashMap<u64, CachedLine>,
+    line_cache_bytes: usize,
+    chart_masks: HashMap<(u64, u64), CachedChartMask>,
+    chart_mask_bytes: usize,
     pub(crate) checkmark: Option<Arc<[u8]>>,
     pub(crate) icons: HashMap<(crate::IconKind, u16), Arc<[u8]>>,
     pub(crate) vector_icons: HashMap<VectorIconKey, Arc<[u8]>>,
@@ -63,11 +161,113 @@ impl TextEngine {
     /// Set the physical glyph rasterization scale (clamped to `0.5..=4.0`).
     /// Logical layout, wrapping, and caret geometry remain invariant at scale 1.0.
     pub fn set_scale(&mut self, scale: f32) {
-        self.scale = if scale.is_finite() && scale > 0.0 {
+        let next = if scale.is_finite() && scale > 0.0 {
             scale.clamp(0.5, 4.0)
         } else {
             1.0
         };
+        if next.to_bits() != self.scale.to_bits() {
+            self.scale = next;
+            self.line_cache.clear();
+            self.line_cache_bytes = 0;
+        }
+    }
+
+    pub(crate) fn get_chart_mask(
+        &self,
+        key: (u64, u64),
+        w_in: usize,
+        h_in: usize,
+    ) -> Option<ChartMask> {
+        self.chart_masks.get(&key).and_then(|c| {
+            if c.w_in == w_in && c.h_in == h_in {
+                Some((c.ox, c.oy, c.w, c.h, Arc::clone(&c.cov)))
+            } else {
+                None
+            }
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn insert_chart_mask(
+        &mut self,
+        key: (u64, u64),
+        w_in: usize,
+        h_in: usize,
+        ox: i32,
+        oy: i32,
+        w: i32,
+        h: i32,
+        cov: Arc<[u8]>,
+    ) {
+        let bytes = cov.len();
+        if bytes > CHART_MASK_MAX_BYTES {
+            return;
+        }
+        if self.chart_masks.len() >= CHART_MASK_CAP
+            || self.chart_mask_bytes.saturating_add(bytes) > CHART_MASK_MAX_BYTES
+        {
+            self.chart_masks.clear();
+            self.chart_mask_bytes = 0;
+        }
+        if let Some(prev) = self.chart_masks.insert(
+            key,
+            CachedChartMask {
+                w_in,
+                h_in,
+                ox,
+                oy,
+                w,
+                h,
+                cov,
+            },
+        ) {
+            self.chart_mask_bytes = self.chart_mask_bytes.saturating_sub(prev.cov.len());
+        }
+        self.chart_mask_bytes = self.chart_mask_bytes.saturating_add(bytes);
+    }
+
+    /// Release cached shaping, measurement, and glyph-mask data according to idle rest tier.
+    pub fn trim_idle(&mut self, tier: lutara_core::RestTier) {
+        match tier {
+            lutara_core::RestTier::Active => {}
+            lutara_core::RestTier::TrimUnused => {
+                self.measure_cache.shrink_to_fit();
+                self.line_cache.shrink_to_fit();
+                self.chart_masks.shrink_to_fit();
+            }
+            lutara_core::RestTier::GiveBackUnused => {
+                self.measure_cache.clear();
+                self.measure_cache.shrink_to_fit();
+                self.measure_cache_bytes = 0;
+                self.line_cache.clear();
+                self.line_cache.shrink_to_fit();
+                self.line_cache_bytes = 0;
+                self.chart_masks.clear();
+                self.chart_masks.shrink_to_fit();
+                self.chart_mask_bytes = 0;
+            }
+            lutara_core::RestTier::GiveBackAll => {
+                self.measure_cache.clear();
+                self.measure_cache.shrink_to_fit();
+                self.measure_cache_bytes = 0;
+                self.line_cache.clear();
+                self.line_cache.shrink_to_fit();
+                self.line_cache_bytes = 0;
+                self.chart_masks.clear();
+                self.chart_masks.shrink_to_fit();
+                self.chart_mask_bytes = 0;
+                self.masks.entries.clear();
+                self.masks.entries.shrink_to_fit();
+                self.masks.bytes = 0;
+                self.vector_icons.clear();
+                self.vector_icons.shrink_to_fit();
+                self.vector_icon_bytes = 0;
+                self.icons.clear();
+                self.icons.shrink_to_fit();
+                self.checkmark = None;
+            }
+        }
     }
 
     /// Current physical glyph rasterization scale.
@@ -108,6 +308,10 @@ impl TextEngine {
                 "invalid font data",
             ));
         }
+        self.measure_cache.clear();
+        self.measure_cache_bytes = 0;
+        self.line_cache.clear();
+        self.line_cache_bytes = 0;
         let mut added = Vec::new();
         for face in db.faces().skip(before) {
             for (name, _) in &face.families {
@@ -388,6 +592,34 @@ impl TextEngine {
     }
 
     pub fn measure(&mut self, text: &str, style: TextStyle, width: Option<i32>) -> (i32, i32) {
+        let family_str = style.family.unwrap_or(&self.family);
+        let can_cache = text.len() <= 96 && family_str.len() <= 96;
+        let hash = if can_cache {
+            let extra = width.map_or(u64::MAX, |w| w as u32 as u64);
+            let h = text_cache_hash(
+                family_str,
+                text,
+                style.size,
+                style.line_height_px,
+                style.weight,
+                style.italic,
+                extra,
+            );
+            if let Some(hit) = self.measure_cache.get(&h)
+                && hit.size == style.size
+                && hit.line_height_px == style.line_height_px
+                && hit.weight == style.weight
+                && hit.italic == style.italic
+                && hit.width == width
+                && hit.family.as_ref() == family_str
+                && hit.text.as_ref() == text
+            {
+                return hit.result;
+            }
+            h
+        } else {
+            0
+        };
         self.shape(&[], text, style, width);
         let mut size = (0, style.line_height());
         for run in self.buffer.layout_runs() {
@@ -395,6 +627,34 @@ impl TextEngine {
             size.1 = (run.line_top + run.line_height).ceil() as i32;
             if width.is_none() {
                 break;
+            }
+        }
+        if can_cache {
+            let family: Box<str> = style.family.unwrap_or(&self.family).into();
+            let entry = CachedMeasure {
+                family,
+                text: text.into(),
+                size: style.size,
+                line_height_px: style.line_height_px,
+                weight: style.weight,
+                italic: style.italic,
+                width,
+                result: size,
+            };
+            let entry_bytes = entry.approx_bytes();
+            if entry_bytes <= MEASURE_CACHE_MAX_BYTES {
+                if self.measure_cache.len() >= MEASURE_CACHE_CAP
+                    || self.measure_cache_bytes.saturating_add(entry_bytes)
+                        > MEASURE_CACHE_MAX_BYTES
+                {
+                    self.measure_cache.clear();
+                    self.measure_cache_bytes = 0;
+                }
+                if let Some(prev) = self.measure_cache.insert(hash, entry) {
+                    self.measure_cache_bytes =
+                        self.measure_cache_bytes.saturating_sub(prev.approx_bytes());
+                }
+                self.measure_cache_bytes = self.measure_cache_bytes.saturating_add(entry_bytes);
             }
         }
         size
@@ -432,6 +692,12 @@ impl TextEngine {
             family: family.into(),
             buffer: Buffer::new_empty(Metrics::new(16.0, 24.0)),
             scale: 1.0,
+            measure_cache: HashMap::new(),
+            measure_cache_bytes: 0,
+            line_cache: HashMap::new(),
+            line_cache_bytes: 0,
+            chart_masks: HashMap::new(),
+            chart_mask_bytes: 0,
             checkmark: None,
             icons: HashMap::new(),
             vector_icons: HashMap::new(),
@@ -560,6 +826,82 @@ impl TextEngine {
         let Some(clip) = clip.intersect(content) else {
             return Ok(content.right());
         };
+        let box_w = content.right().saturating_sub(content.left());
+        let has_caret = matches!(kind, LineKind::Field { caret: Some(_), .. });
+        let unit = (self.scale - 1.0).abs() <= f32::EPSILON;
+        let family_len = style.family.unwrap_or(&self.family).len();
+        let can_cache = unit && !has_caret && text.len() <= 64 && family_len <= 96;
+        let cached_hash = if can_cache {
+            let family = style.family.unwrap_or(&self.family);
+            let scale_bits = self.scale.to_bits();
+            let h = text_cache_hash(
+                family,
+                text,
+                style.size,
+                style.line_height_px,
+                style.weight,
+                style.italic,
+                u64::from(scale_bits),
+            );
+            if let Some(hit) = self.line_cache.get(&h)
+                && hit.size == style.size
+                && hit.line_height_px == style.line_height_px
+                && hit.weight == style.weight
+                && hit.italic == style.italic
+                && hit.scale_bits == scale_bits
+                && hit.family.as_ref() == family
+                && hit.text.as_ref() == text
+            {
+                let mut origin = content.left();
+                let line_w = hit.line_w;
+                if matches!(kind, LineKind::Readout) {
+                    origin = content.right().saturating_sub(line_w);
+                } else if matches!(kind, LineKind::Centered) {
+                    origin = content
+                        .left()
+                        .saturating_add(box_w.saturating_sub(line_w).max(0) / 2);
+                } else if let LineKind::Field { align, .. } = kind {
+                    match align {
+                        crate::TextAlign::Center => {
+                            origin = content
+                                .left()
+                                .saturating_add(box_w.saturating_sub(line_w).max(0) / 2);
+                        }
+                        crate::TextAlign::End if line_w < box_w => {
+                            origin = content.right().saturating_sub(line_w);
+                        }
+                        _ if hit.rtl && line_w < box_w => {
+                            origin = content.right().saturating_sub(line_w);
+                        }
+                        _ => {}
+                    }
+                } else if hit.rtl && line_w < box_w {
+                    origin = content.right().saturating_sub(line_w);
+                }
+                let strict = !matches!(kind, LineKind::Field { .. });
+                for g in hit.glyphs.iter() {
+                    if g.glyph_id == 0 && strict {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "font is missing a glyph",
+                        ));
+                    }
+                    if let Some(mask) = self.masks.get(&mut self.fonts, g.key)? {
+                        let bounds = Rect::new(
+                            origin.saturating_add(g.dx).saturating_add(mask.left),
+                            content.top().saturating_add(g.dy).saturating_sub(mask.top),
+                            mask.width as i32,
+                            mask.height as i32,
+                        );
+                        scene.mask(bounds, clip, style.color, mask.coverage);
+                    }
+                }
+                return Ok(origin);
+            }
+            h
+        } else {
+            0
+        };
         self.shape(&[], text, style, None);
         // Measure the caret and draw the line from the same shaping pass.
         let caret = if let LineKind::Field {
@@ -581,7 +923,6 @@ impl TextEngine {
             .saturating_sub(1);
         let shift = caret.map_or(0, |(x, _)| x.saturating_sub(room).max(0));
         let mut origin = content.left().saturating_sub(shift);
-        let box_w = content.right().saturating_sub(content.left());
         if let Some(line) = self.buffer.layout_runs().next() {
             let line_w = line.line_w.ceil() as i32;
             if matches!(kind, LineKind::Readout) {
@@ -607,6 +948,46 @@ impl TextEngine {
                 }
             } else if line.rtl && shift == 0 && line_w < box_w {
                 origin = content.right().saturating_sub(line_w);
+            }
+            if can_cache && !line.glyphs.iter().any(|g| g.color_opt.is_some()) {
+                let family = style.family.unwrap_or(&self.family);
+                let scale_bits = self.scale.to_bits();
+                let mut cached = Vec::with_capacity(line.glyphs.len());
+                for g in line.glyphs {
+                    let phys = g.physical((0.0, line.line_y), 1.0);
+                    cached.push(CachedGlyph {
+                        key: phys.cache_key,
+                        dx: phys.x,
+                        dy: phys.y,
+                        glyph_id: g.glyph_id,
+                    });
+                }
+                let entry = CachedLine {
+                    family: family.into(),
+                    text: text.into(),
+                    size: style.size,
+                    line_height_px: style.line_height_px,
+                    weight: style.weight,
+                    italic: style.italic,
+                    scale_bits,
+                    line_w,
+                    rtl: line.rtl,
+                    glyphs: cached.into_boxed_slice(),
+                };
+                let entry_bytes = entry.approx_bytes();
+                if entry_bytes <= LINE_CACHE_MAX_BYTES {
+                    if self.line_cache.len() >= LINE_CACHE_CAP
+                        || self.line_cache_bytes.saturating_add(entry_bytes) > LINE_CACHE_MAX_BYTES
+                    {
+                        self.line_cache.clear();
+                        self.line_cache_bytes = 0;
+                    }
+                    if let Some(prev) = self.line_cache.insert(cached_hash, entry) {
+                        self.line_cache_bytes =
+                            self.line_cache_bytes.saturating_sub(prev.approx_bytes());
+                    }
+                    self.line_cache_bytes = self.line_cache_bytes.saturating_add(entry_bytes);
+                }
             }
             self.masks.draw(
                 &mut self.fonts,
@@ -1049,5 +1430,52 @@ mod tests {
                 .iter()
                 .all(|n| n.value.as_deref() != Some("hunter2"))
         );
+    }
+
+    #[test]
+    fn text_caches_distinguish_line_height_enforce_caps_and_verify_chart_masks() {
+        let font = include_bytes!(
+            "../../../research/benchmarks/foundation-input-review/font/IBMPlexSans-Text.ttf"
+        );
+        let mut text = TextEngine::new(font, "IBM Plex Sans").unwrap();
+        let s14 = TextStyle::new(14, Color::rgb(255, 255, 255)).line_height_px(14);
+        let s28 = TextStyle::new(14, Color::rgb(255, 255, 255)).line_height_px(28);
+        assert_ne!(
+            text.measure("Hello", s14, None).1,
+            text.measure("Hello", s28, None).1
+        );
+        assert_eq!(
+            text.measure("Hello", s14, None).1,
+            text.measure("Hello", s14, None).1
+        );
+        const LONG_FAMILY: &str = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+        let long_style = TextStyle::new(12, Color::rgb(255, 255, 255)).family(LONG_FAMILY);
+        let before_bytes = text.measure_cache_bytes;
+        let _ = text.measure("skip-cache", long_style, None);
+        assert_eq!(text.measure_cache_bytes, before_bytes);
+        for i in 0..200 {
+            let s = format!("unique-measure-entry-{i}-{}", "x".repeat(400));
+            let _ = text.measure(&s, s14, None);
+            assert!(text.measure_cache_bytes <= MEASURE_CACHE_MAX_BYTES);
+            let mut sc = Scene::default();
+            text.append_line(
+                &mut sc,
+                &s,
+                s14,
+                Rect::new(0, 0, 400, 24),
+                Rect::new(0, 0, 400, 24),
+                LineKind::Readout,
+            )
+            .unwrap();
+            assert!(text.line_cache_bytes <= LINE_CACHE_MAX_BYTES);
+        }
+        text.insert_chart_mask((1, 2), 4, 4, 0, 0, 2, 2, Arc::from([255u8; 4]));
+        assert!(text.get_chart_mask((1, 2), 4, 4).is_some());
+        assert!(text.get_chart_mask((1, 2), 4, 5).is_none());
+        assert!(text.get_chart_mask((1, 3), 4, 4).is_none());
+        text.set_scale(2.0);
+        assert_eq!(text.line_cache_bytes, 0);
+        text.trim_idle(lutara_core::RestTier::GiveBackUnused);
+        assert_eq!((text.measure_cache_bytes, text.line_cache_bytes), (0, 0));
     }
 }

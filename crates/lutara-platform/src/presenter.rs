@@ -1,6 +1,7 @@
 //! Shared presenter wrappers, callback erasure, and cached live window state.
 use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -15,8 +16,18 @@ use super::input_bridge::{drawable_size, sanitized_scale_factor};
 #[cfg(feature = "desktop-gpu")]
 use super::multi_window;
 
+static NEXT_PRESENTER_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn next_presenter_token() -> u64 {
+    NEXT_PRESENTER_TOKEN.fetch_add(1, Ordering::Relaxed)
+}
+
+pub(super) fn error_token_matches(active: Option<u64>, incoming: u64) -> bool {
+    active == Some(incoming)
+}
+
 pub(super) enum Wake {
-    Error(String),
+    Error(u64, String),
     #[cfg(feature = "accessibility")]
     Accessibility,
 }
@@ -53,21 +64,25 @@ impl PresenterKind {
     pub(super) fn create(
         self,
         window: Arc<Window>,
+        token: u64,
         report_loss: Box<dyn Fn(String) + Send + 'static>,
         trace: bool,
     ) -> Result<ActivePresenter, String> {
         match self {
             #[cfg(feature = "desktop-gpu")]
-            Self::Gpu => lutara_render_gpu::Renderer::new(window, report_loss, trace)
-                .map(ActivePresenter::Gpu),
+            Self::Gpu => {
+                let _ = token;
+                lutara_render_gpu::Renderer::new(window, report_loss, trace)
+                    .map(ActivePresenter::Gpu)
+            }
             #[cfg(feature = "desktop-gpu")]
             Self::SharedGpu => {
-                multi_window::shared_gpu::SharedGpuPresenter::new(window, report_loss, trace)
+                multi_window::shared_gpu::SharedGpuPresenter::new(window, token, report_loss, trace)
                     .map(ActivePresenter::SharedGpu)
             }
             #[cfg(feature = "desktop-cpu")]
             Self::Cpu => {
-                let _ = report_loss;
+                let _ = (token, report_loss);
                 crate::soft::SoftPresenter::new(window, trace).map(ActivePresenter::Cpu)
             }
         }
@@ -166,11 +181,14 @@ pub(super) struct Live {
     pub(super) motion_clock: Option<Instant>,
     pub(super) renderer: Option<ActivePresenter>,
     pub(super) lifecycle: ResourceLifecycle,
-    pub(super) active_generation: u64,
+    pub(super) renderer_token: Option<u64>,
+    pub(super) scene: Option<Scene>,
+    // Declare `a11y` before `window` so Drop unsubclasses Windows HWND before destroying it.
+    #[cfg(feature = "accessibility")]
+    pub(super) a11y: crate::accessibility::PlatformAccessibility,
     pub(super) window: Arc<Window>,
     pub(super) inner_size: PhysicalSize<u32>,
     pub(super) scale_factor: f64,
-    pub(super) scene: Option<Scene>,
     pub(super) cursor: Option<PhysicalPosition<f64>>,
     pub(super) pending_hover: Option<PhysicalPosition<f64>>,
     pub(super) last_dispatched_cursor: Option<(i32, i32)>,
@@ -186,11 +204,13 @@ pub(super) struct Live {
     pub(super) ime_area: Option<Rect>,
     #[cfg(feature = "native-clipboard")]
     pub(super) clipboard: crate::clipboard::LazyClipboard,
-    #[cfg(feature = "accessibility")]
-    pub(super) a11y: crate::accessibility::PlatformAccessibility,
 }
 
 impl Live {
+    pub(super) fn matches_error_token(&self, token: u64) -> bool {
+        error_token_matches(self.renderer_token, token)
+    }
+
     pub(super) fn drawable(&self) -> bool {
         !self.occluded && drawable_size(self.inner_size.width, self.inner_size.height)
     }

@@ -906,8 +906,14 @@ impl Ui {
 impl Field {
     #[cfg(feature = "text")]
     pub fn display(&self) -> std::borrow::Cow<'_, str> {
+        const MASK_STARS: &str = "********************************************************************************************************************************";
         if self.kind == Kind::Password {
-            "*".repeat(self.value.graphemes(true).count()).into()
+            let n = self.value.graphemes(true).count();
+            if n <= MASK_STARS.len() {
+                MASK_STARS[..n].into()
+            } else {
+                "*".repeat(n).into()
+            }
         } else {
             self.value.as_str().into()
         }

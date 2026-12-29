@@ -324,38 +324,65 @@ pub(crate) fn upload(
 /// Upload only the minimal 4-byte-aligned changed byte span `[lo..hi]` when the GPU
 /// buffer capacity already fits `data`, falling back to full upload on buffer growth.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) fn upload_partial(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn upload_partial_with_prefix(
     device: &w::Device,
     queue: &w::Queue,
     slot: &mut Option<w::Buffer>,
     data: &[u8],
     prev: &mut Vec<u8>,
     usage: w::BufferUsages,
+    reusable_prefix: usize,
+    shrink: Option<&mut lutara_core::StagedShrink>,
 ) -> (bool, usize, usize) {
     let bytes = data.len() as u64;
-    let grow = slot.as_ref().is_none_or(|buffer| buffer.size() < bytes);
-    if grow {
+    let target_cap = bytes.max(4).next_power_of_two();
+    let cur_cap = slot.as_ref().map_or(0, w::Buffer::size);
+    let action = shrink.map_or(lutara_core::ShrinkAction::Keep, |s| {
+        if cur_cap == 0 {
+            s.reset();
+            lutara_core::ShrinkAction::Grow
+        } else {
+            s.evaluate(cur_cap as usize, target_cap as usize)
+        }
+    });
+    let reallocate = slot.is_none()
+        || cur_cap < bytes
+        || (action == lutara_core::ShrinkAction::Shrink && target_cap < cur_cap);
+    if reallocate {
         *slot = Some(device.create_buffer(&w::BufferDescriptor {
             label: Some("Lutara frame data"),
-            size: bytes.max(4).next_power_of_two(),
+            size: target_cap,
             usage: usage | w::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
         queue.write_buffer(slot.as_ref().expect("allocated frame buffer"), 0, data);
         prev.clear();
         prev.extend_from_slice(data);
+        if target_cap < cur_cap && prev.capacity() > target_cap as usize * 2 {
+            prev.shrink_to(target_cap as usize);
+        }
         return (true, data.len(), 0);
     }
-    let (lo, hi) = diff_aligned_range(prev, data);
+    let skip = reusable_prefix.min(prev.len()).min(data.len()) & !3;
+    let (rel_lo, rel_hi) = diff_aligned_range(&prev[skip..], &data[skip..]);
+    let lo = skip + rel_lo;
+    let hi = skip + rel_hi;
     if lo < hi {
         queue.write_buffer(
             slot.as_ref().expect("allocated frame buffer"),
             lo as u64,
             &data[lo..hi],
         );
+        if prev.len() == data.len() {
+            prev[lo..hi].copy_from_slice(&data[lo..hi]);
+        } else {
+            prev.truncate(lo);
+            prev.extend_from_slice(&data[lo..]);
+        }
+    } else if prev.len() != data.len() {
+        prev.truncate(data.len());
     }
-    prev.clear();
-    prev.extend_from_slice(data);
     (false, hi.saturating_sub(lo), lo)
 }
 
@@ -366,6 +393,14 @@ pub(crate) fn diff_aligned_range(prev: &[u8], next: &[u8]) -> (usize, usize) {
     }
     let common = prev.len().min(next.len());
     let mut lo = 0usize;
+    let p_chunks = prev[..common].as_chunks::<8>().0;
+    let n_chunks = next[..common].as_chunks::<8>().0;
+    for (pc, nc) in p_chunks.iter().zip(n_chunks.iter()) {
+        if pc != nc {
+            break;
+        }
+        lo += 8;
+    }
     while lo < common && prev[lo] == next[lo] {
         lo += 1;
     }
@@ -374,6 +409,9 @@ pub(crate) fn diff_aligned_range(prev: &[u8], next: &[u8]) -> (usize, usize) {
             return (next.len(), next.len());
         }
         let mut hi = next.len();
+        while hi - lo >= 8 && prev[hi - 8..hi] == next[hi - 8..hi] {
+            hi -= 8;
+        }
         while hi > lo && prev[hi - 1] == next[hi - 1] {
             hi -= 1;
         }
@@ -478,5 +516,75 @@ pub(crate) fn sample_os_memory_domains() -> (Option<u64>, Option<u64>, Option<u6
     #[cfg(not(target_os = "linux"))]
     {
         (None, None, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::diff_aligned_range;
+    use lutara_core::{ShrinkAction, StagedShrink};
+
+    #[test]
+    fn diff_aligned_range_detects_trailing_bytes_and_length_changes() {
+        // Identical slice returns empty span.
+        let same = vec![0xAAu8; 19];
+        assert_eq!(diff_aligned_range(&same, &same), (19, 19));
+
+        // Differing at each of the last 1..=7 trailing bytes (non-8-byte aligned tail).
+        for tail in 1..=7 {
+            let len = 16 + tail;
+            let prev = vec![0x11u8; len];
+            let mut next = prev.clone();
+            next[len - 1] = 0x22;
+            let (lo, hi) = diff_aligned_range(&prev, &next);
+            assert!(lo < len && hi == len, "tail={tail} got ({lo}, {hi})");
+            assert_eq!(lo % 4, 0);
+            assert_eq!(hi, hi.next_multiple_of(4).min(len));
+        }
+
+        // Grow and shrink preserve changed tail span with 4-byte aligned start.
+        let short = vec![1u8; 13];
+        let mut long = vec![1u8; 19];
+        long[17] = 9;
+        let (glo, ghi) = diff_aligned_range(&short, &long);
+        assert!(glo <= 13 && ghi == 19, "grow got ({glo}, {ghi})");
+        assert_eq!(glo % 4, 0);
+
+        let (slo, shi) = diff_aligned_range(&long, &short);
+        assert!(slo <= 13 && shi == 13, "shrink got ({slo}, {shi})");
+        assert_eq!(slo % 4, 0);
+    }
+
+    #[test]
+    fn staged_shrink_with_po2_target_cap_avoids_alternating_thrash() {
+        let mut shrink = StagedShrink::default();
+        let cur_cap = 4096usize;
+        // Raw 2040 bytes has 4096 > 2040 * 2 (would thrash with raw size), but its Po2
+        // target_cap is 2048 (4096 == 2048 * 2), so passing target_cap prevents thrashing.
+        let raw_small = 2040usize;
+        assert!(cur_cap > raw_small * 2);
+        let target_cap_small = raw_small.next_power_of_two();
+        assert_eq!(target_cap_small, 2048);
+        for _ in 0..32 {
+            assert_eq!(
+                shrink.evaluate(cur_cap, target_cap_small),
+                ShrinkAction::Keep
+            );
+            assert_eq!(shrink.evaluate(cur_cap, 4096), ShrinkAction::Keep);
+        }
+        // Strictly smaller Po2 target (1024 vs 4096 -> 4096 > 2048) shrinks after sparse_streak.
+        let small_cap = 513usize.next_power_of_two();
+        assert_eq!(small_cap, 1024);
+        let mut saw_shrink = false;
+        for _ in 0..16 {
+            if shrink.evaluate(cur_cap, small_cap) == ShrinkAction::Shrink {
+                saw_shrink = true;
+                break;
+            }
+        }
+        assert!(
+            saw_shrink,
+            "sustained smaller Po2 target (1024 vs 4096) should shrink"
+        );
     }
 }

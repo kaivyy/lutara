@@ -302,12 +302,23 @@ impl Plan {
     }
 
     pub fn close_layer(&mut self, job_idx: usize, end: u32) {
+        let mut discard = false;
         if let Some(Job {
-            kind: JobKind::Layer { end: slot, .. },
+            kind: JobKind::Layer { start, end: slot },
             ..
         }) = self.jobs.get_mut(job_idx)
         {
-            *slot = end;
+            if end <= *start {
+                discard = true;
+            } else {
+                *slot = end;
+            }
+        }
+        if discard {
+            self.jobs.remove(job_idx);
+            if self.jobs.is_empty() {
+                self.sizes = Sizes::default();
+            }
         }
     }
 }
@@ -383,15 +394,45 @@ impl Compositor {
         }
     }
     fn prepare(&mut self, device: &w::Device, masks: &w::Buffer, need: Sizes) {
-        if let Some(p) = self.pool.as_ref()
-            && p.masks == *masks
+        if let Some(p) = self.pool.as_mut()
             && p.sizes.fits(need)
         {
             match self
                 .shrink
                 .evaluate(p.sizes.bytes() as usize, need.bytes() as usize)
             {
-                ShrinkAction::Keep => return,
+                ShrinkAction::Keep => {
+                    if p.masks == *masks {
+                        return;
+                    }
+                    // Textures still fit; rebind only the storage buffer without reallocating textures.
+                    let entries = [
+                        w::BindGroupEntry {
+                            binding: 0,
+                            resource: masks.as_entire_binding(),
+                        },
+                        w::BindGroupEntry {
+                            binding: 1,
+                            resource: w::BindingResource::TextureView(&p.capture_view),
+                        },
+                        w::BindGroupEntry {
+                            binding: 2,
+                            resource: w::BindingResource::TextureView(&p.reduced),
+                        },
+                    ];
+                    let bind = |pipe: &w::RenderPipeline, count| {
+                        device.create_bind_group(&w::BindGroupDescriptor {
+                            label: Some("Lutara backdrop inputs"),
+                            layout: &pipe.get_bind_group_layout(0),
+                            entries: &entries[..count],
+                        })
+                    };
+                    p.down = bind(&self.down, 2);
+                    p.glass = bind(&self.glass, 3);
+                    p.fg_blur = bind(&self.fg_blur, 3);
+                    p.masks = masks.clone();
+                    return;
+                }
                 ShrinkAction::Grow | ShrinkAction::Shrink => {}
             }
         } else {
@@ -555,18 +596,17 @@ impl Compositor {
                     start: l_start,
                     end: l_end,
                 } => {
+                    if l_start >= l_end {
+                        continue;
+                    }
                     if start == 0 || start <= l_start {
                         base(encoder, start..l_start, None);
                         passes += 1;
                     }
-                    start = (l_end + 1).min(count);
+                    start = l_end.min(count);
                     let c = job.crop;
                     // 1) Render isolated foreground commands into pool.capture (cleared transparent).
-                    base(
-                        encoder,
-                        (l_start + 1)..l_end,
-                        Some((&pool.capture_view, c.size)),
-                    );
+                    base(encoder, l_start..l_end, Some((&pool.capture_view, c.size)));
                     passes += 1;
                     // 2) Box-reduce pool.capture into pool.reduced.
                     {
@@ -651,5 +691,31 @@ mod tests {
         assert!(plan.sizes.bytes() <= CAP);
         plan.reset();
         assert!(!plan.active());
+    }
+
+    #[test]
+    fn close_layer_discards_empty_layer_and_preserves_non_empty() {
+        let mut plan = Plan::default();
+        let mut data = Vec::new();
+        let rect = Rect::new(0, 0, 200, 120);
+        let (job_empty, _, _) = plan
+            .push_layer(0, &mut data, (rect, rect, 8), 4, (640, 480, 1.0))
+            .unwrap()
+            .expect("empty layer candidate admitted");
+        assert!(plan.active());
+        plan.close_layer(job_empty, 0);
+        assert!(
+            !plan.active(),
+            "empty layer (start == end) must be discarded cleanly"
+        );
+        assert_eq!(plan.sizes.bytes(), 0);
+
+        let (job_real, _, _) = plan
+            .push_layer(0, &mut data, (rect, rect, 8), 4, (640, 480, 1.0))
+            .unwrap()
+            .expect("real layer admitted");
+        plan.close_layer(job_real, 3);
+        assert!(plan.active());
+        assert_eq!(plan.jobs.len(), 1);
     }
 }

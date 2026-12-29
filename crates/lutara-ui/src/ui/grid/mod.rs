@@ -373,18 +373,19 @@ impl GridRowHeights {
         if self.overrides.is_empty() {
             return default_height;
         }
+        let def = default_height.max(16);
         match self.overrides.binary_search_by_key(&row, |e| e.0) {
             Ok(idx) => self.overrides[idx].1,
-            Err(_) => default_height,
+            Err(_) => def,
         }
     }
 
     /// Logical Y coordinate of the top edge of `row` in pixels (`u64` overflow-safe).
     pub fn top_of(&self, row: usize, default_height: u16) -> u64 {
-        let base = (row as u64).saturating_mul(u64::from(default_height));
         if self.overrides.is_empty() {
-            return base;
+            return (row as u64).saturating_mul(u64::from(default_height));
         }
+        let base = (row as u64).saturating_mul(u64::from(default_height.max(16)));
         let idx = self.overrides.partition_point(|e| e.0 < row);
         if idx == 0 {
             base
@@ -402,8 +403,48 @@ impl GridRowHeights {
         self.top_of(rows, default_height)
     }
 
-    /// Logical row containing pixel offset `y` (`0..rows`).
+    /// Logical row containing pixel offset `y` (`0..rows`) in `O(log K)` time.
     pub fn row_at(&self, y: u64, rows: usize, default_height: u16) -> usize {
+        if rows == 0 {
+            return 0;
+        }
+        if self.overrides.is_empty() {
+            let dh = u64::from(default_height.max(1));
+            return (y / dh).min((rows - 1) as u64) as usize;
+        }
+        let dh = u64::from(default_height.max(16));
+        let apply_delta = |base: u64, delta: i64| {
+            if delta >= 0 {
+                base.saturating_add(delta as u64)
+            } else {
+                base.saturating_sub(delta.unsigned_abs())
+            }
+        };
+        let k = self.overrides.partition_point(|&(row, _, cum)| {
+            let bottom = apply_delta((row as u64).saturating_add(1).saturating_mul(dh), cum);
+            bottom <= y
+        });
+        let (prev_row_end, prev_delta) = if k == 0 {
+            (0usize, 0i64)
+        } else {
+            let (pr, _, pc) = self.overrides[k - 1];
+            (pr.saturating_add(1), pc)
+        };
+        if let Some(&(row, _, _)) = self.overrides.get(k) {
+            let top_k = apply_delta((row as u64).saturating_mul(dh), prev_delta);
+            if y >= top_k {
+                return row.min(rows - 1);
+            }
+        }
+        let prev_top_end = apply_delta((prev_row_end as u64).saturating_mul(dh), prev_delta);
+        let offset_rows = y.saturating_sub(prev_top_end) / dh;
+        (prev_row_end as u64)
+            .saturating_add(offset_rows)
+            .min((rows - 1) as u64) as usize
+    }
+
+    #[cfg(test)]
+    pub(crate) fn row_at_reference(&self, y: u64, rows: usize, default_height: u16) -> usize {
         if rows == 0 {
             return 0;
         }

@@ -310,7 +310,19 @@ pub(super) mod sdf {
         if w == 0 || h == 0 || color.3 == 0 {
             return;
         }
-        // Trim transparent margins so GPU mask uploads remain ultra-lightweight.
+        if let Some((ox, oy, tw, th, arc)) = crop_tight_mask(w, h, cov) {
+            scene.mask(Rect::new(x0 + ox, y0 + oy, tw, th), clip, color, arc);
+        }
+    }
+
+    pub(crate) fn crop_tight_mask(
+        w: usize,
+        h: usize,
+        cov: Vec<u8>,
+    ) -> Option<crate::text::ChartMask> {
+        if w == 0 || h == 0 {
+            return None;
+        }
         let mut min_x = w;
         let mut max_x = 0usize;
         let mut min_y = h;
@@ -327,7 +339,7 @@ pub(super) mod sdf {
             }
         }
         if min_x > max_x || min_y > max_y {
-            return;
+            return None;
         }
         let tw = max_x - min_x + 1;
         let th = max_y - min_y + 1;
@@ -341,9 +353,66 @@ pub(super) mod sdf {
             }
             buf
         };
-        let rect = Rect::new(x0 + min_x as i32, y0 + min_y as i32, tw as i32, th as i32);
-        let arc: Arc<[u8]> = tight.into();
-        scene.mask(rect, clip, color, arc);
+        Some((
+            min_x as i32,
+            min_y as i32,
+            tw as i32,
+            th as i32,
+            tight.into(),
+        ))
+    }
+
+    pub(crate) struct MaskHasher {
+        a: u64,
+        b: u64,
+    }
+    impl MaskHasher {
+        pub(crate) const fn new(tag: u64) -> Self {
+            Self {
+                a: 0xcbf2_9ce4_8422_2325 ^ tag.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                b: 0x8422_2325_cbf2_9ce4 ^ tag.wrapping_mul(0xbf58_476d_1ce4_e5b9),
+            }
+        }
+        pub(crate) fn u64(&mut self, v: u64) {
+            for byte in v.to_le_bytes() {
+                self.a ^= u64::from(byte);
+                self.a = self.a.wrapping_mul(0x0000_0100_0000_01b3);
+                self.b = self.b.rotate_left(7) ^ u64::from(byte);
+                self.b = self.b.wrapping_mul(0x94d0_49bb_1331_11eb);
+            }
+        }
+        pub(crate) fn f32(&mut self, v: f32) {
+            self.u64(u64::from(v.to_bits()));
+        }
+        pub(crate) fn finish(self) -> (u64, u64) {
+            (self.a, self.b)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn emit_cached_tight_mask(
+        text: &mut TextEngine,
+        scene: &mut Scene,
+        clip: Rect,
+        x0: i32,
+        y0: i32,
+        w: usize,
+        h: usize,
+        color: Color,
+        cache_key: (u64, u64),
+        raster: impl FnOnce() -> Vec<u8>,
+    ) {
+        if w == 0 || h == 0 || color.3 == 0 {
+            return;
+        }
+        if let Some((ox, oy, tw, th, arc)) = text.get_chart_mask(cache_key, w, h) {
+            scene.mask(Rect::new(x0 + ox, y0 + oy, tw, th), clip, color, arc);
+            return;
+        }
+        if let Some((ox, oy, tw, th, arc)) = crop_tight_mask(w, h, raster()) {
+            text.insert_chart_mask(cache_key, w, h, ox, oy, tw, th, Arc::clone(&arc));
+            scene.mask(Rect::new(x0 + ox, y0 + oy, tw, th), clip, color, arc);
+        }
     }
 
     /// Fritsch-Carlson monotone cubic Hermite spline (never overshoots flat segments).
@@ -409,8 +478,10 @@ pub(super) mod sdf {
         out
     }
 
-    /// Rasterize a smooth anti-aliased polyline with exact analytic `sd_seg` coverage.
-    pub fn draw_smooth_polyline(
+    /// Rasterize and cache a smooth anti-aliased polyline with exact analytic `sd_seg` coverage.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_smooth_polyline_cached(
+        text: &mut TextEngine,
         scene: &mut Scene,
         clip: Rect,
         plot: Rect,
@@ -427,6 +498,29 @@ pub(super) mod sdf {
         if w == 0 || h == 0 {
             return;
         }
+        let mut kh = MaskHasher::new(0x504F_4C59);
+        kh.u64(w as u64);
+        kh.u64(h as u64);
+        kh.f32(stroke_width);
+        kh.u64(pts.len() as u64);
+        for &(x, y) in pts {
+            kh.f32(x - pl as f32);
+            kh.f32(y - pt as f32);
+        }
+        let key = kh.finish();
+        emit_cached_tight_mask(text, scene, clip, pl, pt, w, h, color, key, || {
+            raster_smooth_polyline(pl, pt, w, h, pts, stroke_width)
+        });
+    }
+
+    fn raster_smooth_polyline(
+        pl: i32,
+        pt: i32,
+        w: usize,
+        h: usize,
+        pts: &[(f32, f32)],
+        stroke_width: f32,
+    ) -> Vec<u8> {
         let half_w = (stroke_width * 0.5).max(0.6);
         let pad = half_w.ceil() as i32 + 2;
         let mut cov = vec![0u8; w * h];
@@ -450,13 +544,13 @@ pub(super) mod sdf {
                 }
             }
         }
-        emit_tight_mask(scene, clip, pl, pt, w, h, color, cov);
+        cov
     }
 
-    /// Rasterize a smooth vertical-gradient filled area between `top_curve` and `bottom_curve`
-    /// (both monotonically sorted in `x`) with exact subpixel anti-aliased top/bottom edges.
+    /// Rasterize and cache a smooth vertical-gradient filled area between `top_curve` and `bottom_curve`.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_smooth_area(
+    pub(crate) fn draw_smooth_area_cached(
+        text: &mut TextEngine,
         scene: &mut Scene,
         clip: Rect,
         plot: Rect,
@@ -475,6 +569,57 @@ pub(super) mod sdf {
         if w == 0 || h == 0 {
             return;
         }
+        let mut kh = MaskHasher::new(0x4152_4541);
+        kh.u64(w as u64);
+        kh.u64(h as u64);
+        kh.u64((u64::from(top_alpha) << 8) | u64::from(bottom_alpha));
+        kh.u64(top_curve.len() as u64);
+        for &(x, y) in top_curve {
+            kh.f32(x - pl as f32);
+            kh.f32(y - pt as f32);
+        }
+        kh.u64(bottom_curve.len() as u64);
+        for &(x, y) in bottom_curve {
+            kh.f32(x - pl as f32);
+            kh.f32(y - pt as f32);
+        }
+        let key = kh.finish();
+        emit_cached_tight_mask(
+            text,
+            scene,
+            clip,
+            pl,
+            pt,
+            w,
+            h,
+            Color::rgb(color.0, color.1, color.2),
+            key,
+            || {
+                raster_smooth_area(
+                    pl,
+                    pt,
+                    w,
+                    h,
+                    top_curve,
+                    bottom_curve,
+                    top_alpha,
+                    bottom_alpha,
+                )
+            },
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn raster_smooth_area(
+        pl: i32,
+        pt: i32,
+        w: usize,
+        h: usize,
+        top_curve: &[(f32, f32)],
+        bottom_curve: &[(f32, f32)],
+        top_alpha: u8,
+        bottom_alpha: u8,
+    ) -> Vec<u8> {
         let sample_y = |curve: &[(f32, f32)], x: f32| -> Option<f32> {
             if x < curve[0].0 - 0.5 || x > curve[curve.len() - 1].0 + 0.5 {
                 return None;
@@ -520,16 +665,7 @@ pub(super) mod sdf {
                 cov[row * w + col] = alpha;
             }
         }
-        emit_tight_mask(
-            scene,
-            clip,
-            pl,
-            pt,
-            w,
-            h,
-            Color::rgb(color.0, color.1, color.2),
-            cov,
-        );
+        cov
     }
 
     /// Rasterize a filled + optional stroked polygon with exact subpixel edge anti-aliasing.

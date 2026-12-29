@@ -359,7 +359,7 @@ fn data_grid_100k_by_128_virtualization_frozen_quadrants_and_selection() {
 
 #[test]
 fn data_grid_variable_row_heights_resize_sort_edit_and_stale_guard() {
-    // Sparse variable row height O(log K) round-trip
+    // Sparse variable row height O(log K) round-trip and exact parity against reference search
     let heights = GridRowHeights::from_overrides(24, vec![(2, 60), (5, 48), (100, 96)]);
     assert_eq!(heights.height_of(0, 24), 24);
     assert_eq!(heights.height_of(2, 24), 60);
@@ -368,6 +368,27 @@ fn data_grid_variable_row_heights_resize_sort_edit_and_stale_guard() {
     assert_eq!(heights.row_at(24 + 24 + 60, 1000, 24), 3);
     assert_eq!(heights.row_at(heights.top_of(100, 24) + 95, 1000, 24), 100);
     assert_eq!(heights.row_at(heights.top_of(100, 24) + 96, 1000, 24), 101);
+    for (def_h, pairs, rows) in [
+        (24u16, vec![], 50usize),
+        (24, vec![(0, 48)], 20),
+        (24, vec![(0, 16), (1, 80), (2, 16), (19, 64)], 20),
+        (28, vec![(3, 18), (4, 18), (7, 90), (15, 20), (49, 200)], 50),
+        (48, vec![(1, 16), (5, 240), (12, 16)], 20),
+    ] {
+        let h = GridRowHeights::from_overrides(def_h, pairs);
+        let total = h.total_height(rows, def_h);
+        for y in (0..=total + 64).step_by(3) {
+            assert_eq!(
+                h.row_at(y, rows, def_h),
+                h.row_at_reference(y, rows, def_h),
+                "def={def_h} rows={rows} y={y}"
+            );
+        }
+        assert_eq!(
+            h.row_at(u64::MAX, rows, def_h),
+            h.row_at_reference(u64::MAX, rows, def_h)
+        );
+    }
 
     let src = ProceduralGrid::new(20, 6);
     let mut ui = Ui::default();

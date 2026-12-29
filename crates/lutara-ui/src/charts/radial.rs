@@ -386,30 +386,63 @@ impl DonutChart {
             let arc_a1 = a1 - cap_ang - pad_rad * 0.5;
             let rounded_fits = use_rounded_arc && (active_slices == 1 || arc_a1 > arc_a0 + 0.01);
 
-            let mut cov = vec![0u8; w * h];
-            for row in 0..h {
-                let py = row as f32 + 0.5;
-                let base = row * w;
-                for col in 0..w {
-                    let px = col as f32 + 0.5;
-                    let d = if active_slices == 1 {
-                        if inner_r > 0.5 {
-                            sdf::sd_ring((px, py), lc, mid_r, half_w)
-                        } else {
-                            (px - lc.0).hypot(py - lc.1) - outer_r
+            let mut kh = sdf::MaskHasher::new(0x444F_4E55);
+            kh.u64(w as u64);
+            kh.u64(h as u64);
+            kh.f32(lc.0);
+            kh.f32(lc.1);
+            kh.f32(inner_r);
+            kh.f32(outer_r);
+            kh.f32(a0);
+            kh.f32(a1);
+            kh.f32(gap_px);
+            kh.f32(pad_rad);
+            kh.u64((u64::from(rounded_fits) << 1) | u64::from(active_slices == 1));
+            sdf::emit_cached_tight_mask(
+                ctx.text,
+                ctx.scene,
+                ctx.clip,
+                x0,
+                y0,
+                w,
+                h,
+                slice.color,
+                kh.finish(),
+                || {
+                    let mut cov = vec![0u8; w * h];
+                    for row in 0..h {
+                        let py = row as f32 + 0.5;
+                        let base = row * w;
+                        for col in 0..w {
+                            let px = col as f32 + 0.5;
+                            let d = if active_slices == 1 {
+                                if inner_r > 0.5 {
+                                    sdf::sd_ring((px, py), lc, mid_r, half_w)
+                                } else {
+                                    (px - lc.0).hypot(py - lc.1) - outer_r
+                                }
+                            } else if rounded_fits {
+                                sdf::sd_arc((px, py), lc, mid_r, arc_a0, arc_a1) - half_w
+                            } else {
+                                sdf::sd_annular_sector(
+                                    (px, py),
+                                    lc,
+                                    inner_r,
+                                    outer_r,
+                                    a0,
+                                    a1,
+                                    gap_px,
+                                )
+                            };
+                            let c = ((0.5 - d).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                            if c > 0 {
+                                cov[base + col] = c;
+                            }
                         }
-                    } else if rounded_fits {
-                        sdf::sd_arc((px, py), lc, mid_r, arc_a0, arc_a1) - half_w
-                    } else {
-                        sdf::sd_annular_sector((px, py), lc, inner_r, outer_r, a0, a1, gap_px)
-                    };
-                    let c = ((0.5 - d).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                    if c > 0 {
-                        cov[base + col] = c;
                     }
-                }
-            }
-            sdf::emit_tight_mask(ctx.scene, ctx.clip, x0, y0, w, h, slice.color, cov);
+                    cov
+                },
+            );
         }
 
         // Centered KPI value & caption inside the donut hole.

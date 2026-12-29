@@ -98,7 +98,7 @@ pub use lutara_ui::{
 pub use lutara_platform::{
     CpuWindow, run_cpu_window, run_cpu_window_with_chrome, run_cpu_window_with_lifecycle,
     run_cpu_windows, run_cpu_windows_with_decorations, run_cpu_windows_with_placement,
-    run_responsive_cpu_window,
+    run_cpu_windows_with_policy, run_responsive_cpu_window,
 };
 #[cfg(all(
     feature = "desktop-gpu",
@@ -106,7 +106,8 @@ pub use lutara_platform::{
 ))]
 pub use lutara_platform::{
     GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations, run_gpu_windows_with_placement,
-    run_responsive_window, run_window, run_window_with_chrome, run_window_with_lifecycle,
+    run_gpu_windows_with_policy, run_responsive_window, run_window, run_window_with_chrome,
+    run_window_with_lifecycle,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),

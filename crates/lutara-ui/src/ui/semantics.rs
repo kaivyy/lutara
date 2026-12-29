@@ -832,15 +832,29 @@ impl Ui {
         let mut raw_nodes: Vec<(Option<ElementId>, SemanticTreeNode)> = Vec::new();
         let mut id_to_idx: HashMap<ElementId, usize> = HashMap::new();
 
-        // Map visible nodes to their layout indices so modal_blocked is exact.
-        let mut layout_pos: HashMap<ElementId, usize> = HashMap::new();
-        for (idx, n) in self.layout.nodes.iter().enumerate() {
-            layout_pos.entry(n.leaf.id).or_insert(idx);
-        }
+        // Compute layout indices lazily only when a modal overlay or DataGrid is mounted.
+        let needs_layout_lookup = blocking_first.is_some()
+            || self
+                .layout
+                .nodes
+                .iter()
+                .any(|n| matches!(n.leaf.appearance, components::Appearance::DataGrid(_)));
+        let layout_pos: Option<HashMap<ElementId, usize>> = needs_layout_lookup.then(|| {
+            let mut m = HashMap::with_capacity(self.layout.nodes.len());
+            for (idx, n) in self.layout.nodes.iter().enumerate() {
+                m.entry(n.leaf.id).or_insert(idx);
+            }
+            m
+        });
 
         for n in self.semantics() {
-            let modal_blocked = blocking_first
-                .is_some_and(|first| layout_pos.get(&n.id).copied().unwrap_or(0) < first);
+            let modal_blocked = blocking_first.is_some_and(|first| {
+                layout_pos
+                    .as_ref()
+                    .and_then(|m| m.get(&n.id).copied())
+                    .unwrap_or(0)
+                    < first
+            });
             let idx = raw_nodes.len();
             id_to_idx.entry(n.id).or_insert(idx);
             raw_nodes.push((
@@ -878,8 +892,9 @@ impl Ui {
                     collection: n.collection,
                     split: n.split,
                     grid: layout_pos
-                        .get(&n.id)
-                        .and_then(|&pos| self.layout.nodes.get(pos))
+                        .as_ref()
+                        .and_then(|m| m.get(&n.id).copied())
+                        .and_then(|pos| self.layout.nodes.get(pos))
                         .and_then(|node| {
                             if let components::Appearance::DataGrid(g) = &node.leaf.appearance {
                                 Some(self.grid_semantic(node, g))

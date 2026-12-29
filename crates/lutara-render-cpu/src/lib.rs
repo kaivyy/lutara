@@ -28,6 +28,8 @@ pub struct CpuSurface {
     scratch: Box<[[u8; 4]]>,
     scratch_shrink: StagedShrink,
     scratch_allocations: u64,
+    layer_pixmap: Option<Pixmap>,
+    last_dirty: ([Rect; 8], usize),
     damage: Option<damage::DamageState>,
 }
 
@@ -48,8 +50,15 @@ impl CpuSurface {
             scratch: Box::default(),
             scratch_shrink: StagedShrink::default(),
             scratch_allocations: 0,
+            layer_pixmap: None,
+            last_dirty: ([Rect::new(0, 0, 0, 0); 8], 0),
             damage: None,
         })
+    }
+
+    /// Disjoint physical dirty rectangles updated by the most recent [`Self::render_incremental`] call.
+    pub fn last_dirty_rects(&self) -> &[Rect] {
+        &self.last_dirty.0[..self.last_dirty.1]
     }
 
     pub fn capabilities() -> lutara_core::SurfaceCapabilities {
@@ -63,7 +72,12 @@ impl CpuSurface {
 
     /// Five-domain memory accounting snapshot for this CPU surface (`P5-A`).
     pub fn memory_domains(&self) -> MemoryDomainSnapshot {
-        let logical = self.pixels.data().len() as u64 + self.blur_scratch_bytes() as u64;
+        let layer_bytes = self
+            .layer_pixmap
+            .as_ref()
+            .map_or(0, |p| p.data().len() as u64);
+        let logical =
+            self.pixels.data().len() as u64 + self.blur_scratch_bytes() as u64 + layer_bytes;
         MemoryDomainSnapshot::logical_only(logical)
     }
 
@@ -72,18 +86,22 @@ impl CpuSurface {
         match tier {
             RestTier::Active => {}
             RestTier::TrimUnused => {
+                self.layer_pixmap = None;
                 if let Some(d) = &mut self.damage {
                     d.trim_to_fit();
                 }
             }
             RestTier::GiveBackUnused => {
                 self.trim_effects();
+                self.layer_pixmap = None;
                 if let Some(d) = &mut self.damage {
                     d.trim_to_fit();
                 }
             }
             RestTier::GiveBackAll => {
                 self.trim_effects();
+                self.layer_pixmap = None;
+                self.last_dirty.1 = 0;
                 self.damage = None;
             }
         }
@@ -132,20 +150,40 @@ impl CpuSurface {
         let width = self.pixels.width();
         let height = self.pixels.height();
         let viewport = Rect::new(0, 0, width as i32, height as i32);
-        self.pixels.fill(tiny_skia::Color::TRANSPARENT);
-        let mut had_backdrop = false;
+        self.last_dirty = (
+            [
+                viewport,
+                Rect::new(0, 0, 0, 0),
+                Rect::new(0, 0, 0, 0),
+                Rect::new(0, 0, 0, 0),
+                Rect::new(0, 0, 0, 0),
+                Rect::new(0, 0, 0, 0),
+                Rect::new(0, 0, 0, 0),
+                Rect::new(0, 0, 0, 0),
+            ],
+            1,
+        );
+        let cmds = scene_paint(scene);
+        let spatial_groups = scene_spatial_groups(scene);
+        let spatial_ids = scene_paint_spatial_ids(scene);
+        let start_cmd =
+            clear_or_collapse_first(&mut self.pixels, cmds, spatial_ids, viewport, scale);
+        let mut fx_used = (false, false);
         self.render_commands(
-            scene_paint(scene),
-            scene_spatial_groups(scene),
-            scene_paint_spatial_ids(scene),
+            &cmds[start_cmd..],
+            spatial_groups,
+            &spatial_ids[start_cmd.min(spatial_ids.len())..],
             (0, 0),
             viewport,
             scale,
-            &mut had_backdrop,
+            &mut fx_used,
             None,
         );
-        if !had_backdrop && !self.scratch.is_empty() {
+        if !fx_used.0 && !self.scratch.is_empty() {
             self.trim_effects();
+        }
+        if !fx_used.1 {
+            self.layer_pixmap = None;
         }
     }
 
@@ -175,34 +213,43 @@ impl CpuSurface {
             damage::DamageDecision::Unchanged {
                 total_pixels,
                 commands_total,
-            } => PartialRedrawStats {
-                mode: RedrawMode::Unchanged,
-                dirty_rects: 0,
-                dirty_pixels: 0,
-                total_pixels,
-                commands_replayed: 0,
-                commands_total,
-                fallback: None,
-            },
+            } => {
+                self.last_dirty.1 = 0;
+                PartialRedrawStats {
+                    mode: RedrawMode::Unchanged,
+                    dirty_rects: 0,
+                    dirty_pixels: 0,
+                    total_pixels,
+                    commands_replayed: 0,
+                    commands_total,
+                    fallback: None,
+                }
+            }
             damage::DamageDecision::Full {
                 reason,
                 total_pixels,
             } => {
                 let viewport = Rect::new(0, 0, width as i32, height as i32);
-                self.pixels.fill(tiny_skia::Color::TRANSPARENT);
-                let mut had_backdrop = false;
+                self.last_dirty.0[0] = viewport;
+                self.last_dirty.1 = 1;
+                let start_cmd =
+                    clear_or_collapse_first(&mut self.pixels, cmds, spatial_ids, viewport, scale);
+                let mut fx_used = (false, false);
                 self.render_commands(
-                    cmds,
+                    &cmds[start_cmd..],
                     spatial_groups,
-                    spatial_ids,
+                    &spatial_ids[start_cmd.min(spatial_ids.len())..],
                     (0, 0),
                     viewport,
                     scale,
-                    &mut had_backdrop,
+                    &mut fx_used,
                     None,
                 );
-                if !had_backdrop && !self.scratch.is_empty() {
+                if !fx_used.0 && !self.scratch.is_empty() {
                     self.trim_effects();
+                }
+                if !fx_used.1 {
+                    self.layer_pixmap = None;
                 }
                 PartialRedrawStats {
                     mode: RedrawMode::Full,
@@ -216,13 +263,15 @@ impl CpuSurface {
             }
             damage::DamageDecision::Partial {
                 rects,
+                rect_count,
                 dirty_pixels,
                 total_pixels,
             } => {
+                self.last_dirty = (rects, rect_count);
                 let mut replayed = 0usize;
-                for &dirty_rect in &rects {
+                for &dirty_rect in &rects[..rect_count] {
                     clear_rect(&mut self.pixels, dirty_rect);
-                    let mut had_backdrop = false;
+                    let mut fx_used = (false, false);
                     let count = self.render_commands(
                         cmds,
                         spatial_groups,
@@ -230,14 +279,14 @@ impl CpuSurface {
                         (0, 0),
                         dirty_rect,
                         scale,
-                        &mut had_backdrop,
+                        &mut fx_used,
                         Some(dirty_rect),
                     );
                     replayed += count;
                 }
                 PartialRedrawStats {
                     mode: RedrawMode::Partial,
-                    dirty_rects: rects.len(),
+                    dirty_rects: rect_count,
                     dirty_pixels,
                     total_pixels,
                     commands_replayed: replayed,
@@ -257,7 +306,7 @@ impl CpuSurface {
         origin_shift: (i32, i32),
         viewport: Rect,
         scale: f32,
-        had_backdrop: &mut bool,
+        fx_used: &mut (bool, bool),
         partial_clip: Option<Rect>,
     ) -> usize {
         let unit = (scale - 1.0).abs() <= f32::EPSILON;
@@ -400,10 +449,24 @@ impl CpuSurface {
                             if cw > 0
                                 && ch > 0
                                 && layer_bytes.saturating_add(grid_bytes) <= CPU_FX_CAP_BYTES
-                                && let Ok(mut layer) = CpuSurface::new(cw, ch)
+                                && let Some(pooled) = self.take_layer_pixmap(cw, ch)
                             {
-                                *had_backdrop = true;
-                                let mut nested_backdrop = false;
+                                let pm_w = pooled.width();
+                                let mut layer = CpuSurface {
+                                    pixels: pooled,
+                                    scratch: Box::default(),
+                                    scratch_shrink: StagedShrink::default(),
+                                    scratch_allocations: 0,
+                                    layer_pixmap: None,
+                                    last_dirty: ([Rect::new(0, 0, 0, 0); 8], 0),
+                                    damage: None,
+                                };
+                                clear_rect(
+                                    &mut layer.pixels,
+                                    Rect::new(0, 0, cw as i32, ch as i32),
+                                );
+                                *fx_used = (true, true);
+                                let mut nested_fx = (false, false);
                                 let layer_vp = Rect::new(0, 0, cw as i32, ch as i32);
                                 layer.render_commands(
                                     &cmds[start..end],
@@ -413,7 +476,7 @@ impl CpuSurface {
                                     (crop.origin[0] as i32, crop.origin[1] as i32),
                                     layer_vp,
                                     scale,
-                                    &mut nested_backdrop,
+                                    &mut nested_fx,
                                     None,
                                 );
                                 self.ensure_scratch(grid_count);
@@ -425,10 +488,11 @@ impl CpuSurface {
                                 };
                                 glass::reduce(
                                     layer.pixels.data(),
-                                    cw,
+                                    pm_w,
                                     local_crop,
                                     &mut self.scratch,
                                 );
+                                self.layer_pixmap = Some(layer.pixels);
                                 let [bl, bt, br, bb] = bounds_p.edges();
                                 let [al, at, ar, ab] = area.edges();
                                 let hx = (br as f32 - bl as f32) * 0.5;
@@ -482,7 +546,7 @@ impl CpuSurface {
                         continue;
                     };
                     if let Effect::Backdrop(blur, optics) = effect {
-                        *had_backdrop = true;
+                        fx_used.0 = true;
                         let r_px = (f32::from(*radius) * scale).round().min(255.0) as u8;
                         self.glass(bounds, area, r_px, *blur, *optics, scale);
                         continue;
@@ -729,22 +793,39 @@ impl CpuSurface {
                     }
                 }
                 Command::Solid(bounds, Color(r, g, b, a)) => {
+                    if *a == 0 {
+                        continue;
+                    }
                     if let Some(bounds) = phys(*bounds).intersect(viewport) {
                         let [l, t, r_edge, b_edge] = bounds.edges();
-                        let shape = tiny_skia::Rect::from_ltrb(
-                            l as f32,
-                            t as f32,
-                            r_edge as f32,
-                            b_edge as f32,
-                        )
-                        .expect("positive rectangle");
-                        let mut paint = Paint {
-                            anti_alias: false,
-                            ..Paint::default()
-                        };
-                        paint.set_color_rgba8(*r, *g, *b, *a);
-                        self.pixels
-                            .fill_rect(shape, &paint, Transform::identity(), None);
+                        if *a == 255 {
+                            let premul = PremultipliedColorU8::from_rgba(*r, *g, *b, 255)
+                                .expect("opaque color");
+                            let x0 = l.max(0) as usize;
+                            let y0 = t.max(0) as usize;
+                            let x1 = (r_edge.max(0) as usize).min(width as usize);
+                            let y1 = (b_edge.max(0) as usize).min(height as usize);
+                            let dst = self.pixels.pixels_mut();
+                            for y in y0..y1 {
+                                let row = y * width as usize;
+                                dst[row + x0..row + x1].fill(premul);
+                            }
+                        } else {
+                            let shape = tiny_skia::Rect::from_ltrb(
+                                l as f32,
+                                t as f32,
+                                r_edge as f32,
+                                b_edge as f32,
+                            )
+                            .expect("positive rectangle");
+                            let mut paint = Paint {
+                                anti_alias: false,
+                                ..Paint::default()
+                            };
+                            paint.set_color_rgba8(*r, *g, *b, *a);
+                            self.pixels
+                                .fill_rect(shape, &paint, Transform::identity(), None);
+                        }
                     }
                 }
                 Command::Image {
@@ -1004,37 +1085,104 @@ fn clear_rect(pixels: &mut Pixmap, rect: Rect) {
     }
 }
 
+fn clear_or_collapse_first(
+    pixels: &mut Pixmap,
+    cmds: &[Command],
+    spatial_ids: &[u8],
+    viewport: Rect,
+    scale: f32,
+) -> usize {
+    if let Some(Command::Solid(bounds, Color(r, g, b, 255))) = cmds.first()
+        && spatial_ids.first().copied().unwrap_or(0) == 0
+    {
+        let [l, t, ri, bo] = bounds.edges().map(|v| (v as f32 * scale).round() as i32);
+        let [vl, vt, vr, vb] = viewport.edges();
+        if l <= vl && t <= vt && ri >= vr && bo >= vb {
+            let premul = PremultipliedColorU8::from_rgba(*r, *g, *b, 255).expect("opaque color");
+            pixels.pixels_mut().fill(premul);
+            return 1;
+        }
+    }
+    pixels.fill(tiny_skia::Color::TRANSPARENT);
+    0
+}
+
+#[inline(always)]
+fn scale_u8_div255(c: u8, a: u8) -> u8 {
+    let t = u32::from(c) * u32::from(a) + 128;
+    ((t + (t >> 8)) >> 8) as u8
+}
+
 #[inline]
 fn over(dst: PremultipliedColorU8, Color(r, g, b, a): Color, coverage: u8) -> PremultipliedColorU8 {
-    let scale = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
-    let alpha = scale(a, coverage);
+    if a == 0 || coverage == 0 {
+        return dst;
+    }
+    let alpha = scale_u8_div255(a, coverage);
+    if alpha == 0 {
+        return dst;
+    }
+    if alpha == 255 {
+        return PremultipliedColorU8::from_rgba(r, g, b, 255).expect("opaque pixel");
+    }
     let remaining = 255 - alpha;
     PremultipliedColorU8::from_rgba(
-        scale(r, alpha) + scale(dst.red(), remaining),
-        scale(g, alpha) + scale(dst.green(), remaining),
-        scale(b, alpha) + scale(dst.blue(), remaining),
-        alpha + scale(dst.alpha(), remaining),
+        scale_u8_div255(r, alpha) + scale_u8_div255(dst.red(), remaining),
+        scale_u8_div255(g, alpha) + scale_u8_div255(dst.green(), remaining),
+        scale_u8_div255(b, alpha) + scale_u8_div255(dst.blue(), remaining),
+        alpha + scale_u8_div255(dst.alpha(), remaining),
     )
     .expect("source-over preserves premultiplied alpha")
 }
 
 #[inline]
 fn over_premul(dst: PremultipliedColorU8, sr: u8, sg: u8, sb: u8, sa: u8) -> PremultipliedColorU8 {
-    let scale = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+    if sa == 0 {
+        return dst;
+    }
+    if sa == 255 {
+        return PremultipliedColorU8::from_rgba(sr, sg, sb, 255).expect("opaque premul");
+    }
     let rem = 255 - sa;
-    let a = sa.saturating_add(scale(dst.alpha(), rem));
+    let a = sa.saturating_add(scale_u8_div255(dst.alpha(), rem));
     PremultipliedColorU8::from_rgba(
-        sr.saturating_add(scale(dst.red(), rem)).min(a),
-        sg.saturating_add(scale(dst.green(), rem)).min(a),
-        sb.saturating_add(scale(dst.blue(), rem)).min(a),
+        sr.saturating_add(scale_u8_div255(dst.red(), rem)).min(a),
+        sg.saturating_add(scale_u8_div255(dst.green(), rem)).min(a),
+        sb.saturating_add(scale_u8_div255(dst.blue(), rem)).min(a),
         a,
     )
     .expect("premultiplied source-over stays valid")
 }
 
+impl CpuSurface {
+    fn take_layer_pixmap(&mut self, width: u32, height: u32) -> Option<Pixmap> {
+        if let Some(pm) = self.layer_pixmap.take()
+            && pm.width() == width
+            && pm.height() == height
+            && (pm.width() as usize)
+                .saturating_mul(pm.height() as usize)
+                .saturating_mul(4)
+                <= CPU_FX_CAP_BYTES
+        {
+            return Some(pm);
+        }
+        Pixmap::new(width, height)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scale_u8_div255_matches_exact_rounding_for_all_pairs() {
+        for c in 0u8..=255 {
+            for a in 0u8..=255 {
+                let exact = ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+                assert_eq!(scale_u8_div255(c, a), exact, "c={c} a={a}");
+            }
+        }
+    }
 
     #[test]
     fn motion_fills_keep_origin_clipping_and_alpha() {

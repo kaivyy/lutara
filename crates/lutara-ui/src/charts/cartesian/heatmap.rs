@@ -431,7 +431,8 @@ impl Sparkline {
         };
         if matches!(self.mode, SparkMode::Area) && self.fill_alpha > 0 {
             let base: Vec<(f32, f32)> = pts.iter().map(|&(x, _)| (x, pb as f32)).collect();
-            sdf::draw_smooth_area(
+            sdf::draw_smooth_area_cached(
+                ctx.text,
                 ctx.scene,
                 ctx.clip,
                 plot,
@@ -442,7 +443,15 @@ impl Sparkline {
                 0,
             );
         }
-        sdf::draw_smooth_polyline(ctx.scene, ctx.clip, plot, &curve, self.stroke_width, col);
+        sdf::draw_smooth_polyline_cached(
+            ctx.text,
+            ctx.scene,
+            ctx.clip,
+            plot,
+            &curve,
+            self.stroke_width,
+            col,
+        );
         if self.show_end_dot
             && let Some(&(ex, ey)) = pts.last()
         {

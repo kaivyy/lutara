@@ -7,9 +7,8 @@
 //! byte-for-byte equivalence against [`super::CpuSurface::render_scaled`].
 
 use lutara_core::internal::{
-    BackdropOptics, Crop, Effect, Paint as Command, accent_reaches, backdrop_parts, gradient_kind,
-    gradient_stops, image_pixels, rect_from_edges, scene_paint, scene_paint_spatial_ids,
-    scene_spatial_groups,
+    BackdropOptics, Crop, Effect, Paint as Command, backdrop_parts, gradient_kind, gradient_stops,
+    image_content_id, rect_from_edges, scene_paint, scene_paint_spatial_ids, scene_spatial_groups,
 };
 use lutara_core::{Rect, Scene};
 
@@ -103,7 +102,8 @@ pub(super) enum DamageDecision {
         commands_total: usize,
     },
     Partial {
-        rects: Vec<Rect>,
+        rects: [Rect; MAX_DAMAGE_RECTS],
+        rect_count: usize,
         dirty_pixels: u64,
         total_pixels: u64,
     },
@@ -222,7 +222,8 @@ impl DamageState {
             suffix += 1;
         }
 
-        let mut dirty: Vec<Rect> = Vec::with_capacity(MAX_DAMAGE_RECTS);
+        let mut dirty = [Rect::new(0, 0, 0, 0); MAX_DAMAGE_RECTS];
+        let mut dirty_len = 0usize;
         let old_mid = &old[prefix..old.len() - suffix];
         let new_mid = &new[prefix..new.len() - suffix];
 
@@ -259,21 +260,21 @@ impl DamageState {
                     continue;
                 }
                 if let Some(r) = o.paint_bounds {
-                    push_dirty_rect(&mut dirty, r);
+                    push_dirty_rect(&mut dirty, &mut dirty_len, r);
                 }
                 if let Some(r) = n.paint_bounds {
-                    push_dirty_rect(&mut dirty, r);
+                    push_dirty_rect(&mut dirty, &mut dirty_len, r);
                 }
             }
         } else {
             for item in old_mid.iter().chain(new_mid.iter()) {
                 if let Some(r) = item.paint_bounds {
-                    push_dirty_rect(&mut dirty, r);
+                    push_dirty_rect(&mut dirty, &mut dirty_len, r);
                 }
             }
         }
         // Also compare unchanged positions inside the middle slice if lengths equal: already covered.
-        if dirty.is_empty() {
+        if dirty_len == 0 {
             std::mem::swap(&mut self.committed, &mut self.scratch_next);
             return DamageDecision::Unchanged {
                 total_pixels,
@@ -281,12 +282,16 @@ impl DamageState {
             };
         }
 
+        // Ensure dirty rects are pairwise disjoint BEFORE halo soundness checks so merging
+        // overlapping L-shaped rects cannot expand into a backdrop/layer halo afterwards.
+        make_disjoint(&mut dirty, &mut dirty_len);
+
         // Enforce conservative backdrop/layer halo soundness: if any dirty rect intersects
         // the expanded sampling halo of ANY Backdrop or LayerBegin (old or new), fall back
         // to full redraw so cross-boundary blur/refraction sampling cannot read stale foreground.
         for item in old.iter().chain(new.iter()) {
             if let Some(halo) = item.backdrop_halo {
-                for &d in &dirty {
+                for &d in &dirty[..dirty_len] {
                     if d.intersect(halo).is_some() {
                         std::mem::swap(&mut self.committed, &mut self.scratch_next);
                         return DamageDecision::Full {
@@ -298,11 +303,7 @@ impl DamageState {
             }
         }
 
-        // Ensure dirty rects are pairwise disjoint (merge any overlapping rects so pixels are
-        // never cleared/replayed twice).
-        make_disjoint(&mut dirty);
-
-        let dirty_pixels: u64 = dirty.iter().map(|r| rect_area(*r)).sum();
+        let dirty_pixels: u64 = dirty[..dirty_len].iter().map(|r| rect_area(*r)).sum();
         if total_pixels == 0
             || dirty_pixels.saturating_mul(100) > total_pixels * DAMAGE_AREA_FALLBACK_PCT
         {
@@ -316,6 +317,7 @@ impl DamageState {
         std::mem::swap(&mut self.committed, &mut self.scratch_next);
         DamageDecision::Partial {
             rects: dirty,
+            rect_count: dirty_len,
             dirty_pixels,
             total_pixels,
         }
@@ -337,30 +339,32 @@ fn rect_union(a: Rect, b: Rect) -> Rect {
     rect_from_edges(al.min(bl), at.min(bt), ar.max(br), ab.max(bb))
 }
 
-fn push_dirty_rect(list: &mut Vec<Rect>, rect: Rect) {
-    for existing in list.iter_mut() {
+fn push_dirty_rect(list: &mut [Rect; MAX_DAMAGE_RECTS], len: &mut usize, rect: Rect) {
+    for existing in &mut list[..*len] {
         if existing.intersect(rect).is_some() {
             *existing = rect_union(*existing, rect);
             return;
         }
     }
-    if list.len() < MAX_DAMAGE_RECTS {
-        list.push(rect);
-    } else if let Some(last) = list.last_mut() {
-        *last = rect_union(*last, rect);
+    if *len < MAX_DAMAGE_RECTS {
+        list[*len] = rect;
+        *len += 1;
+    } else {
+        list[MAX_DAMAGE_RECTS - 1] = rect_union(list[MAX_DAMAGE_RECTS - 1], rect);
     }
 }
 
-fn make_disjoint(list: &mut Vec<Rect>) {
+fn make_disjoint(list: &mut [Rect; MAX_DAMAGE_RECTS], len: &mut usize) {
     let mut changed = true;
     while changed {
         changed = false;
-        'outer: for i in 0..list.len() {
-            for j in (i + 1)..list.len() {
+        'outer: for i in 0..*len {
+            for j in (i + 1)..*len {
                 if list[i].intersect(list[j]).is_some() {
                     let merged = rect_union(list[i], list[j]);
                     list[i] = merged;
-                    list.swap_remove(j);
+                    *len -= 1;
+                    list[j] = list[*len];
                     changed = true;
                     break 'outer;
                 }
@@ -504,8 +508,7 @@ fn fingerprint_command(
             let (iw, ih) = image.dimensions();
             h.write_u32(iw);
             h.write_u32(ih);
-            let px = image_pixels(image);
-            h.write_u64(content_hash(px, blob_hashes));
+            h.write_u64(image_content_id(image));
             CmdFingerprint {
                 hash: h.finish(),
                 paint_bounds: clamp_clip(phys_rect(*visible, scale, shift)),
@@ -700,12 +703,32 @@ fn fingerprint_command(
                     for &s in field.samples() {
                         h.write_u32(s.to_bits());
                     }
-                    let _ = accent_reaches;
                 }
                 Effect::CustomShader(mat) => {
                     h.write_u8(18);
                     h.write_u64(mat.spec.content_hash());
                     h.write_u32(mat.time.to_bits());
+                    h.write_bytes(&[
+                        mat.fallback.0,
+                        mat.fallback.1,
+                        mat.fallback.2,
+                        mat.fallback.3,
+                    ]);
+                    match mat.fallback_gradient {
+                        None => h.write_u8(0),
+                        Some(lutara_core::Gradient::Horizontal(a, b)) => {
+                            h.write_u8(1);
+                            h.write_bytes(&[a.0, a.1, a.2, a.3, b.0, b.1, b.2, b.3]);
+                        }
+                        Some(lutara_core::Gradient::Vertical(a, b)) => {
+                            h.write_u8(2);
+                            h.write_bytes(&[a.0, a.1, a.2, a.3, b.0, b.1, b.2, b.3]);
+                        }
+                        Some(lutara_core::Gradient::Radial(a, b)) => {
+                            h.write_u8(3);
+                            h.write_bytes(&[a.0, a.1, a.2, a.3, b.0, b.1, b.2, b.3]);
+                        }
+                    }
                     for slot in mat.uniforms.slots() {
                         for &v in slot {
                             h.write_u32(v.to_bits());
@@ -717,6 +740,17 @@ fn fingerprint_command(
                     h.write_u64(surf.id);
                     h.write_u64(surf.revision);
                     h.write_u8(u8::from(surf.origin_top_left));
+                    h.write_u64(surf.sync_epoch);
+                    match &surf.fallback {
+                        None => h.write_u8(0),
+                        Some(img) => {
+                            let (iw, ih) = img.dimensions();
+                            h.write_u8(1);
+                            h.write_u32(iw);
+                            h.write_u32(ih);
+                            h.write_u64(image_content_id(img));
+                        }
+                    }
                 }
             }
             CmdFingerprint {
@@ -934,5 +968,96 @@ mod tests {
         assert_eq!(st_e.mode, RedrawMode::Full);
         assert_eq!(st_e.fallback, Some(FallbackReason::AreaThreshold));
         assert_oracle_eq(&surface, &s_big2, 1.0, "area threshold fallback");
+    }
+
+    #[test]
+    fn disjoint_union_before_backdrop_halo_check_prevents_l_shape_stale_sample() {
+        let vp = Rect::new(0, 0, 400, 400);
+        // Backdrop sits at (220, 220, 40, 40) with halo expanding upward/leftward to ~[200..280].
+        // Two overlapping dirty rects form an L-shape whose individual rects miss the halo
+        // but whose merged bounding box [50..215, 50..215] intersects the halo!
+        let make = |a: Rect, b: Rect, col_a: Color, col_b: Color| {
+            let mut s = Scene::default();
+            s.rect(vp, vp, Color::rgb(12, 14, 18));
+            s.rect(a, vp, col_a);
+            s.rect(b, vp, col_b);
+            s.backdrop(
+                Rect::new(210, 210, 40, 40),
+                vp,
+                4,
+                lutara_core::BackdropBlur::new(8),
+            );
+            s
+        };
+        let r_a = Rect::new(50, 50, 170, 20); // right=220, bottom=70 (misses y>=202 halo)
+        let r_b = Rect::new(50, 50, 20, 170); // right=70, bottom=220 (misses x>=202 halo)
+        let mut surface = CpuSurface::new(400, 400).unwrap();
+        let s0 = make(r_a, r_b, Color::rgb(40, 50, 60), Color::rgb(40, 50, 60));
+        surface.render_incremental(&s0, 1.0);
+        surface.render_incremental(&s0, 1.0);
+        let s1 = make(r_a, r_b, Color::rgb(200, 50, 60), Color::rgb(40, 200, 60));
+        let st = surface.render_incremental(&s1, 1.0);
+        assert_eq!(st.mode, RedrawMode::Full);
+        assert_eq!(st.fallback, Some(FallbackReason::BackdropOrLayerOverlap));
+        assert_oracle_eq(&surface, &s1, 1.0, "L-shape merged dirty halo fallback");
+    }
+
+    #[test]
+    fn custom_shader_and_external_surface_fallback_changes_invalidate_damage() {
+        let vp = Rect::new(0, 0, 160, 120);
+        let spec = lutara_core::ShaderSpec::new(
+            "@fragment fn fs_main(in: CustomVertex) -> @location(0) vec4f { return vec4f(1.0); }",
+        )
+        .unwrap();
+        let mut surface = CpuSurface::new(160, 120).unwrap();
+        let mat_scene = |fb: Color, grad: Option<lutara_core::Gradient>| {
+            let mut s = Scene::default();
+            let mut m = lutara_core::CustomMaterial::new(spec.clone(), fb);
+            if let Some(g) = grad {
+                m = m.fallback_gradient(g);
+            }
+            s.custom_material(Rect::new(10, 10, 40, 40), vp, 0, m);
+            s
+        };
+        let s0 = mat_scene(Color::rgb(10, 20, 30), None);
+        surface.render_incremental(&s0, 1.0);
+        surface.render_incremental(&s0, 1.0);
+        let s1 = mat_scene(Color::rgb(200, 20, 30), None);
+        assert_eq!(
+            surface.render_incremental(&s1, 1.0).mode,
+            RedrawMode::Partial
+        );
+        assert_oracle_eq(&surface, &s1, 1.0, "custom shader fallback color");
+        let s2 = mat_scene(
+            Color::rgb(200, 20, 30),
+            Some(lutara_core::Gradient::Horizontal(
+                Color::rgb(0, 0, 255),
+                Color::rgb(255, 255, 0),
+            )),
+        );
+        assert_eq!(
+            surface.render_incremental(&s2, 1.0).mode,
+            RedrawMode::Partial
+        );
+        assert_oracle_eq(&surface, &s2, 1.0, "custom shader fallback gradient");
+
+        let ext_scene = |r: u8| {
+            let mut s = Scene::default();
+            let img = lutara_core::RgbaImage::new(2, 1, &[r, 0, 0, 255, r, 10, 20, 255]).unwrap();
+            let surf = lutara_core::ExternalSurface::new(7, 2, 1)
+                .unwrap()
+                .fallback(img);
+            s.external_surface(Rect::new(80, 10, 40, 40), vp, 0, surf);
+            s
+        };
+        let e0 = ext_scene(10);
+        surface.render_incremental(&e0, 1.0);
+        surface.render_incremental(&e0, 1.0);
+        let e1 = ext_scene(220);
+        assert_eq!(
+            surface.render_incremental(&e1, 1.0).mode,
+            RedrawMode::Partial
+        );
+        assert_oracle_eq(&surface, &e1, 1.0, "external surface fallback change");
     }
 }

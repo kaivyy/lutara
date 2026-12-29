@@ -184,7 +184,7 @@ impl Layout {
         Mount {
             layout: &mut layout,
             plan: &mut plan,
-            scopes: HashSet::new(),
+            scopes: ScopeSet::new(),
             viewport: bounds,
         }
         .group(view.group, Axis::Vertical, 0, Parent::default());
@@ -357,12 +357,53 @@ fn is_decorative_leaf(leaf: &Leaf) -> bool {
     }
 }
 
+type ScopeKey = (&'static str, Option<u64>, u64);
+
+#[allow(clippy::large_enum_variant)]
+enum ScopeSet {
+    // Stack-only local inside Mount; inline array avoids a HashSet allocation for <= 16 groups.
+    Small { items: [ScopeKey; 16], len: usize },
+    Large(HashSet<ScopeKey>),
+}
+
+impl ScopeSet {
+    fn new() -> Self {
+        Self::Small {
+            items: [("", None, 0); 16],
+            len: 0,
+        }
+    }
+
+    fn insert(&mut self, key: ScopeKey) -> bool {
+        match self {
+            Self::Small { items, len } => {
+                if items[..*len].contains(&key) {
+                    return false;
+                }
+                if *len < items.len() {
+                    items[*len] = key;
+                    *len += 1;
+                    return true;
+                }
+                let mut set = HashSet::with_capacity(32);
+                for &existing in &items[..*len] {
+                    set.insert(existing);
+                }
+                let inserted = set.insert(key);
+                *self = Self::Large(set);
+                inserted
+            }
+            Self::Large(set) => set.insert(key),
+        }
+    }
+}
+
 // Declarations are consumed once, in source order. The solver borrows the resolved
 // leaves by index, including their text, until final geometry has been installed.
 struct Mount<'a> {
     layout: &'a mut Layout,
     plan: &'a mut Plan,
-    scopes: HashSet<(&'static str, Option<u64>, u64)>,
+    scopes: ScopeSet,
     viewport: Rect,
 }
 impl Mount<'_> {

@@ -306,3 +306,52 @@ The read-only audit of `anomalyco/rune@6d6ee55d6` reinforces three strict measur
 | `dev.8` candidate (`f61c5ea`) | `237,928` | `2,859,048` (`2.73 MiB`) | `12,582,912` (`12.00 MiB`) | **`15,241,216` (`14.54 MiB`, `0 B` drift)** | `36,143,104` | `32,783,360` | `237,928` / `2,859,048` |
 
 Root cause of earlier `40.65 MiB` (`42,622,976 B`) figure: reproduced 1:1 on `f61c5ea` by running all 5 GPU tests concurrently in one process (`5/5 PASS` in `5.13s`), aggregating `/proc/self/fdinfo` across 5 simultaneous Vulkan contexts. Lavapipe isolated run (`f61c5ea`): `alloc=2,793,216 B`, `reserved=8,388,608 B`, `drm=None`, `alloc_flat=2,793,216 B` (`0 B` drift).
+
+### Phase 5 Selective Optimization & Windows 11 Console Session `1` DX12 `EXP-6` (`8deed72` vs `7e822d4`/`5042a73`)
+
+Measured locally on `perf/phase5-rune-blood-optimization` (`8deed72`, `Cargo.lock` SHA-256 unchanged `351349ce93c1d53ecd364a3aad2bfde2c2952f1474f75fc68cec372bbb7fc674`, `0` unsafe):
+
+| Surface / Workload | Baseline (`5042a73` / `7e822d4`) | Candidate (`8deed72`) | Delta / Notes |
+| --- | --- | --- | --- |
+| Linux CPU `GlobalAlloc` probe (`charts_5x_paint`) | `6,330.45 us` (`682` allocs / `864,611 B`) | `93.79 us` (`65` allocs / `34,715 B`) | `67.50x` faster (SDF mask cache) |
+| Linux CPU probe (`grid_row_at_500_overrides_x1000`) | `554.89 us` | `52.11 us` | `10.65x` faster (`O(log K)` binary search) |
+| Linux CPU probe (`hexview_1g_paint` / `datagrid_100k_paint`) | `3,175.49` / `2,353.65 us` (`10,523` / `3,792` allocs) | `400.10` / `612.40 us` (`11` / `12` allocs) | `7.94x` / `3.84x` faster |
+| Linux CPU probe (`spinner_append_paint` / `warm_set_view_and_paint`) | `140.28` / `253.74 us` (`263` / `549` allocs) | `38.66` / `143.95 us` (`10` / `293` allocs) | `3.63x` / `1.76x` faster |
+| `exp4_cpu_1280x800` (Linux / Windows MSVC) | `6,091 -> 9 us` / `5,794 -> 10 us` (`579.40x`) | `5,944 -> 6 us` (`990.67x`) / `5,828 -> 6 us` (`971.33x`) | `0 B` delta across 17 hazard classes |
+| Intel UHD 630 Vulkan `5x` isolated `exp1` | `logical=237,928 B`, `alloc=2,859,048 B`, `drm=15,241,216 B` | `logical=237,412 B`, `alloc=2,859,048 B`, `drm=15,241,216 B` | `-516 B` logical, `0 B` DRM drift; `exp3_datagrid` `25,368 B` (`60.1%`), `grid100k` `47,644 B` (`68.5%`) |
+| Linux Xvfb `cpu_window_counter` live `Partial` | `render_us=21..25` (full-buffer XRGB copy) | `render_us=14..20`, `convert_us=2..3`, `present_us=3..6` | `buffer.age() == 1` + `present_with_damage`; `5/5` `windowclose` |
+| Windows Session `0` DX12 (`31.0.101.2145`, `5/5` PASS) | `logical=237,928 B`, `alloc_flat=3,473,408 B`, `exp3_datagrid=25,428 B` | `logical=237,412 B`, `alloc_flat=3,473,408 B`, `exp3_datagrid=25,368 B` | `DIFF=True` across `7/7` EXEs (`+0.34%..+0.64%`), deltas `2/1/0` |
+| Windows Session `1` `cpu_window_counter` / `cpu_window_gallery` | `WorkingSetPrivate` `3.09` / `7.57 MiB` (`render_us` `1,745/2,032`) | `3.11` / `7.59 MiB` (`render_us` `1,153/1,148`) | `GPU=0 B`, `0 ms` 5s idle, `-34%..-43%` gallery render |
+| Windows Session `1` DX12 `native_counter` cold / warm | `28.80` / `25.58 MiB` (`gpu_shared` `24.53` / `24.00 MiB`) | `28.58` / `25.52 MiB` (`gpu_shared` `24.53` / `24.00 MiB`) | Cold `ws_peak ~75 MB` vs warm `~62 MB`; warm `cpu5s` `46.87 -> 15.63 ms` |
+| Windows Session `1` DX12 `native_gallery` / `glass` / `gpu_windows` | `29.40` / `30.96` / `30.48 MiB` (`gpu_shared` `31.15` / `28.05` / `29.79 MiB`) | `29.52` / `30.89` / `29.99 MiB` (`gpu_shared` `31.15` / `28.05` / `29.79 MiB`) | `0 ms` 5s idle on `p5`; PNG visual check clean |
+| Paired `kiviTuner` `53252b0` (3-trial medians, Linux CPU) | `=0.1.0-dev.8`, `14,347,016 B` stripped, `VmRSS=16,480 KiB`, `Pss=14,370 KiB` | Patch `8deed72`, `14,381,896 B` (`+0.24%`), `VmRSS=17,160 KiB` (`+4.1%`), `Pss=15,001 KiB` (`+4.4%`) | `explorer` `scroll_p95` `-48.2%..-49.4%`, `sync_layout` `-38.3%`, `heatmap_scroll` p50 `-29.8%`, `resize` p50 `-28.5%`, `split_wave` `-25.9%`, `split_3d` `-22.4%`, `telemetry_20hz` `17,873 -> 13,915 us` (`-22.1%`) |
+
+All Windows memory domains above use `Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate` and `\GPU Process Memory(*)\{Shared Usage,Dedicated Usage,Total Committed}` separately from Linux `VmRSS`/`PSS`, `AllocatorReport`, and DRM residency. Matched Rune `W0/W1` Session `1` comparison remains open under `P5-H`.
+
+## Phase 5 Final Stability Verification Snapshot (`4dfcb23` / `0c513c6`)
+
+Measured on `perf/phase5-rune-blood-optimization` (`4dfcb23` rendering/runtime code; `0c513c6` updates only `zbus`/`zbus_macros` to `5.19.1`):
+
+| Surface / Workload | Observed Value | Notes |
+| --- | --- | --- |
+| Cold-vs-warm CPU `GlobalAlloc` probe (`measure` / `append_ui`) | `161.00 us` (`126` allocs, `66,988 B`) -> `0.10 us` (`0` allocs); `388.00 us` (`148` allocs, `32,716 B`) -> `4.22 us` (`0` allocs) | Disposable release probe; `idle_render_incremental` `4.65 us / 0` allocs, `hover_no_change_dispatch` `0.15 us / 0` allocs |
+| Cold-vs-warm CPU probe (`charts_5x` / `datagrid_100k` / `hexview_1g` / `spinner`) | `7,521 -> 2,382 us` (`554 -> 55` allocs); `2,559 -> 291.90 us` (`4,795 -> 1` alloc); `3,497 -> 242.30 us` (`8,480 -> 19` allocs); `163 -> 11.98 us` (`42 -> 2` allocs) | `text_edit_rebuild_paint` `3.45 us / 7.85` allocs (`5,862.55 B/iter`) |
+| Intel UHD 630 Vulkan `5x` isolated `exp1` | `logical=237,412 B`, `alloc=2,859,048 B`, `reserved=12,582,912 B`, `drm=15,241,216 B` | `0 B` drift across all 5 runs (`rss=34.73..34.93 MiB`, `pss=31.74..31.92 MiB`); Lavapipe `exp1` `alloc=2,793,216 B`, `drm=None` |
+| Linux Xvfb `cpu_window_counter` (`5/5` cycles) | Frames 1-2 `Full 57/57` (`render 1,816..2,486 us`, `convert 1,276..2,474 us`); Frames 3-7 `Partial 5/58` (`render 270..283 us`, `convert 20..34 us`, `present 29..34 us`) | `custom_chrome` and `workspace_windows` exit `0` |
+| Windows Session `0` DX12 `5x` isolated `exp1` | `logical=237,412 B`, `alloc=3,473,408 B`, `reserved=12,582,912 B` | `0 B` drift across all 5 runs (`69.32..82.80 s` each); `5/5` strategy B + `2/2` stability PASS |
+| Windows Session `1`/`1B` `gpu_windows` (real `.NET` `ExitCode`) | `cand_cycle1..3`: `WorkingSet64` `62.23..73.83 MiB` (`65,249,280..77,418,496 B`), `PrivateMemorySize64` `41.45..44.02 MiB` (`43,466,752..46,157,824 B`), `GPU Shared` `31.36..32.54 MiB` (`32,886,784..34,119,680 B`), `REUSED_DEV=True RC=0` | `AFTER_CLOSE_AUX=1`; `AFTER_REOPEN=1/1/2` (timing quirk documented); `dev8_cycle1`: `AFTER_REOPEN=2 RC=0` |
+| Windows Session `1`/`1B` `EXP-6` (`dev8` vs `cand`, all `RC=0`) | `cpu_counter` `START 1297->1204 ms` (`PrivateMemorySize64` `3.76 MiB`, `3,940,352 B`); `cpu_gallery` `convert 576..578->14 us`; `custom_chrome` `render 14,138->2,054 us`; `native_counter` warm `WorkingSet64` `57.99 / 58.05 MiB` (`60,805,120 / 60,866,560 B`, `GPU Shared` `24.00 MiB`, `25,169,920 B`); `native_gallery` `WorkingSet64` `66.45->65.90 MiB` (`69,681,152->69,103,616 B`, `GPU Shared` `32.84 MiB`, `34,430,976 B`) | `glass.exe` cold DX12 compile ~13s on both (`dev8` `13,049 ms` `WorkingSet64` `67.82 MiB` / `PrivateMemorySize64` `49.14 MiB` / `GPU Shared` `27.92 MiB` / `staging=33524`, `cand` `12,964 ms` `WorkingSet64` `67.75 MiB` / `PrivateMemorySize64` `47.89 MiB` / `GPU Shared` `27.92 MiB` / `staging=32756`, `backing_bytes=384,736`, `fallback=0`) |
+| Paired `kiviTuner` `53252b0` Linux (3-trial medians) | `=0.1.0-dev.8` -> `4dfcb23`: `inc_tab_us 9,500->7,144` (`-24.8%`), `split_wave p50 10,763->7,882` (`-26.8%`), `split_3d p50 12,313->9,722` (`-21.0%`), `heatmap_scroll p50 9,479->6,542` (`-31.0%`), `resize p50 8,665->6,115` (`-29.4%`), `telemetry_20hz p50 17,983->13,844` (`-23.0%`), `explorer_10k scroll_p95 1,464->797` (`-45.6%`) | Stripped `14,344,960->14,383,968 B` (`+0.27%`); `VmRSS 16,832->17,116 KiB` (`+284 KiB`), `Pss 14,687->15,031 KiB` (`+344 KiB`), `64m rss 97,552->97,792 KiB` (`+240 KiB`) |
+| `kiviTuner` `53252b0` Windows vs `4dfcb23` | `86/86` tests, release exe `14,874,624 B`, headless `RC=0` (`inc_tab_us=5,115`, `single_edit_us=706`, `undo_256_rss_delta_kib=0`), GUI `START 1080 ms` (`WorkingSet64` `27.86 MiB`, `29,208,576 B`; `PrivateMemorySize64` `13.27 MiB`, `13,914,112 B`; `RC=0`) | Disposable workspace removed; `kiviTuner` repo untouched |
+
+Note: Session `1`/`1B` stability rows above report `.NET` `Process.WorkingSet64` and `Process.PrivateMemorySize64` alongside `\GPU Process Memory(*)\Shared Usage`; they are distinct from `Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate`, Linux `VmRSS`/`PSS`, `AllocatorReport`, and DRM residency.
+
+### `0.1.0-dev.9` Deterministic `gpu_windows` Reopen Check (`2026-12-30`, Windows 11 Session `1`)
+
+| Cycle | `INIT` -> `AFTER_CLOSE` -> `AFTER_REOPEN` | `NEW_HWND` / `REUSED_CNT` / `LIVE1` | `WorkingSet64` | `PrivateMemorySize64` | `GPU Shared` | `RC` |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `1` | `2 -> 1 -> 2` | `True` / `2` / `True` | `72.89 MiB` (`76,435,456 B`) | `43.96 MiB` (`46,100,480 B`) | `31.77 MiB` (`33,316,864 B`) | `0` |
+| `2` | `2 -> 1 -> 2` | `True` / `2` / `True` | `63.07 MiB` (`66,134,016 B`) | `42.42 MiB` (`44,478,464 B`) | `31.77 MiB` (`33,308,672 B`) | `0` |
+| `3` | `2 -> 1 -> 2` | `True` / `2` / `True` | `63.18 MiB` (`66,248,704 B`) | `42.64 MiB` (`44,711,936 B`) | `31.77 MiB` (`33,308,672 B`) | `0` |
+
+Note: `RELEASED_CNT=3`, `ERR=False`, `FG_MATCH=True`, `EXITED=True` on all `3` cycles. DX12 cold `glass.exe` compile (`~13 s`, unchanged from `0.1.0-dev.8`) remains an optimization backlog item.

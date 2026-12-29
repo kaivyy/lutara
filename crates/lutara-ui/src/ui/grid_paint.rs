@@ -137,9 +137,15 @@ impl TextEngine {
             let hover_cell = st.and_then(|s| s.hover_cell);
             let edit = st.and_then(|s| s.edit.as_ref());
 
+            let mut cur_top = if rows.start < rows.end {
+                grid.row_heights.top_of(rows.start, grid.row_height)
+            } else {
+                0
+            };
             for r in rows {
-                let row_top = grid.row_heights.top_of(r, grid.row_height);
+                let row_top = cur_top;
                 let row_h = i32::from(grid.row_heights.height_of(r, grid.row_height));
+                cur_top = cur_top.saturating_add(row_h.max(0) as u64);
                 let y = if r < g.frozen_rows {
                     g.corner_cells.top().saturating_add(row_top as i32)
                 } else {
@@ -439,9 +445,15 @@ impl TextEngine {
             ] {
                 if let Some(rc) = region.intersect(visible) {
                     scene.rounded_rect(g.inner, rc, inner_r, row_hdr_fill);
+                    let mut cur_top = if rows.start < rows.end {
+                        grid.row_heights.top_of(rows.start, grid.row_height)
+                    } else {
+                        0
+                    };
                     for r in rows {
-                        let row_top = grid.row_heights.top_of(r, grid.row_height);
+                        let row_top = cur_top;
                         let row_h = i32::from(grid.row_heights.height_of(r, grid.row_height));
+                        cur_top = cur_top.saturating_add(row_h.max(0) as u64);
                         let y = if r < g.frozen_rows {
                             g.corner_cells.top().saturating_add(row_top as i32)
                         } else {

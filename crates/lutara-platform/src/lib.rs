@@ -54,6 +54,7 @@ mod soft;
 ))]
 pub use platform::multi_window::{
     CpuWindow, run_cpu_windows, run_cpu_windows_with_decorations, run_cpu_windows_with_placement,
+    run_cpu_windows_with_policy,
 };
 #[cfg(all(
     feature = "desktop-gpu",
@@ -61,6 +62,7 @@ pub use platform::multi_window::{
 ))]
 pub use platform::multi_window::{
     GpuWindow, run_gpu_windows, run_gpu_windows_with_decorations, run_gpu_windows_with_placement,
+    run_gpu_windows_with_policy,
 };
 #[cfg(all(
     any(feature = "desktop-cpu", feature = "desktop-gpu"),

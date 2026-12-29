@@ -15,6 +15,7 @@ impl CpuSurface {
             self.scratch = Box::default();
             self.scratch_allocations += 1;
         }
+        self.layer_pixmap = None;
         self.scratch_shrink.reset();
     }
 
@@ -101,6 +102,11 @@ impl CpuSurface {
         let pixels = self.pixels.pixels_mut();
         for y in at..ab {
             let v = y as f32 + 0.5 - bt as f32 - hy;
+            let row_weights = if step == 0 {
+                [(0, 0.0); 3]
+            } else {
+                reconstruct_axis(y as u32 - crop.origin[1], crop.grid[1], crop.step)
+            };
             for x in al..ar {
                 let u = x as f32 + 0.5 - bl as f32 - hx;
                 let dx = u.abs() - hx + r;
@@ -116,7 +122,7 @@ impl CpuSurface {
                 let mut rgba = if step == 0 {
                     old.map(f32::from)
                 } else {
-                    reconstruct(&self.scratch, crop, x as u32, y as u32)
+                    reconstruct_with_rows(&self.scratch, crop, x as u32, row_weights)
                 };
                 let a = rgba[3];
                 let luma = rgba[0] * 0.2126 + rgba[1] * 0.7152 + rgba[2] * 0.0722;
@@ -295,29 +301,40 @@ pub(super) fn reduce(data: &[u8], width: u32, c: Crop, out: &mut [Pixel]) {
     }
 }
 
-pub(super) fn reconstruct(data: &[Pixel], c: Crop, x: u32, y: u32) -> [f32; 4] {
-    let axis = |p: u32, limit: u32| {
-        let i = p / c.step;
-        let t = ((p % c.step) as f32 + 0.5) / c.step as f32;
-        let a = 0.5 * (1. - t) * (1. - t);
-        let b = 0.5 * t * t;
-        [
-            (i.saturating_sub(1), a),
-            (i, 1. - a - b),
-            ((i + 1).min(limit - 1), b),
-        ]
-    };
+#[inline]
+fn reconstruct_axis(p: u32, limit: u32, step: u32) -> [(u32, f32); 3] {
+    let i = p / step;
+    let t = ((p % step) as f32 + 0.5) / step as f32;
+    let a = 0.5 * (1. - t) * (1. - t);
+    let b = 0.5 * t * t;
+    [
+        (i.saturating_sub(1), a),
+        (i, 1. - a - b),
+        ((i + 1).min(limit - 1), b),
+    ]
+}
+
+#[inline]
+fn reconstruct_with_rows(data: &[Pixel], c: Crop, x: u32, rows: [(u32, f32); 3]) -> [f32; 4] {
     let mut result = [0.; 4];
-    let columns = axis(x - c.origin[0], c.grid[0]);
-    for (j, v) in axis(y - c.origin[1], c.grid[1]) {
+    let columns = reconstruct_axis(x - c.origin[0], c.grid[0], c.step);
+    for (j, v) in rows {
+        let base = (j * c.grid[0]) as usize;
         for (i, u) in columns {
-            let sample = data[(j * c.grid[0] + i) as usize];
-            for k in 0..4 {
-                result[k] += sample[k] as f32 * (u * v);
-            }
+            let sample = data[base + i as usize];
+            let w = u * v;
+            result[0] += sample[0] as f32 * w;
+            result[1] += sample[1] as f32 * w;
+            result[2] += sample[2] as f32 * w;
+            result[3] += sample[3] as f32 * w;
         }
     }
     result
+}
+
+pub(super) fn reconstruct(data: &[Pixel], c: Crop, x: u32, y: u32) -> [f32; 4] {
+    let rows = reconstruct_axis(y - c.origin[1], c.grid[1], c.step);
+    reconstruct_with_rows(data, c, x, rows)
 }
 
 #[cfg(test)]

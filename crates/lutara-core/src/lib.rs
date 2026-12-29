@@ -75,11 +75,17 @@ pub mod internal {
     }
 
     pub fn image_pixels(image: &crate::RgbaImage) -> &[u8] {
-        &image.pixels
+        &image.data.pixels
     }
 
-    pub fn image_pixels_arc(image: &crate::RgbaImage) -> &std::sync::Arc<[u8]> {
-        &image.pixels
+    pub fn image_content_id(image: &crate::RgbaImage) -> u64 {
+        image.data.content_id
+    }
+
+    pub fn image_pixels_arc(
+        image: &crate::RgbaImage,
+    ) -> &std::sync::Arc<crate::image::ImageBuffer> {
+        &image.data
     }
 
     pub fn text_line_height(style: crate::TextStyle) -> i32 {

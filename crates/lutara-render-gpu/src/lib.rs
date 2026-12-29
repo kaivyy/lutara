@@ -11,7 +11,9 @@ use std::future::Future;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::pin::pin;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use std::sync::{Arc, Mutex};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::task::{Context, Poll, Wake, Waker};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -150,6 +152,42 @@ fn allocator_report_summary(device: &w::Device) -> Option<AllocatorReportSummary
 #[doc(hidden)]
 pub mod offscreen;
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+static NEXT_DEVICE_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn next_device_generation() -> u64 {
+    NEXT_DEVICE_GENERATION.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+type LossCallback = Mutex<Box<dyn Fn(String) + Send + 'static>>;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) fn attach_device_error_handlers(
+    device: &w::Device,
+    lost: Arc<AtomicBool>,
+    report_loss: impl Fn(String) + Send + 'static,
+) {
+    let cb: Arc<LossCallback> = Arc::new(Mutex::new(Box::new(report_loss)));
+    let lost_cb = Arc::clone(&lost);
+    let cb_lost = Arc::clone(&cb);
+    device.set_device_lost_callback(move |reason, detail| {
+        lost_cb.store(true, Ordering::Release);
+        if let Some(message) = device_loss_diagnostic(reason, &detail)
+            && let Ok(guard) = cb_lost.lock()
+        {
+            guard(message);
+        }
+    });
+    device.on_uncaptured_error(Arc::new(move |error: w::Error| {
+        lost.store(true, Ordering::Release);
+        if let Ok(guard) = cb.lock() {
+            guard(format!("uncaptured {BACKEND_NAME} error: {error}"));
+        }
+    }));
+}
+
 /// Shared GPU device/queue context allowing up to 16 native windows to present
 /// independent `wgpu::Surface` instances without duplicating device creation.
 #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
@@ -160,6 +198,8 @@ pub struct SharedGpuContext {
     device: w::Device,
     queue: w::Queue,
     policy: DevicePolicyInfo,
+    device_generation: u64,
+    device_lost: Arc<AtomicBool>,
 }
 
 #[cfg(all(any(target_os = "linux", target_os = "windows"), feature = "window"))]
@@ -187,17 +227,17 @@ impl SharedGpuContext {
         let descriptor = device_descriptor_for_policy(label, &policy);
         let (device, queue) = wait_for(adapter.request_device(&descriptor))?
             .map_err(|e| format!("request shared {BACKEND_NAME} device: {e}"))?;
-        device.set_device_lost_callback(move |reason, detail| {
-            if let Some(message) = device_loss_diagnostic(reason, &detail) {
-                report_loss(message);
-            }
-        });
+        let device_generation = next_device_generation();
+        let device_lost = Arc::new(AtomicBool::new(false));
+        attach_device_error_handlers(&device, Arc::clone(&device_lost), report_loss);
         let ctx = Self {
             instance,
             adapter,
             device,
             queue,
             policy,
+            device_generation,
+            device_lost,
         };
         let renderer = Renderer::from_shared_surface(&ctx, surface, trace)?;
         Ok((ctx, renderer))
@@ -205,6 +245,14 @@ impl SharedGpuContext {
 
     pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
         lutara_core::SurfaceCapabilities::gpu_srgb(self.device.limits().max_texture_dimension_2d)
+    }
+
+    pub fn device_generation(&self) -> u64 {
+        self.device_generation
+    }
+
+    pub fn is_device_lost(&self) -> bool {
+        self.device_lost.load(Ordering::Acquire)
     }
 
     #[doc(hidden)]
@@ -246,9 +294,15 @@ struct GlyphRun {
 struct SceneRenderer {
     #[cfg(feature = "viewport-3d")]
     ports: Vec<viewport::Renderer>,
+    #[cfg(feature = "viewport-3d")]
+    viewport_pipelines: Option<Arc<viewport::ViewportPipelines>>,
+    #[cfg(feature = "viewport-3d")]
+    mesh_scratch: Vec<u8>,
     device: w::Device,
     queue: w::Queue,
     policy: DevicePolicyInfo,
+    device_generation: u64,
+    device_lost: Arc<AtomicBool>,
     pipeline: w::RenderPipeline,
     format: w::TextureFormat,
     fx: Option<Box<glass::Compositor>>,
@@ -257,8 +311,11 @@ struct SceneRenderer {
     custom: Option<Box<custom::CustomCache>>,
     external: Option<Box<custom::ExternalCompositor>>,
     quads: Option<w::Buffer>,
+    quads_shrink: lutara_core::StagedShrink,
     compact_glyphs: Option<w::Buffer>,
+    glyphs_shrink: lutara_core::StagedShrink,
     masks: Option<w::Buffer>,
+    masks_shrink: lutara_core::StagedShrink,
     spatial_buf: w::Buffer,
     spatial_cache: [u8; SPATIAL_TABLE_BYTES],
     style_buf: Option<w::Buffer>,
@@ -393,6 +450,8 @@ impl Renderer {
             ctx.device.clone(),
             ctx.queue.clone(),
             ctx.policy,
+            ctx.device_generation,
+            Arc::clone(&ctx.device_lost),
             target,
             trace,
         )?;
@@ -408,6 +467,14 @@ impl Renderer {
 
     pub fn capabilities(&self) -> lutara_core::SurfaceCapabilities {
         self.scene.capabilities()
+    }
+
+    pub fn device_generation(&self) -> u64 {
+        self.scene.device_generation()
+    }
+
+    pub fn is_device_lost(&self) -> bool {
+        self.scene.is_device_lost()
     }
 
     #[doc(hidden)]
@@ -441,6 +508,7 @@ impl Renderer {
     }
     pub fn motion_changed(&mut self, scene: &Scene) {
         self.scene.update_colors(scene);
+        let _ = self.scene.update_spatial_offsets(scene);
     }
 
     pub fn update_spatial_offsets(&mut self, scene: &Scene) -> usize {
@@ -564,11 +632,9 @@ pub(crate) use helpers::surface_adapter_diagnostic;
     any(target_os = "linux", target_os = "windows"),
     any(feature = "window", test)
 ))]
-pub(crate) use helpers::{
-    SurfaceRepair, device_loss_diagnostic, drawable_size, sanitized_scale, surface_repair,
-};
+pub(crate) use helpers::{SurfaceRepair, drawable_size, sanitized_scale, surface_repair};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-pub(crate) use helpers::{begin_pass, gpu_instance, select_adapter};
+pub(crate) use helpers::{begin_pass, device_loss_diagnostic, gpu_instance, select_adapter};
 #[cfg(all(
     any(target_os = "linux", target_os = "windows"),
     feature = "viewport-3d"
