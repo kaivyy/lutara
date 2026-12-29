@@ -7,6 +7,18 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [0.1.0-dev.9] - 2026-12-30 (Phase 5 Rune/Blood-Inspired Optimizations, Stability Closure, Windows DX12 EXP-6 & RUSTSEC-2026-0724 Fix)
 
+**Live publication record:** Merged via PR `#10` (`20/20` checks) into `main` @ `313a276057192cef73f9e2a4c0c9b3cdb983622a`, annotated immutable tag `v0.1.0-dev.9` (`1dca5cf24fb6eaec6aaa5659d32a6db66ce614bd`), post-merge `main` `CI` `52595581642`, `Security` `52595581479`, `macOS Portable` `52595581467` (`1m42s`), OIDC `dry-run` `52596778878` (`50s`), OIDC `publish` `52597062221` (`1m12s`), `7/7` crates live on `crates.io` (`yanked: false`, exact `697,816 B` total, `lutara` `96,659 B`), `7/7` live on `docs.rs` (`http=200`, `doc_status: true`), clean registry consumer verified across all `5` feature profiles (`zbus`/`zbus_macros 5.19.2`), GitHub Pre-Release live at `https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.9`, and `lutara-web` synced on `main` @ `9c8b7ba2740432ce3d30e954fed75d10fbe89a79`.
+
+| Crate | Size (B) | SHA-256 (`crates.io` live `0.1.0-dev.9`) |
+| --- | ---: | --- |
+| `lutara-core` | `73,109` | `09836d3e60f4776df0e8362c67d4892a6f0efd4e63cb4de8f80eb877b4d0e5c1` |
+| `lutara-render-cpu` | `43,750` | `067226a4a18075603902b098aa842188764bc480f45942ea7c2a06ff06ca024e` |
+| `lutara-render-gpu` | `79,757` | `5015fedcae1724475d558ddc345c48a22d64273b68c85166ca5c2214bc55a346` |
+| `lutara-ui` | `309,201` | `cd50cb49121d09bf56f59f97bc879a404134abea783c79bc01a854d43456df82` |
+| `lutara-editor` | `28,144` | `4073644a19d6334876da445d0d2c000d250e7db4f0f3bb21f663a3724cb83305` |
+| `lutara-platform` | `67,196` | `e4d6135a1e92d3bd3f67a4c3eebec4ff94c7cee787ddb97082b5b07038b12bc2` |
+| `lutara` | `96,659` | `bb96989510867ba3b48582bce9b054d928c4079cfc61ee849fa48820e428bd35` |
+
 - **Targeted final Windows 11 Session `1` verification (`98365e9`, `2026-12-30`, Intel UHD Graphics 630 DX12 `31.0.101.2145`):**
   - Deterministic `gpu_windows.exe --trace` close/reopen (`3/3` cycles, `-STA` `InteractiveToken`, `ForceFocus` + `Tab`/`Enter`): every cycle recorded `INIT=2`, `AFTER_CLOSE=1`, `FG_MATCH=True`, `AFTER_REOPEN=2`, `NEW_HWND=True`, `REUSED_CNT=2` (reused shared DX12 device on initial and reopened secondary window), `LIVE1=True` (`inspector Live value: 1`), `RELEASED_CNT=3`, `ERR=False`, `EXITED=True`, `RC=0` (`GPU_SHARED_B`: `33,316,864 -> 33,308,672 -> 33,308,672 B`). This confirms the earlier `AFTER_REOPEN=1/1/2` observation was caused by automation timing/foreground focus rather than a framework lifecycle defect.
   - Windows clipboard (`owner-safe`): `clipboard::tests::win32_clipboard_backend_initializes_lazily_without_writing` passed (`RC=0`) in interactive Console Session `1`. The owner's active clipboard held non-text formats (`7` formats, `3` non-text), so the mutating round-trip test was intentionally skipped (`OWNER_CLIPBOARD_PRESERVED_NONTEXT=True`) to avoid overwriting owner data.

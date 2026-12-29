@@ -1,6 +1,6 @@
 # Website Sync Inventory (Unreleased Local Candidate)
 
-Status: **UNEXECUTED INVENTORY ONLY.** Published `0.1.0-dev.8` is now live on `crates.io`, and the independent `kaivyy/lutara-web` repository (`main` @ `1a6a227`) serves `0.1.0-dev.8` and was **NOT** modified during the Phase 5 final stability milestone. Public website and installation guides must remain on published `0.1.0-dev.8` until a future owner-authorized `0.1.0-dev.9` release is live across all 7 crates on `crates.io`.
+Status: **EXECUTED FOR `0.1.0-dev.9` (`lutara-web` `main` @ `9c8b7ba2740432ce3d30e954fed75d10fbe89a79`).** Published `0.1.0-dev.9` is live on `crates.io` (`7/7` crates, `697,816 B`), `7/7` `docs.rs` `http=200` / `doc_status: true`, and `kaivyy/lutara-web` serves `0.1.0-dev.9`.
 
 ## Completed Historical Archive (`0.1.0-dev.8` Sync Basis)
 
@@ -36,10 +36,10 @@ Status: **UNEXECUTED INVENTORY ONLY.** Published `0.1.0-dev.8` is now live on `c
 - Clippy closure (`f61c5ea`): `0` warnings / `0` errors across all 3 `-D warnings` profiles on Rust `1.100`.
 - Consumer behavioral verification: zero-patch `pilot-lutara` (`087b368`) against `f61c5ea` passed `77/77` unit tests + `dev8_fb123_consumer_behavior` (`3/3`).
 
-## Active Unreleased `0.1.0-dev.9` Candidate Inventory (`perf/phase5-rune-blood-optimization` @ `0c513c6`)
+## Completed `0.1.0-dev.9` Live Sync (`main` @ `313a276`, `lutara-web` @ `9c8b7ba`)
 
-- **Guardrail:** `kaivyy/lutara-web` remains untouched on `main` @ `1a6a227` serving published `0.1.0-dev.8`. Do NOT bump installation snippets or public release pages to `0.1.0-dev.9` until explicit owner authorization and `7/7` `crates.io` availability.
-- **Items staged for a future authorized `0.1.0-dev.9` sync:**
+- **Status:** Executed and live. All `7/7` crates published atomically on `crates.io` (`697,816 B`, `lutara` `96,659 B`, OIDC `publish` `52597062221`), `7/7` `docs.rs` `http=200` / `doc_status: true`, clean registry consumer passed (`zbus`/`zbus_macros 5.19.2`), GitHub Pre-Release live (`v0.1.0-dev.9`), and `kaivyy/lutara-web` synced on `main` @ `9c8b7ba2740432ce3d30e954fed75d10fbe89a79` (`pnpm audit`, `verify:provenance`, `sync:check`, `vitest` `10/10`, `astro check`, `astro build` `118` pages, `verify:dist`, and `gitleaks` all green).
+- **Historical inventory retained below for audit continuity:**
   - `/benchmarks/`: Add verified Phase 5 Batches A/B/C and final stability (`4dfcb23`) figures across Linux CPU `GlobalAlloc`, Intel UHD 630 Vulkan (`drm=15,241,216 B` flat, `logical=237,412 B`), Windows 11 Session `0`/`1`/`1B` DX12 `EXP-6` (`glass.exe` ~13s cold DX12 compile, `cpu_gallery` `convert 576..578 -> 14 us`, `custom_chrome` `render 14,138 -> 2,054 us`), and paired `kiviTuner` `53252b0` (`inc_tab_us -24.8%`, `explorer_10k scroll_p95 -45.6%`, `telemetry_20hz p50 -23.0%`).
   - `/docs/` & `/security/`: Note `RUSTSEC-2026-0724` resolved via `zbus`/`zbus_macros 5.19.1` (`0c513c6`), hard resource caps (`40 MiB` viewport scratch, `32 MiB` external RGBA FIFO), dynamic `gpu_windows` backend titles, and `winit 0.31` / macOS hardware still `BLOCKED` on the isolated branch.
   - `/releases/`: Publish `0.1.0-dev.9` checksums, sizes, and `docs.rs` links only after live OIDC publish succeeds.
