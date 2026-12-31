@@ -52,3 +52,20 @@ For detailed policy, dependency rules, and triage criteria, see [docs/security.m
 Report sensitive draft disclosure, stale semantic action acceptance and resource
 exhaustion privately. Use synthetic input and include the feature profile.
 Never attach a real password, clipboard payload or private document.
+
+### Linux accessibility dependency check
+
+Applications enabling Linux accessibility should check their **own** resolved
+lockfile for [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html)
+and [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741.html).
+Local D-Bus messages may cause memory exhaustion, disconnects or a panic.
+For the current 5.x graph use patched zbus 5.19.2 and zvariant 5.15.2 or
+compatible patched versions. Check with `cargo tree --locked -i zbus` under
+the application's active features and audit the lock again after updating.
+The dev.9 facade and platform archives contain earlier resolutions. A framework
+lock update cannot replace an existing consumer lock.
+
+Before publication, `tools/verify-packages.py` checks each archive lock
+against the reviewed workspace sources, versions and checksums, including
+the checksums of sibling archives from the same packaging run. This complements
+the advisory audit and extracted consumer test.

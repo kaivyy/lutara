@@ -21,6 +21,18 @@ def order(*packages):
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_archive_lock_rejects_dependency_drift(self):
+        verify = runpy.run_path(str(Path(__file__).with_name("verify-packages.py")))["verify_lock"]
+        approved = {("zbus", "5.19.2", "registry"): "expected"}
+        root = dict(name="client", version="1.0.0")
+        dep = dict(name="zbus", version="5.19.2", source="registry", checksum="expected")
+        verify("client", "1.0.0", dict(package=[root, dep]), approved)
+        for change in [dict(version="5.19.1"), dict(source="other"), dict(checksum="wrong")]:
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                verify("client", "1.0.0", dict(package=[root, dep | change]), approved)
+        with self.assertRaises(SystemExit):
+            verify("client", "1.0.0", dict(package=[dep]), approved)
+
     def test_derived_order_and_private_edges(self):
         app = package("client", "model")
         model = package("model", "base")

@@ -71,6 +71,19 @@ def verify_packaged_manifest(
         sys.exit(f"{name}: packaged homepage mismatch: {packaged_pkg.get('homepage')!r}")
 
 
+def verify_lock(name: str, version: str, lock: dict, approved: dict) -> None:
+    """Cargo repackages a subset of the workspace graph for each archive."""
+    roots = []
+    for pkg in lock["package"]:
+        key = (pkg["name"], pkg["version"])
+        if "source" not in pkg:
+            roots.append(key)
+        elif not pkg.get("checksum") or approved.get((*key, pkg["source"])) != pkg["checksum"]:
+            sys.exit(f"{name}: unapproved Cargo.lock source, version or checksum for {key}")
+    if roots != [(name, version)]:
+        sys.exit(f"{name}: unexpected Cargo.lock roots")
+
+
 def verify_extracted_consumer(
     pkg_dir: Path,
     order: list[str],
@@ -280,6 +293,11 @@ def main() -> int:
         pkg_dir = target_dir / "package"
         crates_info = []
         total_bytes = 0
+        approved = {
+            (pkg["name"], pkg["version"], pkg["source"]): pkg["checksum"]
+            for pkg in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+            if "source" in pkg
+        }
 
         for name in order:
             tarball = pkg_dir / f"{name}-{version}.crate"
@@ -317,9 +335,14 @@ def main() -> int:
                     rel_paths.append(relative)
                 if len(rel_paths) != len(set(rel_paths)):
                     sys.exit(f"{tarball.name} contains duplicate paths")
-                for needed in ("LICENSE-MIT", "LICENSE-APACHE", "README.md"):
+                for needed in ("LICENSE-MIT", "LICENSE-APACHE", "README.md", "Cargo.lock"):
                     if needed not in rel_paths:
                         sys.exit(f"{tarball.name} missing required package file {needed}")
+                with tf.extractfile(prefix + "Cargo.lock") as file:
+                    verify_lock(name, version, tomllib.load(file), approved)
+                # Cargo's temporary registry uses the archives just built in publish order.
+                digest = sha256_file(tarball)
+                approved[name, version, "registry+https://github.com/rust-lang/crates.io-index"] = digest
                 packaged_toml_member = tf.getmember(prefix + "Cargo.toml")
                 packaged_toml_obj = tf.extractfile(packaged_toml_member)
                 if packaged_toml_obj is None:
@@ -349,7 +372,7 @@ def main() -> int:
                     "version": version,
                     "tarball": tarball.name,
                     "compressed_bytes": size,
-                    "sha256": sha256_file(tarball),
+                    "sha256": digest,
                     "file_count": len(rel_paths),
                     "notices_bundled": name in NOTICE_BUNDLED_CRATES,
                 }
