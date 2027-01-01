@@ -3,8 +3,9 @@
 ## Security preview 0.1.0-dev.10
 
 - [x] Isolate security pins from performance and macOS experiments. Document old and fresh application lock behavior.
-- [ ] Verify the final package set, CI, release tag, trusted publishing, public consumers and docs.rs.
-- [ ] Verify website deployment and independent downstream promotion.
+- [x] Verify the final package set, CI, release tag, trusted publishing, public consumers and docs.rs. Seven archives passed checksum and provenance checks at `0a8cbbf`.
+- [x] Verify independent website deployment at `1cd2018`.
+- [x] Qualify public registry consumers and document downstream lockfile requirements. Track independent application promotion in the consumer repository.
 - [ ] Retain the Phase 5 platform, energy and owner review gates before deferred Gallery and Lab.
 
 ## Phase 4F · Post-dev.5 qualification
