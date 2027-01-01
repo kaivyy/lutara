@@ -1,8 +1,8 @@
-# Website Sync Inventory (Unreleased Local Candidate)
+# Website Sync Inventory
 
-For dev.10, verify all seven registry entries and source provenance before updating the independent site. Include the Linux accessibility lockfile guidance. Preserve the historical snapshots below.
+Published dev.10 website verified at `1cd2018da47db0260a03accf4868b4e6db8081b0` after the registry and tag checks. The install guide uses the validated version and the security page explains consumer lockfile updates. Historical performance results retain their original scope.
 
-Status: **EXECUTED FOR `0.1.0-dev.9` (`lutara-web` `main` @ `9c8b7ba2740432ce3d30e954fed75d10fbe89a79`).** Published `0.1.0-dev.9` is live on `crates.io` (`7/7` crates, `697,816 B`), `7/7` `docs.rs` `http=200` / `doc_status: true`, and `kaivyy/lutara-web` serves `0.1.0-dev.9`.
+Historical status **EXECUTED FOR `0.1.0-dev.9` (`lutara-web` `main` @ `9c8b7ba2740432ce3d30e954fed75d10fbe89a79`).** Published `0.1.0-dev.9` is live on `crates.io` (`7/7` crates, `697,816 B`), `7/7` `docs.rs` `http=200` / `doc_status: true`, and `kaivyy/lutara-web` serves `0.1.0-dev.9`.
 
 ## Completed Historical Archive (`0.1.0-dev.8` Sync Basis)
 
