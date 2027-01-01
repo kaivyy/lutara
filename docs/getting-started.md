@@ -1,6 +1,8 @@
 # Getting Started with Lutara
 
-Lutara is an experimental development preview (`0.1.0-dev.9`) native Rust GUI framework and 2D rendering engine dual-licensed under `MIT OR Apache-2.0`.
+For an exact preview pin use `lutara = "=0.1.0-dev.10"`. For Linux accessibility, also [review your application lock](../SECURITY.md#linux-accessibility-dependency-check).
+
+Lutara is an experimental development preview (`0.1.0-dev.10`) native Rust GUI framework and 2D rendering engine dual-licensed under `MIT OR Apache-2.0`.
 Ordinary UI code stays identical across logic-only tests, CPU headless rendering, Linux native CPU windows (`desktop-cpu`), and Linux Vulkan GPU windows (`desktop-gpu`).
 
 ## Prerequisites

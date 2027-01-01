@@ -1,5 +1,9 @@
 # Lutara roadmap
 
+## Security preview 0.1.0-dev.10
+
+Use the isolated security branch from `08db2bb`. Require seven verified public packages before website and downstream promotion. Later integrate the release history into a separate Phase 5 review branch without rewriting the startup experiments. Retain EXP-6 DX12 first-use latency, Vulkan memory attribution, P5-E3, physical drop and pointer devices, assistive technology, energy, macOS licensing and owner visual review. Gallery and Interactive Lab stay deferred.
+
 ## Current priority for Phase 4F
 
 Targeted P5-B/E3, P5-C/E1 and renderer experiments may proceed while owner review and physical 4F gates remain open. The local flat-column fast path covers a narrow subset. General sparse layout, damage tracking and physical qualification remain open. See [measurement limits](docs/performance-methodology.md#layout-and-capture-measurements-after-8cbfaf3).

@@ -109,7 +109,7 @@ fn gallery_pixels() -> Result<(), Box<dyn std::error::Error>> {
             renderer.invalidate_scene();
         }
         let filename = format!("{name}.ppm");
-        if let Some(prior) = &prior
+        let reference = if let Some(prior) = &prior
             && !name.starts_with("reflow-")
             && !name.starts_with("collection-")
             && !name.starts_with("text-ime-")
@@ -122,20 +122,40 @@ fn gallery_pixels() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
             assert!(ppm == fs::read(&path)?, "Vulkan frame differs: {name}");
             eprintln!("verified {name} against retained PPM");
+            path
         } else {
+            let path = output.join(filename);
             capture
-                .write_ppm(&mut renderer, scene, &output.join(filename))
+                .write_ppm(&mut renderer, scene, &path)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-        }
+            path
+        };
         let current = renderer.buffer_snapshot();
-        if name == "light"
-            || name == "visual-half"
-            || (changed && (name.starts_with("input-") || name.starts_with("choice-")))
-        {
-            buffers = Some(current);
-        } else {
-            assert_eq!(buffers.as_ref(), Some(&current), "gallery buffer reuse");
+        // StagedShrink reclaims oversized buffers at the text-free edge probe
+        // and after the large image. The next text scene grows them again.
+        let transition = matches!(
+            name,
+            "light" | "edges" | "layout-light" | "input-focused" | "visual-half" | "archive-light"
+        );
+        assert_eq!(
+            buffers.as_ref() != Some(&current),
+            transition,
+            "gallery buffer change at {name}"
+        );
+        if transition {
+            assert!(changed);
+            ppm.clear();
+            capture
+                .write_ppm_vec(&mut renderer, scene, &reference, &mut ppm)
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            assert_eq!(renderer.last_upload_bytes(), 0, "repeat upload at {name}");
+            assert!(
+                renderer.buffer_snapshot() == current,
+                "repeat allocation at {name}"
+            );
+            assert!(ppm == fs::read(&reference)?, "repeat pixels at {name}");
         }
+        buffers = Some(current);
         Ok(())
     })?;
     for (initial, repeat) in [
