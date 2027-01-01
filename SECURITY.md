@@ -58,8 +58,12 @@ Never attach a real password, clipboard payload or private document.
 Applications enabling Linux accessibility should check their **own** resolved
 lockfile for [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html)
 and [RUSTSEC-2026-0741](https://rustsec.org/advisories/RUSTSEC-2026-0741.html).
+Also check [RUSTSEC-2026-0752](https://github.com/z-galaxy/zbus/security/advisories/GHSA-jpqc-cvpm-8cx4).
+This deadlock affects services that access their object tree while handling
+a call. The optional Unix adapter registers objects. Reachability of that
+specific lock ordering in a live assistive session remains unverified.
 Local D-Bus messages may cause memory exhaustion, disconnects or a panic.
-For the current 5.x graph use patched zbus 5.19.2 and zvariant 5.15.2 or
+For the current 5.x graph use patched zbus 5.19.3 and zvariant 5.15.2 or
 compatible patched versions. Check with `cargo tree --locked -i zbus` under
 the application's active features and audit the lock again after updating.
 The dev.9 facade and platform archives contain earlier resolutions. A framework
