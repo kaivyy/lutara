@@ -5,6 +5,12 @@ The project uses Semantic Versioning (`0.1.0-dev.1` marked the initial GitHub Fo
 
 ## [Unreleased]
 
+## [0.1.0-dev.10] - 2027-01-02
+
+- Update zbus and zbus_macros to 5.19.3, zvariant to 5.15.2 and zvariant_utils to 4.2.1 in the reviewed lock. This addresses RUSTSEC-2026-0740, RUSTSEC-2026-0741 and RUSTSEC-2026-0752 for optional Linux accessibility.
+- [Update application locks](SECURITY.md#linux-accessibility-dependency-check) separately. Older resolutions can survive a framework upgrade.
+- Check archive dependency checksums and test staged GPU buffer reclamation. Public APIs, renderer behavior, platform support and feature defaults remain unchanged.
+
 ## [0.1.0-dev.9] - 2026-12-30 (Phase 5 Rune/Blood-Inspired Optimizations, Stability Closure, Windows DX12 EXP-6 & RUSTSEC-2026-0724 Fix)
 
 **Live publication record:** Merged via PR `#10` (`20/20` checks) into `main` @ `313a276057192cef73f9e2a4c0c9b3cdb983622a`, annotated immutable tag `v0.1.0-dev.9` (`1dca5cf24fb6eaec6aaa5659d32a6db66ce614bd`), post-merge `main` `CI` `52595581642`, `Security` `52595581479`, `macOS Portable` `52595581467` (`1m42s`), OIDC `dry-run` `52596778878` (`50s`), OIDC `publish` `52597062221` (`1m12s`), `7/7` crates live on `crates.io` (`yanked: false`, exact `697,816 B` total, `lutara` `96,659 B`), `7/7` live on `docs.rs` (`http=200`, `doc_status: true`), clean registry consumer verified across all `5` feature profiles (`zbus`/`zbus_macros 5.19.2`), GitHub Pre-Release live at `https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.9`, and `lutara-web` synced on `main` @ `9c8b7ba2740432ce3d30e954fed75d10fbe89a79`.

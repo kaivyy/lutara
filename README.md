@@ -8,13 +8,13 @@ A native Rust UI framework for beautiful applications and professional tools.
 
 Built in Indonesia. Developed by **KaivyLabs**.
 
-`0.1.0-dev.9 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
+`0.1.0-dev.10 (Development Preview)` · `Rust Edition 2024 (Tested on 1.100.1)` · `MIT OR Apache-2.0` · `#![forbid(unsafe_code)]`
 
-[crates.io](https://crates.io/crates/lutara/0.1.0-dev.9) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.9) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.9)
+[crates.io](https://crates.io/crates/lutara/0.1.0-dev.10) · [docs.rs](https://docs.rs/lutara/0.1.0-dev.10) · [Release Notes](https://github.com/kaivyy/lutara/releases/tag/v0.1.0-dev.10)
 
 </div>
 
-- **Release & Platform Qualification Discipline (`0.1.0-dev.9`):** **`0.1.0-dev.9`** is the development preview prepared across all `7` workspace crates (`329` locked external pins, `#![forbid(unsafe_code)]`, `RUSTSEC-2026-0724` resolved via `zbus`/`zbus_macros` `5.19.1`): it delivers Phase 5 Rune/Blood-inspired safe-Rust optimizations (bounded text/chart caches, `O(log K)` `GridRowHeights::row_at`, `ImageBuffer` content IDs, `softbuffer` `buffer.age() == 1` + `present_with_damage`, glass/external texture reuse, shared 3D pipelines, opaque clear collapse), final stability hardening (`40 MiB` viewport scratch & `32 MiB` external RGBA FIFO caps, monotonic presenter error tokens, `Wake::Accessibility` bounds sync, `Guard::matches_token`, dynamic `gpu_windows` titles), Intel UHD 630 Vulkan parity (`drm=15,241,216 B` flat, `alloc=2,859,048 B`, `reserved=12,582,912 B`), Windows 11 Console Session `1` DX12 qualification (`EXP-6`, `3/3` deterministic `gpu_windows` reopen `REUSED_CNT=2 LIVE1=True RC=0`, lazy Win32 clipboard init `PASS`, owner non-text clipboard preserved), and paired `kiviTuner` `53252b0` regression wins (`inc_tab_us` `-24.8%`, `explorer_10k scroll_p95` `-45.6%`, `telemetry_20hz p50` `-23.0%`). Not every frame is zero-allocation and speedups vary by workload (`+284 KiB` `VmRSS` cache trade-off in `kiviTuner`). Windows DX12 cold `glass.exe` compile (`~13 s`, unchanged from `dev.8`), physical Windows DPI/Narrator/IME/energy, Linux DRI3/Wayland/Orca/IME, macOS Metal (`dispatch 0.2.0`, `winit 0.31.0-beta.5` isolated at `e0e9cd0`), and deferred Phase 4D remain open qualification gates. See [docs/performance-methodology.md](docs/performance-methodology.md) and [docs/security.md](docs/security.md).
+**Security preview 0.1.0-dev.10.** Linux applications using optional accessibility should update their application lockfile. [Check the versions in your build](https://github.com/kaivyy/lutara/blob/main/SECURITY.md#linux-accessibility-dependency-check). Default, CPU-only and GPU-only profiles do not enable the Unix accessibility adapter.
 
 ![Lutara modern productivity workspace rendered with Intel UHD Graphics 630 Vulkan](https://raw.githubusercontent.com/kaivyy/lutara/main/docs/assets/showcase/modern-productivity.webp)
 
@@ -22,11 +22,14 @@ Built in Indonesia. Developed by **KaivyLabs**.
 
 ---
 
-## Release Scope (`0.1.0-dev.9`)
+## Release Scope (`0.1.0-dev.10`)
 
 For contributors working on local development builds, see the [opt-in incremental build command](docs/performance-methodology.md#local-edit-loop-and-compiler-provenance).
 
-`0.1.0-dev.9` keeps the `7`-crate architecture, `#![forbid(unsafe_code)]`, `329` external locked pins, `ADR-004` Strategy B, and **`179` active catalog terms**, adding:
+This release updates the Linux accessibility dependency lock, retains all seven crates and introduces no public API changes. Existing application locks can retain vulnerable D-Bus dependencies after a Lutara upgrade. Review the [upgrade instructions](https://github.com/kaivyy/lutara/blob/main/SECURITY.md#linux-accessibility-dependency-check).
+
+### Previous preview (0.1.0-dev.9)
+
 - **Selective rendering & UI optimizations (Batches A/B/C):** `ImageBuffer` `content_id` handles, stack damage/scope sets, pooled exact-size `layer_pixmap`, `softbuffer` `buffer.age() == 1` + `present_with_damage` partial XRGB updates, bounded `measure_cache`/`line_cache`/`chart_masks`, `O(log K)` `GridRowHeights::row_at`, SDF chart mask caching, glass/external RGBA texture reuse, 8-byte partial uploads, shared 3D pipelines, and opaque clear collapse.
 - **Stability & resource-cap hardening:** `40 MiB` viewport scratch hard cap, `32 MiB` external RGBA FIFO cap, `Scene::clear` root spatial reset, `128-bit` chart `MaskHasher`, `quad_index_map`/`prev_masks` mirroring, `frame_cleared` guard, monotonic presenter error tokens, `Wake::Accessibility` bounds sync, `Guard::matches_token`, dynamic `examples/gpu_windows.rs` backend titles, and `tests/phase5_stability_regressions.rs`.
 - **Windows 11 DX12 `EXP-6` & multi-window verification:** First interactive Console Session `1` DX12 qualification (Intel UHD Graphics 630 driver `31.0.101.2145`), deterministic `3/3` `gpu_windows` close/reopen (`NEW_HWND=True`, `REUSED_CNT=2`, `LIVE1=True`, `RC=0`), and lazy Win32 clipboard initialization `PASS` (owner non-text clipboard preserved without mutation).
@@ -165,19 +168,19 @@ Every architectural choice in Lutara is bounded and measured rather than assumed
 
 ### Installation
 
-The public development preview is `0.1.0-dev.5`. All seven workspace crates are published on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.5). Use the versioned [API docs](https://docs.rs/lutara/0.1.0-dev.5) for examples targeting the preview. The [source catalog](docs/component-catalog.md) also lists explicitly unreleased development APIs.
+For preview `0.1.0-dev.10`, check availability on [crates.io](https://crates.io/crates/lutara/0.1.0-dev.10). Use the versioned [API docs](https://docs.rs/lutara/0.1.0-dev.10) for examples targeting the preview. The [source catalog](docs/component-catalog.md) also lists explicitly unreleased development APIs.
 
 **1. From crates.io (recommended):**
 
 ```sh
-cargo add lutara@0.1.0-dev.5
+cargo add lutara@0.1.0-dev.10
 ```
 
 Or add it directly to `Cargo.toml`:
 
 ```toml
 [dependencies]
-lutara = "0.1.0-dev.5"
+lutara = "0.1.0-dev.10"
 ```
 
 For Linux or experimental Windows desktop windows or optional editor and visualization modules, enable the matching feature flags:
@@ -185,13 +188,13 @@ For Linux or experimental Windows desktop windows or optional editor and visuali
 ```toml
 [dependencies]
 # Native desktop CPU window (zero GPU crates):
-lutara = { version = "0.1.0-dev.5", features = ["desktop-cpu"] }
+lutara = { version = "0.1.0-dev.10", features = ["desktop-cpu"] }
 
 # Or native GPU window (Vulkan on Linux, experimental DX12 on Windows):
-# lutara = { version = "0.1.0-dev.5", features = ["desktop-gpu"] }
+# lutara = { version = "0.1.0-dev.10", features = ["desktop-gpu"] }
 
 # Or editor primitives, 2D visualization, and embedded 3D viewports:
-# lutara = { version = "0.1.0-dev.5", features = ["editor", "visualization", "viewport-3d"] }
+# lutara = { version = "0.1.0-dev.10", features = ["editor", "visualization", "viewport-3d"] }
 ```
 
 **2. From Git (pinned release tag or active `dev` branch):**
@@ -199,7 +202,7 @@ lutara = { version = "0.1.0-dev.5", features = ["desktop-cpu"] }
 ```toml
 [dependencies]
 # Exact development preview tag:
-lutara = { git = "https://github.com/kaivyy/lutara.git", tag = "v0.1.0-dev.5" }
+lutara = { git = "https://github.com/kaivyy/lutara.git", tag = "v0.1.0-dev.10" }
 
 # Or track the active development branch:
 # lutara = { git = "https://github.com/kaivyy/lutara.git", branch = "dev" }

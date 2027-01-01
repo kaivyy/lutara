@@ -1,5 +1,7 @@
 # Lutara Architecture
 
+Dev.10 preserves ADR-004 Strategy B and the existing seven-crate boundary. [Linux accessibility lock guidance](../SECURITY.md#linux-accessibility-dependency-check) applies at the consuming application.
+
 Lutara is structured as an acyclic Cargo workspace under `#![forbid(unsafe_code)]` (currently organized as seven internal crates behind the single `lutara` public facade crate, evaluated in Phase 5 (`P5-F`) across **18 profiling criteria** spanning cold/incremental build time (`~12–15 s` UI-edit trigger), link time, monomorphization, graph depth, dependency & feature isolation, binary size, runtime speed, RAM/VRAM, API ergonomics, beginner simplicity, maintainability, `#![forbid(unsafe_code)]`, testability, discoverability, semver/publish coupling, and cross-platform ownership with no predetermined target crate count). Public UI types expose no third-party layout, text, windowing, accessibility, clipboard, or graphics backend types.
 
 ## Workspace Crate and Module Ownership Map

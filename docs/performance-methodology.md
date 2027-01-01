@@ -1,5 +1,7 @@
 # Lutara Performance, Memory, and Efficiency Methodology
 
+The dev.10 security scope preserves dev.9 rendering behavior. Keep the isolated Phase 5 startup instrumentation, glass activation trade-offs, historical DX12 latency, Vulkan heap attribution, P5-E3 and physical energy checks separate. Compare both effect activation orders before integrating any pipeline experiment.
+
 > **Five-Way Release & Qualification Discipline:** Never conflate:
 > 1. **Published `0.1.0-dev.2` (`crates.io` / tag `v0.1.0-dev.2`):** Supports portable logic/`editor`/`cpu-headless`/`visualization` across Linux, Windows, and macOS, while native desktop profiles (`desktop-cpu`, `desktop-gpu`, `viewport-3d`, `accessibility`) enforce `compile_error!` guards outside Linux.
 > 2. **Unreleased `platform/windows-native` integration candidate:** Adds Win32/DX12 (`range-alloc 0.1.5`), `softbuffer 0.4.8` Win32/GDI, `arboard` (`clipboard-win 5.5.0`/`error-code 3.4.0` under scoped `BSL-1.0`), and `accesskit_windows 0.35.3` (`329` external lock pins); passed Session `0` offscreen DX12 (`W1–W4`), while physical Console Session `1+` interactive desktop verification stays open.

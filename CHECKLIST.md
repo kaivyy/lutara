@@ -1,5 +1,12 @@
 # Lutara milestones
 
+## Security preview 0.1.0-dev.10
+
+- [x] Isolate security pins from performance and macOS experiments. Document old and fresh application lock behavior.
+- [ ] Verify the final package set, CI, release tag, trusted publishing, public consumers and docs.rs.
+- [ ] Verify website deployment and independent downstream promotion.
+- [ ] Retain the Phase 5 platform, energy and owner review gates before deferred Gallery and Lab.
+
 ## Phase 4F · Post-dev.5 qualification
 
 - [x] Check supervised Rust 1.100.1, flat column replacement, scoped field lookup after reorder, and unchanged wrapping width after translation.

@@ -7,12 +7,13 @@ Security fixes are targeted at the latest published development preview and acti
 
 | Version Series | Status |
 | --- | --- |
-| `0.1.0-dev.9` (published development preview) | Supported (current public preview) |
-| `0.1.0-dev.8` | Superseded preview (upgrade to `0.1.0-dev.9`) |
-| `0.1.0-dev.7` | Superseded preview (upgrade to `0.1.0-dev.9`) |
-| `0.1.0-dev.6` | Superseded preview (upgrade to `0.1.0-dev.9`) |
-| `0.1.0-dev.5` | Superseded preview (upgrade to `0.1.0-dev.9`) |
-| `0.1.0-dev.4` | Superseded preview (upgrade to `0.1.0-dev.9`) |
+| `0.1.0-dev.10` | Security preview |
+| `0.1.0-dev.9` | Upgrade to `0.1.0-dev.10` and check the application lock |
+| `0.1.0-dev.8` | Superseded preview (upgrade to `0.1.0-dev.10`) |
+| `0.1.0-dev.7` | Superseded preview (upgrade to `0.1.0-dev.10`) |
+| `0.1.0-dev.6` | Superseded preview (upgrade to `0.1.0-dev.10`) |
+| `0.1.0-dev.5` | Superseded preview (upgrade to `0.1.0-dev.10`) |
+| `0.1.0-dev.4` | Superseded preview (upgrade to `0.1.0-dev.10`) |
 | `0.1.0-dev.3` | Aborted partial publish (use `0.1.0-dev.4`+) |
 | `0.1.0-dev.2` | Superseded preview (upgrade to `0.1.0-dev.4`+) |
 | `0.1.0-dev.1` | Unsupported initial development baseline |
@@ -73,3 +74,23 @@ Before publication, `tools/verify-packages.py` checks each archive lock
 against the reviewed workspace sources, versions and checksums, including
 the checksums of sibling archives from the same packaging run. This complements
 the advisory audit and extracted consumer test.
+
+Set the Lutara dependency to `=0.1.0-dev.10`, retaining your existing features.
+After resolving the new version, inspect the graph with the same features as
+the application. When the Linux adapter is enabled, an older lock can still
+select zbus 5.19.1 and zvariant 5.15.1. For that tested 5.x graph, run
+
+```sh
+cargo update -p lutara
+cargo update -p zbus --precise 5.19.3
+cargo update -p zvariant --precise 5.15.2
+cargo tree --locked -i zbus
+cargo tree --locked -i zvariant
+cargo audit --deny yanked
+```
+
+Skip targeted updates for absent or newer patched packages. If multiple
+versions coexist, qualify each package with its affected version. Review
+and commit the application lockfile. Default, desktop CPU, visualization and
+desktop GPU alone do not enable the Unix adapter. Other dependencies in an
+application can still select these packages.

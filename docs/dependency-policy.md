@@ -1,5 +1,7 @@
 # Dependency & License Policy
 
+The dev.10 security lock retains 329 external package identities. Two MIT archives for zbus and zbus_macros 5.19.3 identify source revision `c77278cb441464768990ae70164eb564ba3fad59`. zvariant 5.15.2 and zvariant_utils 4.2.1 identify `a07f1a9cc1676d06da997ee43b2c92c143c8d5fc`. Check every archive lock against the workspace and sibling checksums. [Consumers control their own locks](../SECURITY.md#linux-accessibility-dependency-check).
+
 Lutara enforces strict dependency minimization, locked reproducibility, verified archive provenance, and compatible open-source licensing.
 
 ## 1. Core Principles

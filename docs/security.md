@@ -1,5 +1,9 @@
 # Security & Hardening Architecture
 
+## January security preview
+
+[Upgrade guidance](../SECURITY.md#linux-accessibility-dependency-check) covers three D-Bus advisories. RustSec snapshot `34fdd88ab2b0b18f5b04ff9b38e8c6100351d9ee` contains 1,728 advisories. The candidate workspace has zero reported vulnerabilities and four maintenance warnings (ttf-parser, zbus_names, zvariant and zvariant_derive). Recheck at install time. The optional Linux bridge pulls accesskit and accesskit_unix alongside one another. The latter reaches zbus directly and through AT-SPI. We have not established whether a live adapter would encounter the service deadlock.
+
 Lutara treats security, input robustness, and supply-chain discipline as core engineering requirements alongside speed and efficiency.
 
 ## 1. Memory Safety & Resource Bounds
